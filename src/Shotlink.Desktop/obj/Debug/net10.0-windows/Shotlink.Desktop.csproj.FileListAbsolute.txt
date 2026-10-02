@@ -1,0 +1,11 @@
+e:\Software Projects\shotlink\src\Shotlink.Desktop\obj\Debug\net10.0-windows\Shotlink.Desktop.csproj.AssemblyReference.cache
+e:\Software Projects\shotlink\src\Shotlink.Desktop\obj\Debug\net10.0-windows\Avalonia\Resources.Inputs.cache
+e:\Software Projects\shotlink\src\Shotlink.Desktop\obj\Debug\net10.0-windows\Avalonia\resources
+e:\Software Projects\shotlink\src\Shotlink.Desktop\obj\Debug\net10.0-windows\Shotlink.Desktop.GeneratedMSBuildEditorConfig.editorconfig
+e:\Software Projects\shotlink\src\Shotlink.Desktop\obj\Debug\net10.0-windows\Shotlink.Desktop.AssemblyInfoInputs.cache
+e:\Software Projects\shotlink\src\Shotlink.Desktop\obj\Debug\net10.0-windows\Shotlink.Desktop.AssemblyInfo.cs
+e:\Software Projects\shotlink\src\Shotlink.Desktop\obj\Debug\net10.0-windows\Shotlink.Desktop.csproj.CoreCompileInputs.cache
+e:\Software Projects\shotlink\src\Shotlink.Desktop\obj\Debug\net10.0-windows\Shotlink.Desktop.sourcelink.json
+e:\Software Projects\shotlink\src\Shotlink.Desktop\obj\Debug\net10.0-windows\Shotlink.Desktop.dll
+e:\Software Projects\shotlink\src\Shotlink.Desktop\obj\Debug\net10.0-windows\refint\Shotlink.Desktop.dll
+e:\Software Projects\shotlink\src\Shotlink.Desktop\obj\Debug\net10.0-windows\Shotlink.Desktop.pdb
