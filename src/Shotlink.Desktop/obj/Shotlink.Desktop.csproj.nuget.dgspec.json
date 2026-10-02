@@ -1,17 +1,17 @@
 {
   "format": 1,
   "restore": {
-    "e:\\Software Projects\\shotlink\\src\\Shotlink.Desktop\\Shotlink.Desktop.csproj": {}
+    "E:\\Software Projects\\shotlink\\src\\Shotlink.Desktop\\Shotlink.Desktop.csproj": {}
   },
   "projects": {
-    "e:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj": {
+    "E:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "e:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj",
+        "projectUniqueName": "E:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj",
         "projectName": "Shotlink.Core",
-        "projectPath": "e:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj",
+        "projectPath": "E:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj",
         "packagesPath": "C:\\Users\\popcheese\\.nuget\\packages\\",
-        "outputPath": "e:\\Software Projects\\shotlink\\src\\Shotlink.Core\\obj\\",
+        "outputPath": "E:\\Software Projects\\shotlink\\src\\Shotlink.Core\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
           "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
@@ -351,14 +351,14 @@
         }
       }
     },
-    "e:\\Software Projects\\shotlink\\src\\Shotlink.Desktop\\Shotlink.Desktop.csproj": {
+    "E:\\Software Projects\\shotlink\\src\\Shotlink.Desktop\\Shotlink.Desktop.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "e:\\Software Projects\\shotlink\\src\\Shotlink.Desktop\\Shotlink.Desktop.csproj",
+        "projectUniqueName": "E:\\Software Projects\\shotlink\\src\\Shotlink.Desktop\\Shotlink.Desktop.csproj",
         "projectName": "Shotlink.Desktop",
-        "projectPath": "e:\\Software Projects\\shotlink\\src\\Shotlink.Desktop\\Shotlink.Desktop.csproj",
+        "projectPath": "E:\\Software Projects\\shotlink\\src\\Shotlink.Desktop\\Shotlink.Desktop.csproj",
         "packagesPath": "C:\\Users\\popcheese\\.nuget\\packages\\",
-        "outputPath": "e:\\Software Projects\\shotlink\\src\\Shotlink.Desktop\\obj\\",
+        "outputPath": "E:\\Software Projects\\shotlink\\src\\Shotlink.Desktop\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
           "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
@@ -380,8 +380,8 @@
             "framework": "net10.0-windows7.0",
             "targetAlias": "net10.0-windows",
             "projectReferences": {
-              "e:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj": {
-                "projectPath": "e:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj"
+              "E:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj": {
+                "projectPath": "E:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj"
               }
             }
           }

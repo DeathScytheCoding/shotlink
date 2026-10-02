@@ -1,17 +1,17 @@
 {
   "format": 1,
   "restore": {
-    "e:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj": {}
+    "E:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj": {}
   },
   "projects": {
-    "e:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj": {
+    "E:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "e:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj",
+        "projectUniqueName": "E:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj",
         "projectName": "Shotlink.Core",
-        "projectPath": "e:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj",
+        "projectPath": "E:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj",
         "packagesPath": "C:\\Users\\popcheese\\.nuget\\packages\\",
-        "outputPath": "e:\\Software Projects\\shotlink\\src\\Shotlink.Core\\obj\\",
+        "outputPath": "E:\\Software Projects\\shotlink\\src\\Shotlink.Core\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
           "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"

@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("Shotlink.Desktop")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+dbeee553f296f64ee014b04e1b2154494c1e5c3d")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+85ab82ac84167052fc8292d1e9a419dd031342b9")]
 [assembly: System.Reflection.AssemblyProductAttribute("Shotlink.Desktop")]
 [assembly: System.Reflection.AssemblyTitleAttribute("Shotlink.Desktop")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

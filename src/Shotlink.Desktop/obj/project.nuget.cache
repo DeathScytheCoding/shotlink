@@ -1,8 +1,8 @@
 {
   "version": 2,
-  "dgSpecHash": "8oAv6fhbbV4=",
+  "dgSpecHash": "0vcvIkmKXk8=",
   "success": true,
-  "projectFilePath": "e:\\Software Projects\\shotlink\\src\\Shotlink.Desktop\\Shotlink.Desktop.csproj",
+  "projectFilePath": "E:\\Software Projects\\shotlink\\src\\Shotlink.Desktop\\Shotlink.Desktop.csproj",
   "expectedPackageFiles": [
     "C:\\Users\\popcheese\\.nuget\\packages\\avalonia\\12.1.3\\avalonia.12.1.3.nupkg.sha512",
     "C:\\Users\\popcheese\\.nuget\\packages\\avalonia.angle.windows.natives\\2.1.27548.20260419\\avalonia.angle.windows.natives.2.1.27548.20260419.nupkg.sha512",
