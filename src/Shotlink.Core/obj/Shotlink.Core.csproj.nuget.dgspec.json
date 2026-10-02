@@ -1,17 +1,17 @@
 {
   "format": 1,
   "restore": {
-    "E:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj": {}
+    "e:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj": {}
   },
   "projects": {
-    "E:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj": {
+    "e:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "E:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj",
+        "projectUniqueName": "e:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj",
         "projectName": "Shotlink.Core",
-        "projectPath": "E:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj",
+        "projectPath": "e:\\Software Projects\\shotlink\\src\\Shotlink.Core\\Shotlink.Core.csproj",
         "packagesPath": "C:\\Users\\popcheese\\.nuget\\packages\\",
-        "outputPath": "E:\\Software Projects\\shotlink\\src\\Shotlink.Core\\obj\\",
+        "outputPath": "e:\\Software Projects\\shotlink\\src\\Shotlink.Core\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
           "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
@@ -55,6 +55,20 @@
             "CommunityToolkit.Mvvm": {
               "target": "Package",
               "version": "[8.4.2, )"
+            },
+            "Microsoft.EntityFrameworkCore": {
+              "target": "Package",
+              "version": "[9.0.0, )"
+            },
+            "Microsoft.EntityFrameworkCore.Design": {
+              "include": "Runtime, Build, Native, ContentFiles, Analyzers, BuildTransitive",
+              "suppressParent": "All",
+              "target": "Package",
+              "version": "[9.0.0, )"
+            },
+            "Microsoft.EntityFrameworkCore.Sqlite": {
+              "target": "Package",
+              "version": "[9.0.0, )"
             }
           },
           "imports": [

@@ -11,3 +11,5 @@ e:\Software Projects\shotlink\src\Shotlink.Core\obj\Debug\net10.0\Shotlink.Core.
 e:\Software Projects\shotlink\src\Shotlink.Core\obj\Debug\net10.0\refint\Shotlink.Core.dll
 e:\Software Projects\shotlink\src\Shotlink.Core\obj\Debug\net10.0\Shotlink.Core.pdb
 e:\Software Projects\shotlink\src\Shotlink.Core\obj\Debug\net10.0\ref\Shotlink.Core.dll
+e:\Software Projects\shotlink\src\Shotlink.Core\bin\Debug\net10.0\Shotlink.Core.runtimeconfig.json
+e:\Software Projects\shotlink\src\Shotlink.Core\obj\Debug\net10.0\Shotlink.Core.genruntimeconfig.cache
