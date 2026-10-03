@@ -7,4 +7,3 @@
     <ProjectReference Include="src\Shotlink.Desktop\Shotlink.Desktop.csproj" />
   </ItemGroup>
 </Project>
-

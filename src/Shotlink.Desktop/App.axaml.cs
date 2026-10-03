@@ -1,7 +1,10 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Shotlink.Core.Database;
+using Shotlink.Core.DependencyInjection;
 using Shotlink.Core.ViewModels;
 
 namespace Shotlink.Desktop;
