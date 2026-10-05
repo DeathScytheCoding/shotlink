@@ -1,0 +1,145 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Microsoft.EntityFrameworkCore;
+using Shotlink.Core.Entities;
+
+namespace Shotlink.Core.ViewModels;
+
+/// <summary>
+/// View model for the shot list panel.
+/// Loads Shots from the database and manages clip linking.
+/// </summary>
+public partial class ShotListViewModel : BaseViewModel
+{
+    private readonly DbContextOptions<ProductionContext> _dbOptions;
+
+    /// <summary>
+    /// Gets the observable collection of shots for UI binding.
+    /// </summary>
+    public ObservableCollection<ShotItemViewModel> Shots { get; } = new();
+
+    /// <summary>
+    /// Gets or sets a status message for the shot list panel.
+    /// </summary>
+    [ObservableProperty]
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the view model is busy loading.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isLoading;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ShotListViewModel"/> class.
+    /// </summary>
+    public ShotListViewModel(DbContextOptions<ProductionContext> dbOptions)
+    {
+        _dbOptions = dbOptions;
+    }
+
+    /// <summary>
+    /// Loads all shots from the database and populates the observable collection.
+    /// </summary>
+    [RelayCommand]
+    public async Task LoadShotsAsync()
+    {
+        _isLoading = true;
+        _statusMessage = null;
+
+        try
+        {
+            await using var context = new ProductionContext(_dbOptions);
+            var shots = await context.Shots
+                .Include(s => s.Clips)
+                .OrderBy(s => s.CreatedAt)
+                .ToListAsync();
+
+            // Rebuild the collection on the caller's context (UI thread when called from UI).
+            Shots.Clear();
+            foreach (var shot in shots)
+            {
+                Shots.Add(new ShotItemViewModel(shot));
+            }
+
+            _statusMessage = $"Loaded {shots.Count} shot(s).";
+        }
+        catch (Exception ex)
+        {
+            _statusMessage = $"Error loading shots: {ex.Message}";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    /// <summary>
+    /// Links a FileEntry (clip) to a Shot by creating a ShotClip record.
+    /// Prevents duplicate links for the same Shot/Clip pair.
+    /// </summary>
+    /// <param name="shotId">The target shot's ID.</param>
+    /// <param name="clipId">The FileEntry's ID to link.</param>
+    /// <returns>A tuple indicating success and a user-facing message.</returns>
+    public async Task<(bool Success, string Message)> LinkClipToShotAsync(Guid shotId, Guid clipId)
+    {
+        await using var context = new ProductionContext(_dbOptions);
+
+        // Verify the Shot exists.
+        var shot = await context.Shots.FirstOrDefaultAsync(s => s.Id == shotId);
+        if (shot is null)
+            return (false, "Shot not found.");
+
+        // Verify the FileEntry exists.
+        var fileEntry = await context.FileEntries.FirstOrDefaultAsync(fe => fe.Id == clipId);
+        if (fileEntry is null)
+            return (false, "File entry not found.");
+
+        // Check for duplicate link.
+        var alreadyLinked = await context.ShotClips
+            .AnyAsync(sc => sc.ShotId == shotId && sc.ClipId == clipId);
+
+        if (alreadyLinked)
+            return (false, "This clip is already linked to the shot.");
+
+        // Determine the next Order value from existing clips for this shot.
+        var maxOrder = await context.ShotClips
+            .Where(sc => sc.ShotId == shotId)
+            .Select(sc => (int?)sc.Order)
+            .MaxAsync() ?? -1;
+
+        var newClip = new ShotClip
+        {
+            ShotId = shotId,
+            ClipId = clipId,
+            Order = maxOrder + 1
+        };
+
+        context.ShotClips.Add(newClip);
+        await context.SaveChangesAsync();
+
+        // Update the in-memory view model to reflect the new clip count.
+        var shotVm = Shots.FirstOrDefault(s => s.ShotId == shotId);
+        if (shotVm is not null)
+        {
+            shotVm.ClipCount++;
+            shotVm.LastDropMessage = $"Linked: {fileEntry.FileName}";
+        }
+
+        return (true, $"Linked '{fileEntry.FileName}' to '{shot.Name}'.");
+    }
+
+    /// <summary>
+    /// Refreshes the clip count for a specific shot after an external change.
+    /// </summary>
+    public async Task RefreshShotAsync(Guid shotId)
+    {
+        await using var context = new ProductionContext(_dbOptions);
+        var count = await context.ShotClips.CountAsync(sc => sc.ShotId == shotId);
+
+        var shotVm = Shots.FirstOrDefault(s => s.ShotId == shotId);
+        if (shotVm is not null)
+            shotVm.ClipCount = count;
+    }
+}

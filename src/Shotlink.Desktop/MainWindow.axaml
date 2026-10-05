@@ -3,31 +3,78 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="using:Shotlink.Core.ViewModels"
-        mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
+        xmlns:entities="using:Shotlink.Core.Entities"
+        mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="600"
         x:Class="Shotlink.Desktop.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="{Binding Title}">
+    
     <Design.DataContext>
         <vm:MainWindowViewModel />
     </Design.DataContext>
 
-    <Design.Resources>
-        <vm:MainWindowViewModel />
-    </Design.Resources>
-
     <Grid RowDefinitions="*, Auto">
-        <TextBlock Grid.Row="0"
-                   Text="Welcome to ShotLink!"
-                   FontSize="32"
-                   HorizontalAlignment="Center"
-                   VerticalAlignment="Center" />
+        <!-- Main content: two panes -->
+        <Grid Grid.Row="0" ColumnDefinitions="*, 2, *">
+            <!-- Left pane: Shot List (drop target) -->
+            <Grid ColumnDefinitions="*" RowDefinitions="Auto,*,Auto" Margin="8">
+                <TextBlock Grid.Row="0" Text="Shots" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                <Border Grid.Row="1" BorderBrush="{DynamicResource SystemControlBorderBrush}" BorderThickness="1" CornerRadius="4">
+                    <ListBox ItemsSource="{Binding ShotList.Shots}"
+                              x:Name="ShotList">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:ShotItemViewModel">
+                                <StackPanel Spacing="4" Margin="8">
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock Text="{Binding Status}" Opacity="0.7"/>
+                                        <TextBlock Text="{Binding ClipCount, StringFormat='{}{0} clip(s)'}" Opacity="0.7"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Border>
+                <TextBlock Grid.Row="2" Text="{Binding ShotList.StatusMessage}" Margin="0,4,0,0" Opacity="0.7" TextWrapping="Wrap"/>
+            </Grid>
+
+            <!-- Right pane: Folder Browser -->
+            <Grid Grid.Column="2" ColumnDefinitions="*" RowDefinitions="Auto,Auto,*,Auto" Margin="8">
+                <TextBlock Grid.Row="0" Text="Media Files" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
+                    <TextBox Grid.Column="0" Text="{Binding FolderBrowser.FolderPathInput}" PlaceholderText="Enter folder path..." VerticalAlignment="Center" Margin="0,0,4,0"/>
+                    <Button Grid.Column="1" Content="Scan" Command="{Binding FolderBrowser.ScanFolderCommand}" CommandParameter="{Binding FolderBrowser.FolderPathInput}" Padding="12,4"/>
+                </Grid>
+                <Border Grid.Row="2" BorderBrush="{DynamicResource SystemControlBorderBrush}" BorderThickness="1" CornerRadius="4" Margin="0,4,0,0">
+                    <ListBox ItemsSource="{Binding FolderBrowser.ScannedFiles}"
+                             x:Name="FileList">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="entities:FileEntry">
+                                <StackPanel Spacing="2" Margin="8">
+                                    <TextBlock Text="{Binding FileName}" FontWeight="SemiBold"/>
+                                    <TextBlock Text="{Binding FilePath}" Opacity="0.5" FontSize="11" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Border>
+                <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+                    <TextBlock Text="{Binding FolderBrowser.ScanStatus}" Opacity="0.7" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding FolderBrowser.ScanError}" Foreground="{DynamicResource SystemControlErrorTextColorPrimaryBrush}" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Grid>
+        </Grid>
+
+        <!-- Status bar -->
         <Border Grid.Row="1"
                 Background="{DynamicResource SystemControlBackgroundAltAcrylicWindowBordersBrush}"
                 BorderThickness="0,1,0,0">
-            <TextBlock Text="Ready"
+            <TextBlock Text="{Binding StatusBarMessage}"
                        HorizontalAlignment="Center"
                        VerticalAlignment="Center"
                        Padding="8" />
         </Border>
     </Grid>
 </Window>
+
+

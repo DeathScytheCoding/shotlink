@@ -427,3 +427,7 @@ FodyWeavers.xsd
 *.msix
 *.msm
 *.msp
+
+# AI coding tool configuration
+.continue/
+.kilo/

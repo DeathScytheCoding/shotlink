@@ -1,3 +1,4 @@
+using System;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
@@ -11,6 +12,11 @@ namespace Shotlink.Desktop;
 
 public partial class App : Application
 {
+    /// <summary>
+    /// Gets the application's service provider for resolving ViewModels and services.
+    /// </summary>
+    public static IServiceProvider Services { get; private set; } = null!;
+
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
@@ -21,10 +27,20 @@ public partial class App : Application
         // Initialize the database before the window is shown
         DatabaseService.InitializeAsync().GetAwaiter().GetResult();
 
+        // Build the DI container with core services registered.
+        var services = new ServiceCollection();
+        services.AddLogging(builder => builder.AddDebug());
+        services.AddShotlinkCore();
+        Services = services.BuildServiceProvider();
+
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var mainWindow = new MainWindow();
-            mainWindow.DataContext = new MainWindowViewModel();
+            // Resolve the ViewModel from DI so dependencies are injected.
+            var vm = new MainWindowViewModel(
+                Services.GetRequiredService<Microsoft.EntityFrameworkCore.DbContextOptions<Shotlink.Core.Entities.ProductionContext>>(),
+                Services.GetRequiredService<Shotlink.Core.Services.IFileScannerService>());
+            mainWindow.DataContext = vm;
             desktop.MainWindow = mainWindow;
         }
 
