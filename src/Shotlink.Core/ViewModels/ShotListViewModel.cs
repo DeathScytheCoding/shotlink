@@ -32,6 +32,13 @@ public partial class ShotListViewModel : BaseViewModel
     private bool _isLoading;
 
     /// <summary>
+    /// Gets or sets a value indicating whether the shots collection has items.
+    /// Used to show/hide the empty-state placeholder.
+    /// </summary>
+    [ObservableProperty]
+    private bool _hasShots;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="ShotListViewModel"/> class.
     /// </summary>
     public ShotListViewModel(DbContextOptions<ProductionContext> dbOptions)
@@ -63,15 +70,18 @@ public partial class ShotListViewModel : BaseViewModel
                 Shots.Add(new ShotItemViewModel(shot));
             }
 
-            _statusMessage = $"Loaded {shots.Count} shot(s).";
+            HasShots = shots.Count > 0;
+            StatusMessage = shots.Count > 0
+                ? $"Loaded {shots.Count} shot(s)."
+                : "No shots yet.";
         }
         catch (Exception ex)
         {
-            _statusMessage = $"Error loading shots: {ex.Message}";
+            StatusMessage = $"Error loading shots: {ex.Message}";
         }
         finally
         {
-            _isLoading = false;
+            IsLoading = false;
         }
     }
 

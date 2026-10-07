@@ -50,6 +50,19 @@ public partial class FolderBrowserViewModel : BaseViewModel
     private string _folderPathInput = string.Empty;
 
     /// <summary>
+    /// Gets or sets a value indicating whether the scanned files collection has items.
+    /// Used to show/hide the empty-state placeholder.
+    /// </summary>
+    [ObservableProperty]
+    private bool _hasFiles;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether a scan can be started (not currently scanning).
+    /// </summary>
+    [ObservableProperty]
+    private bool _canScan = true;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="FolderBrowserViewModel"/> class.
     /// </summary>
     public FolderBrowserViewModel(IFileScannerService scanner)
@@ -70,9 +83,10 @@ public partial class FolderBrowserViewModel : BaseViewModel
             return;
         }
 
-        _isScanning = true;
-        _scanError = null;
-        _scanStatus = "Scanning...";
+        IsScanning = true;
+        CanScan = false;
+        ScanError = null;
+        ScanStatus = "Scanning...";
         CurrentFolderPath = path;
 
         try
@@ -88,16 +102,20 @@ public partial class FolderBrowserViewModel : BaseViewModel
                 ScannedFiles.Add(entry);
             }
 
-            _scanStatus = $"Found {entries.Count} file(s).";
+            HasFiles = entries.Count > 0;
+            ScanStatus = HasFiles
+                ? $"Found {entries.Count} file(s)."
+                : "Scan complete — no video files found.";
         }
         catch (Exception ex)
         {
-            _scanError = $"Scan failed: {ex.Message}";
-            _scanStatus = null;
+            ScanError = $"Scan failed: {ex.Message}";
+            ScanStatus = null;
         }
         finally
         {
-            _isScanning = false;
+            IsScanning = false;
+            CanScan = true;
         }
     }
 }
