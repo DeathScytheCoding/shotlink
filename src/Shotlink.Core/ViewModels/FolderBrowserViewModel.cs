@@ -109,7 +109,9 @@ public partial class FolderBrowserViewModel : BaseViewModel
         }
         catch (Exception ex)
         {
-            ScanError = $"Scan failed: {ex.Message}";
+            // Surface the full exception (message, inner exception, and stack trace) so
+            // database or scanner failures are diagnosable directly from the UI.
+            ScanError = $"Scan failed: {ex}";
             ScanStatus = null;
         }
         finally

@@ -384,10 +384,22 @@ public sealed class FileScannerService : IFileScannerService
 
         await using var context = new ProductionContext(_dbOptions);
 
+        // Distinguish entries that already have a row in the database (update in place)
+        // from newly discovered files (insert). Calling Update() on a new row makes EF
+        // issue an UPDATE that matches 0 rows, which throws a concurrency exception.
+        var ids = entries.Select(e => e.Id).ToList();
+        var existingIds = await context.FileEntries
+            .Where(fe => ids.Contains(fe.Id))
+            .Select(fe => fe.Id)
+            .ToListAsync(cancellationToken);
+        var existingSet = new HashSet<Guid>(existingIds);
+
         foreach (var entry in entries)
         {
-            if (context.Entry(entry).State == EntityState.Detached)
+            if (existingSet.Contains(entry.Id))
                 context.FileEntries.Update(entry);
+            else
+                context.FileEntries.Add(entry);
         }
 
         await context.SaveChangesAsync(cancellationToken);
