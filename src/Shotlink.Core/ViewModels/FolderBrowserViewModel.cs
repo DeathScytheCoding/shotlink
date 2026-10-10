@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.Extensions.Logging;
 using Shotlink.Core.Entities;
 using Shotlink.Core.Services;
 
@@ -13,6 +14,7 @@ namespace Shotlink.Core.ViewModels;
 public partial class FolderBrowserViewModel : BaseViewModel
 {
     private readonly IFileScannerService _scanner;
+    private readonly ILogger<FolderBrowserViewModel> _logger;
 
     /// <summary>
     /// Gets or sets the current folder path being browsed.
@@ -65,9 +67,10 @@ public partial class FolderBrowserViewModel : BaseViewModel
     /// <summary>
     /// Initializes a new instance of the <see cref="FolderBrowserViewModel"/> class.
     /// </summary>
-    public FolderBrowserViewModel(IFileScannerService scanner)
+    public FolderBrowserViewModel(IFileScannerService scanner, ILogger<FolderBrowserViewModel> logger)
     {
         _scanner = scanner;
+        _logger = logger;
     }
 
     /// <summary>
@@ -109,6 +112,8 @@ public partial class FolderBrowserViewModel : BaseViewModel
         }
         catch (Exception ex)
         {
+            _logger.LogError(ex, "Folder scan failed for {FolderPath}.", path);
+
             // Surface the full exception (message, inner exception, and stack trace) so
             // database or scanner failures are diagnosable directly from the UI.
             ScanError = $"Scan failed: {ex}";

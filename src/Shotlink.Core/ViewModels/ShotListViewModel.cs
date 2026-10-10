@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Shotlink.Core.Entities;
 
 namespace Shotlink.Core.ViewModels;
@@ -13,6 +14,7 @@ namespace Shotlink.Core.ViewModels;
 public partial class ShotListViewModel : BaseViewModel
 {
     private readonly DbContextOptions<ProductionContext> _dbOptions;
+    private readonly ILogger<ShotListViewModel> _logger;
 
     /// <summary>
     /// Gets the observable collection of shots for UI binding.
@@ -41,9 +43,10 @@ public partial class ShotListViewModel : BaseViewModel
     /// <summary>
     /// Initializes a new instance of the <see cref="ShotListViewModel"/> class.
     /// </summary>
-    public ShotListViewModel(DbContextOptions<ProductionContext> dbOptions)
+    public ShotListViewModel(DbContextOptions<ProductionContext> dbOptions, ILogger<ShotListViewModel> logger)
     {
         _dbOptions = dbOptions;
+        _logger = logger;
     }
 
     /// <summary>
@@ -77,6 +80,7 @@ public partial class ShotListViewModel : BaseViewModel
         }
         catch (Exception ex)
         {
+            _logger.LogError(ex, "Failed to load shots from the database.");
             StatusMessage = $"Error loading shots: {ex.Message}";
         }
         finally

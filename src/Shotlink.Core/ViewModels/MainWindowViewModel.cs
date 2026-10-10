@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Shotlink.Core.Entities;
 using Shotlink.Core.Services;
 
@@ -39,12 +40,16 @@ public partial class MainWindowViewModel : BaseViewModel
     /// <summary>
     /// Initializes a new instance of the <see cref="MainWindowViewModel"/> class.
     /// </summary>
-    public MainWindowViewModel(DbContextOptions<ProductionContext> dbOptions, IFileScannerService scanner)
+    public MainWindowViewModel(
+        DbContextOptions<ProductionContext> dbOptions,
+        IFileScannerService scanner,
+        ILogger<ShotListViewModel> shotListLogger,
+        ILogger<FolderBrowserViewModel> folderBrowserLogger)
     {
         _dbOptions = dbOptions;
         _scanner = scanner;
-        ShotList = new ShotListViewModel(dbOptions);
-        FolderBrowser = new FolderBrowserViewModel(scanner);
+        ShotList = new ShotListViewModel(dbOptions, shotListLogger);
+        FolderBrowser = new FolderBrowserViewModel(scanner, folderBrowserLogger);
     }
 
     /// <summary>
