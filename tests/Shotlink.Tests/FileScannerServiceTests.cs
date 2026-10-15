@@ -1,0 +1,187 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Shotlink.Core.Entities;
+using Shotlink.Core.Services;
+using Shotlink.Tests.Helpers;
+using Xunit;
+
+namespace Shotlink.Tests;
+
+public class FileScannerServiceTests
+{
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("\t\n")]
+    public async Task ScanFolderAsync_ThrowsArgumentException_WhenPathIsNullOrWhitespace(string? folderPath)
+    {
+        // Arrange
+        using var db = new TestDatabase();
+        var service = new FileScannerService(db.Options, NullLogger<FileScannerService>.Instance);
+
+        // Act / Assert
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => service.ScanFolderAsync(folderPath!));
+    }
+
+    [Fact]
+    public async Task ScanFolderAsync_ThrowsDirectoryNotFoundException_WhenFolderDoesNotExist()
+    {
+        // Arrange
+        using var db = new TestDatabase();
+        var service = new FileScannerService(db.Options, NullLogger<FileScannerService>.Instance);
+
+        // A path that is guaranteed not to exist (no directory is created).
+        var missingFolder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+
+        // Act / Assert
+        await Assert.ThrowsAsync<DirectoryNotFoundException>(
+            () => service.ScanFolderAsync(missingFolder));
+    }
+
+    [Fact]
+    public async Task ScanFolderAsync_FindsVideoFiles_IgnoresNonVideo()
+    {
+        // Arrange
+        using var db = new TestDatabase();
+        using var folder = new TempFolder();
+        using var ffprobe = new FfprobePath(FakeFfprobe.CreateFailing(folder.Path));
+        var service = new FileScannerService(db.Options, NullLogger<FileScannerService>.Instance);
+
+        // Supported video files (note the mixed-case extension).
+        File.WriteAllText(Path.Combine(folder.Path, "video1.mp4"), "x");
+        File.WriteAllText(Path.Combine(folder.Path, "video2.MOV"), "x");
+
+        // Non-video files that must be ignored.
+        File.WriteAllText(Path.Combine(folder.Path, "notes.txt"), "x");
+        File.WriteAllText(Path.Combine(folder.Path, "image.jpg"), "x");
+        File.WriteAllText(Path.Combine(folder.Path, "archive.zip"), "x");
+
+        // Act
+        var entries = await service.ScanFolderAsync(folder.Path);
+
+        // Assert: only the two video files are returned.
+        Assert.Equal(2, entries.Count);
+        var names = entries.Select(e => e.FileName).OrderBy(n => n).ToList();
+        Assert.Equal(new[] { "video1.mp4", "video2.MOV" }, names);
+
+        // Assert: exactly those two rows were persisted.
+        await using var context = new ProductionContext(db.Options);
+        Assert.Equal(2, await context.FileEntries.CountAsync());
+    }
+
+    [Fact]
+    public async Task ScanFolderAsync_RecursivelyScansSubdirectories()
+    {
+        // Arrange
+        using var db = new TestDatabase();
+        using var folder = new TempFolder();
+        using var ffprobe = new FfprobePath(FakeFfprobe.CreateFailing(folder.Path));
+        var service = new FileScannerService(db.Options, NullLogger<FileScannerService>.Instance);
+
+        // Video files at three different depths.
+        File.WriteAllText(Path.Combine(folder.Path, "a.mp4"), "x");
+        var sub = Directory.CreateDirectory(Path.Combine(folder.Path, "sub"));
+        File.WriteAllText(Path.Combine(sub.FullName, "b.mp4"), "x");
+        var deep = Directory.CreateDirectory(Path.Combine(sub.FullName, "deep"));
+        File.WriteAllText(Path.Combine(deep.FullName, "c.mkv"), "x");
+
+        // A non-video file in a subdirectory must still be ignored.
+        File.WriteAllText(Path.Combine(sub.FullName, "notes.txt"), "x");
+
+        // Act
+        var entries = await service.ScanFolderAsync(folder.Path);
+
+        // Assert: all three video files across depths are found.
+        Assert.Equal(3, entries.Count);
+        var names = entries.Select(e => e.FileName).OrderBy(n => n).ToList();
+        Assert.Equal(new[] { "a.mp4", "b.mp4", "c.mkv" }, names);
+    }
+
+    [Fact]
+    public async Task ScanFolderAsync_PreservesIdentity_WhenRescanningExistingFile()
+    {
+        // Arrange
+        using var db = new TestDatabase();
+        using var folder = new TempFolder();
+        using var ffprobe = new FfprobePath(FakeFfprobe.CreateFailing(folder.Path));
+        var service = new FileScannerService(db.Options, NullLogger<FileScannerService>.Instance);
+
+        var videoPath = Path.Combine(folder.Path, "video.mp4");
+        File.WriteAllText(videoPath, "x");
+
+        // Act 1: initial scan.
+        var first = await service.ScanFolderAsync(folder.Path);
+        var firstId = Assert.Single(first).Id;
+
+        // Simulate the file changing on disk (larger content).
+        File.AppendAllText(videoPath, "yyyyy");
+        var newSize = new FileInfo(videoPath).Length;
+
+        // Act 2: re-scan the same folder.
+        var second = await service.ScanFolderAsync(folder.Path);
+        var secondEntry = Assert.Single(second);
+
+        // Assert: the same database identity is preserved (no duplicate row).
+        Assert.Equal(firstId, secondEntry.Id);
+
+        await using var context = new ProductionContext(db.Options);
+        var persisted = Assert.Single(await context.FileEntries.ToListAsync());
+        Assert.Equal(firstId, persisted.Id);
+
+        // Assert: the changed metadata was updated in place.
+        Assert.Equal(newSize, persisted.FileSize);
+    }
+
+    [Fact]
+    public async Task ScanFolderAsync_PopulatesMetadata_FromFfprobeOutput()
+    {
+        // Arrange
+        using var db = new TestDatabase();
+        using var folder = new TempFolder();
+
+        // A fake ffprobe that reports a 12.5s, 1920x1080 h264 clip.
+        const string json =
+            "{\"format\":{\"duration\":\"12.5\"},\"streams\":[{\"width\":1920,\"height\":1080,\"codec_name\":\"h264\"}]}";
+        using var ffprobe = new FfprobePath(FakeFfprobe.CreateJson(folder.Path, json));
+        var service = new FileScannerService(db.Options, NullLogger<FileScannerService>.Instance);
+
+        File.WriteAllText(Path.Combine(folder.Path, "video.mp4"), "x");
+
+        // Act
+        var entries = await service.ScanFolderAsync(folder.Path);
+        var entry = Assert.Single(entries);
+
+        // Assert: media metadata parsed from the ffprobe JSON.
+        Assert.Equal(TimeSpan.FromSeconds(12.5), entry.Duration);
+        Assert.Equal(1920, entry.Width);
+        Assert.Equal(1080, entry.Height);
+        Assert.Equal("h264", entry.Codec);
+    }
+
+    [Fact]
+    public async Task ScanFolderAsync_LeavesMetadataNull_ButSucceeds_WhenFfprobeFails()
+    {
+        // Arrange
+        using var db = new TestDatabase();
+        using var folder = new TempFolder();
+        using var ffprobe = new FfprobePath(FakeFfprobe.CreateFailing(folder.Path));
+        var service = new FileScannerService(db.Options, NullLogger<FileScannerService>.Instance);
+
+        File.WriteAllText(Path.Combine(folder.Path, "video.mp4"), "x");
+
+        // Act: the scan must not throw even though ffprobe fails for the file.
+        var entries = await service.ScanFolderAsync(folder.Path);
+        var entry = Assert.Single(entries);
+
+        // Assert: the file is still discovered/persisted, but media metadata is null.
+        Assert.Null(entry.Duration);
+        Assert.Null(entry.Width);
+        Assert.Null(entry.Height);
+        Assert.Null(entry.Codec);
+
+        await using var context = new ProductionContext(db.Options);
+        Assert.Equal(1, await context.FileEntries.CountAsync());
+    }
+}
