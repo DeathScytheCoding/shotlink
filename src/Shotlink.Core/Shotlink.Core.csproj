@@ -10,6 +10,11 @@
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="9.0.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="9.0.0" />
+    <!-- Security: CVE-2025-6965 (SQLite &lt; 3.50.2 memory corruption). EF Core 9's SQLitePCLRaw
+         bundles native SQLite 3.49.x. There is no 2.1.x patch, so swap in the patched native-only
+         binary (SQLite 3.50.3) while keeping the SQLitePCLRaw 2.x managed core that EF Core targets.
+         Version 3.50.3 (&gt; 2.1.11) is outside the advisory's affected range, clearing NU1903. -->
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.50.3" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.0">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
