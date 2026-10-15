@@ -23,7 +23,7 @@ public static class LoggingBuilderExtensions
     /// <remarks>
     /// By default each application run writes to its own file inside a <c>logs</c> folder
     /// next to the executable, named with the date and time the run started
-    /// (for example <c>shotlink-2026-10-10_14-30-00.log</c>).
+    /// (for example <c>shotlink-2026-10-10_14-30-00-123-4567-a1b2c3d4e5f60718293a4b5c6d7e8f90.log</c>).
     /// </remarks>
     /// <param name="builder">The logging builder.</param>
     /// <param name="logFilePath">
@@ -39,13 +39,15 @@ public static class LoggingBuilderExtensions
     }
 
     /// <summary>
-    /// Builds the default log file path: a timestamped file inside a <c>logs</c> folder
-    /// next to the application executable.
+    /// Builds the default log file path: a timestamped, run-unique file inside a
+    /// <c>logs</c> folder next to the application executable.
     /// </summary>
     public static string DefaultLogFilePath()
     {
         var logDirectory = Path.Combine(AppContext.BaseDirectory, DefaultLogFolderName);
-        var stamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
-        return Path.Combine(logDirectory, $"{DefaultLogFileNamePrefix}-{stamp}.log");
+        var stamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss-fff");
+        var processId = Environment.ProcessId;
+        var runId = Guid.NewGuid().ToString("N");
+        return Path.Combine(logDirectory, $"{DefaultLogFileNamePrefix}-{stamp}-{processId}-{runId}.log");
     }
 }

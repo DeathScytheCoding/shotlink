@@ -55,8 +55,8 @@ public partial class ShotListViewModel : BaseViewModel
     [RelayCommand]
     public async Task LoadShotsAsync()
     {
-        _isLoading = true;
-        _statusMessage = null;
+        IsLoading = true;
+        StatusMessage = null;
 
         try
         {

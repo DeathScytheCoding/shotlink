@@ -50,6 +50,7 @@ public partial class App : Application
         logger.LogInformation("Log file: {LogFilePath}", logFilePath);
 
         // Initialize the database before the window is shown.
+        Exception? databaseInitializationException = null;
         try
         {
             DatabaseService.InitializeAsync().GetAwaiter().GetResult();
@@ -57,6 +58,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to initialize the database.");
+            databaseInitializationException = ex;
         }
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
@@ -66,18 +68,68 @@ public partial class App : Application
             AppDomain.CurrentDomain.UnhandledException += OnAppDomainUnhandledException;
             TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
-            var mainWindow = new MainWindow();
-            // Resolve the ViewModel from DI so dependencies are injected.
-            var vm = new MainWindowViewModel(
-                Services.GetRequiredService<DbContextOptions<ProductionContext>>(),
-                Services.GetRequiredService<IFileScannerService>(),
-                Services.GetRequiredService<ILogger<ShotListViewModel>>(),
-                Services.GetRequiredService<ILogger<FolderBrowserViewModel>>());
-            mainWindow.DataContext = vm;
-            desktop.MainWindow = mainWindow;
+            if (databaseInitializationException is not null)
+            {
+                // Keep the failed application from exposing features that require a
+                // working database. Closing this window exits the application.
+                desktop.MainWindow = CreateDatabaseInitializationErrorWindow(databaseInitializationException);
+            }
+            else
+            {
+                var mainWindow = new MainWindow();
+                // Resolve the ViewModel from DI so dependencies are injected.
+                var vm = new MainWindowViewModel(
+                    Services.GetRequiredService<DbContextOptions<ProductionContext>>(),
+                    Services.GetRequiredService<IFileScannerService>(),
+                    Services.GetRequiredService<ILogger<ShotListViewModel>>(),
+                    Services.GetRequiredService<ILogger<FolderBrowserViewModel>>());
+                mainWindow.DataContext = vm;
+                desktop.MainWindow = mainWindow;
+            }
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private static Window CreateDatabaseInitializationErrorWindow(Exception exception)
+    {
+        var closeButton = new Button
+        {
+            Content = "Close",
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+            IsDefault = true
+        };
+        var window = new Window
+        {
+            Title = "Database initialization failed",
+            Width = 480,
+            SizeToContent = SizeToContent.Height,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterScreen,
+            Content = new StackPanel
+            {
+                Margin = new Thickness(20),
+                Spacing = 16,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = "Shotlink could not initialize its database, so the application cannot continue. Close this window and check the log for details before restarting.",
+                        TextWrapping = Avalonia.Media.TextWrapping.Wrap
+                    },
+                    new TextBlock
+                    {
+                        Text = exception.Message,
+                        TextWrapping = Avalonia.Media.TextWrapping.Wrap
+                    },
+                    closeButton
+                }
+            }
+        };
+
+        closeButton.Click += (_, _) => window.Close();
+
+        return window;
     }
 
     /// <summary>

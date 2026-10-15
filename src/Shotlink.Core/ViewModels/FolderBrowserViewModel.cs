@@ -82,7 +82,7 @@ public partial class FolderBrowserViewModel : BaseViewModel
     {
         if (string.IsNullOrWhiteSpace(path))
         {
-            _scanError = "Please enter a folder path.";
+            ScanError = "Please enter a folder path.";
             return;
         }
 
