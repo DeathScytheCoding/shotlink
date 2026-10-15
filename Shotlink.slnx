@@ -1,9 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <SolutionName>Shotlink</SolutionName>
-  </PropertyGroup>
-  <ItemGroup>
-    <ProjectReference Include="src\Shotlink.Core\Shotlink.Core.csproj" />
-    <ProjectReference Include="src\Shotlink.Desktop\Shotlink.Desktop.csproj" />
-  </ItemGroup>
-</Project>
+<Solution>
+  <Project Name="Shotlink.Core" Path="src/Shotlink.Core/Shotlink.Core.csproj" />
+  <Project Name="Shotlink.Desktop" Path="src/Shotlink.Desktop/Shotlink.Desktop.csproj" />
+</Solution>

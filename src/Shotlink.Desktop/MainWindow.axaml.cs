@@ -6,6 +6,8 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Shotlink.Core.Entities;
 using Shotlink.Core.ViewModels;
 
@@ -125,8 +127,17 @@ public partial class MainWindow : Window
 
         if (DataContext is not MainWindowViewModel mainVm) return;
 
-        var (success, message) = await mainVm.ShotList.LinkClipToShotAsync(shotVm.ShotId, clipId);
-        mainVm.StatusBarMessage = message;
+        try
+        {
+            var (success, message) = await mainVm.ShotList.LinkClipToShotAsync(shotVm.ShotId, clipId);
+            mainVm.StatusBarMessage = message;
+        }
+        catch (Exception ex)
+        {
+            var logger = App.Services.GetRequiredService<ILogger<MainWindow>>();
+            logger.LogError(ex, "Failed to link clip {ClipId} to shot {ShotId}.", clipId, shotVm.ShotId);
+            mainVm.StatusBarMessage = $"Error linking clip: {ex.Message}";
+        }
     }
 
     private static void ResetDropHighlight(TemplatedControl container)

@@ -1,0 +1,79 @@
+using Microsoft.Extensions.Logging;
+
+namespace Shotlink.Core.Logging;
+
+/// <summary>
+/// A simple <see cref="ILogger"/> implementation that appends formatted entries to a shared log file.
+/// </summary>
+public sealed class FileLogger : ILogger
+{
+    private readonly string _categoryName;
+    private readonly string _logFilePath;
+    private readonly object _gate;
+
+    internal FileLogger(string categoryName, string logFilePath, object gate)
+    {
+        _categoryName = categoryName;
+        _logFilePath = logFilePath;
+        _gate = gate;
+    }
+
+    /// <inheritdoc />
+    public IDisposable BeginScope<TState>(TState state) where TState : notnull
+    {
+        // Scopes are not represented in the file format.
+        return NoopDisposable.Instance;
+    }
+
+    /// <summary>
+    /// A no-op <see cref="IDisposable"/> returned from <see cref="BeginScope{TState}"/>.
+    /// </summary>
+    private sealed class NoopDisposable : IDisposable
+    {
+        public static readonly NoopDisposable Instance = new();
+
+        private NoopDisposable()
+        {
+        }
+
+        public void Dispose()
+        {
+        }
+    }
+
+    /// <inheritdoc />
+    public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Information;
+
+    /// <inheritdoc />
+    public void Log<TState>(
+        LogLevel logLevel,
+        EventId eventId,
+        TState state,
+        Exception? exception,
+        Func<TState, Exception?, string> formatter)
+    {
+        if (!IsEnabled(logLevel))
+        {
+            return;
+        }
+
+        var entry = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} [{logLevel,-12}] {_categoryName}: {formatter(state, exception)}";
+        if (exception is not null)
+        {
+            entry += Environment.NewLine + exception;
+        }
+
+        try
+        {
+            lock (_gate)
+            {
+                File.AppendAllText(_logFilePath, entry + Environment.NewLine);
+            }
+        }
+        catch
+        {
+            // Logging must never crash the application. If the log file cannot be
+            // written (e.g. read-only media), the entry is dropped.
+        }
+    }
+}
