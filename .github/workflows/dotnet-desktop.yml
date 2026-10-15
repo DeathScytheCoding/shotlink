@@ -1,0 +1,35 @@
+name: .NET CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore solution
+        run: dotnet restore Shotlink.slnx
+
+      - name: Restore tests
+        run: dotnet restore tests/Shotlink.Tests/Shotlink.Tests.csproj
+
+      - name: Build solution
+        run: dotnet build Shotlink.slnx --configuration Release --no-restore
+
+      - name: Run tests
+        run: dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj --configuration Release --no-restore --logger "console;verbosity=normal"
