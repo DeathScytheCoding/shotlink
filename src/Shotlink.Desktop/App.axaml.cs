@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
@@ -89,6 +90,46 @@ public partial class App : Application
         logger.LogError(e.Exception, "Unhandled exception on the UI dispatcher.");
 
         e.Handled = true;
+
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime { MainWindow: { } mainWindow })
+        {
+            var closeButton = new Button
+            {
+                Content = "Close",
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+                IsDefault = true
+            };
+            var errorDialog = new Window
+            {
+                Title = "Unexpected error",
+                Width = 420,
+                SizeToContent = SizeToContent.Height,
+                CanResize = false,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Content = new StackPanel
+                {
+                    Margin = new Thickness(20),
+                    Spacing = 16,
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = "An unexpected error occurred. The application may not work correctly. Please save your work and restart Shotlink.",
+                            TextWrapping = Avalonia.Media.TextWrapping.Wrap
+                        },
+                        new TextBlock
+                        {
+                            Text = e.Exception.Message,
+                            TextWrapping = Avalonia.Media.TextWrapping.Wrap
+                        },
+                        closeButton
+                    }
+                }
+            };
+
+            closeButton.Click += (_, _) => errorDialog.Close();
+            _ = errorDialog.ShowDialog(mainWindow);
+        }
     }
 
     /// <summary>
