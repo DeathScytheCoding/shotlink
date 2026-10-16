@@ -7,11 +7,16 @@ namespace Shotlink.Desktop.Views.Dialogs;
 
 public partial class AddShotDialog : Window
 {
-    private readonly ShotListViewModel _shotListVm;
+    private readonly ShotListViewModel? _shotListVm;
 
-    public AddShotDialog(ShotListViewModel shotList)
+    // Parameterless constructor so the XAML resource stays reachable via Avalonia's runtime loader (AVLN3001).
+    public AddShotDialog()
     {
         InitializeComponent();
+    }
+
+    public AddShotDialog(ShotListViewModel shotList) : this()
+    {
         _shotListVm = shotList;
         CreateBtn.Click += OnCreateClicked;
         CancelBtn.Click += OnCancelClicked;
@@ -19,6 +24,8 @@ public partial class AddShotDialog : Window
 
     private async void OnCreateClicked(object? sender, EventArgs e)
     {
+        if (_shotListVm is null) return;
+
         var name = NameBox.Text?.Trim() ?? "";
         if (string.IsNullOrEmpty(name))
         {
