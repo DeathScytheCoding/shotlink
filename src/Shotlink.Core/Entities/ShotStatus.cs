@@ -6,6 +6,11 @@ namespace Shotlink.Core.Entities;
 public enum ShotStatus
 {
     /// <summary>
+    /// Newly added shot with no clip attached yet.
+    /// </summary>
+    Missing,
+
+    /// <summary>
     /// Shot has not yet been worked on.
     /// </summary>
     Pending,

@@ -108,7 +108,7 @@
             </Grid>
 
             <!-- RIGHT pane: Shot list (drop target) -->
-            <Grid Grid.Column="2" ColumnDefinitions="*" RowDefinitions="Auto,Auto,*,Auto" Margin="8">
+            <Grid Grid.Column="2" ColumnDefinitions="*" RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="8">
                 <TextBlock Grid.Row="0" Text="Shots" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4"/>
                 <TextBlock Grid.Row="1"
                            Text="Drag a media file from the left and drop it onto a shot to link it."
@@ -117,8 +117,15 @@
                            Margin="0,0,0,4"
                            TextWrapping="Wrap"/>
 
+                <!-- Add Shot button -->
+                <Button Grid.Row="2"
+                        Content="+ Add Shot"
+                        Padding="12,4"
+                        Click="OnAddShotClicked"
+                        Margin="0,0,0,4"/>
+
                 <!-- Shot list with visible drop-target styling -->
-                <Border Grid.Row="2"
+                <Border Grid.Row="3"
                         BorderBrush="{DynamicResource SystemAccentColorPrimaryBrush}"
                         BorderThickness="1.5"
                         CornerRadius="4">
@@ -156,7 +163,7 @@
                     </Panel>
                 </Border>
 
-                <TextBlock Grid.Row="3"
+                <TextBlock Grid.Row="4"
                            Text="{Binding ShotList.StatusMessage}"
                            Margin="0,4,0,0"
                            Opacity="0.7"

@@ -145,4 +145,19 @@ public partial class MainWindow : Window
         // Reset to the theme default so the item returns to its normal appearance.
         container.SetValue(TemplatedControl.BackgroundProperty, AvaloniaProperty.UnsetValue);
     }
+
+    // --- Add Shot dialog (UI-specific: modal window) ---
+
+    private async void OnAddShotClicked(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel mainVm) return;
+
+        var dialog = new Views.Dialogs.AddShotDialog(mainVm.ShotList);
+        var result = await dialog.ShowDialog<bool>(this);
+
+        if (result == true)
+        {
+            mainVm.StatusBarMessage = "Shot created.";
+        }
+    }
 }

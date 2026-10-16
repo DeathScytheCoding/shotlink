@@ -156,4 +156,41 @@ public partial class ShotListViewModel : BaseViewModel
         if (shotVm is not null)
             shotVm.ClipCount = count;
     }
+
+    /// <summary>
+    /// Creates a new shot and adds it to the database.
+    /// </summary>
+    /// <param name="name">The shot name.</param>
+    /// <param name="notes">Optional notes for the shot.</param>
+    /// <returns>A tuple indicating success and a user-facing message.</returns>
+    public async Task<(bool Success, string Message)> CreateShotAsync(string name, string? notes)
+    {
+        await using var context = new ProductionContext(_dbOptions);
+
+        try
+        {
+            var shot = new Shot
+            {
+                Name = name,
+                Notes = notes,
+                Status = ShotStatus.Missing
+            };
+
+            context.Shots.Add(shot);
+            await context.SaveChangesAsync();
+
+            // Update the in-memory view model to reflect the new shot.
+            var shotVm = new ShotItemViewModel(shot);
+            Shots.Add(shotVm);
+            HasShots = true;
+            StatusMessage = $"Created shot '{name}'.";
+
+            return (true, "Shot created successfully.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to create shot '{Name}'.", name);
+            return (false, $"Error creating shot: {ex.Message}");
+        }
+    }
 }

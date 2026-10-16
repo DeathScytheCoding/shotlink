@@ -1,0 +1,38 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Shotlink.Desktop.Views.Dialogs.AddShotDialog"
+        Title="Add Shot"
+        CanResize="False"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner">
+    <Grid Margin="32,8,32,8">
+        <StackPanel Spacing="16">
+            <TextBlock Text="Add Shot" FontSize="20" FontWeight="Bold"/>
+            
+            <TextBox x:Name="NameBox" 
+                     PlaceholderText="Enter shot name..." 
+                     Width="450"/>
+            
+            <TextBox x:Name="NotesBox" 
+                     PlaceholderText="Optional notes..." 
+                     Width="450"
+                     AcceptsReturn="True"
+                     Height="80"/>
+            
+            <TextBlock x:Name="ErrorMessage" 
+                       Foreground="{DynamicResource SystemControlErrorTextColorPrimaryBrush}" 
+                       IsVisible="False">Shot name is required</TextBlock>
+            
+            <Grid ColumnDefinitions="*,Auto">
+                <Button x:Name="CreateBtn" 
+                        Content="Create" 
+                        Width="250" 
+                        Grid.Column="0"/>
+                <Button x:Name="CancelBtn" 
+                        Content="Cancel" 
+                        Margin="8,0,0,0" 
+                        Grid.Column="1"/>
+            </Grid>
+        </StackPanel>
+    </Grid>
+</Window>

@@ -299,4 +299,48 @@ public class ShotListViewModelTests
         // Assert: the view model now reflects the two clips.
         Assert.Equal(2, shotVm.ClipCount);
     }
+
+    [Fact]
+    public async Task CreateShotAsync_CreatesNewShotAndUpdatesViewModel()
+    {
+        // Arrange
+        using var db = new TestDatabase();
+        var vm = new ShotListViewModel(db.Options, NullLogger<ShotListViewModel>.Instance);
+
+        // Act
+        var (success, message) = await vm.CreateShotAsync("Test Shot", "Some notes");
+
+        // Assert: success and database row created
+        Assert.True(success);
+        Assert.Equal("Shot created successfully.", message);
+
+        await using var context = new ProductionContext(db.Options);
+        var shot = await context.Shots.FirstOrDefaultAsync(s => s.Name == "Test Shot");
+        Assert.NotNull(shot);
+        Assert.Equal("Some notes", shot.Notes);
+        Assert.Equal(ShotStatus.Missing, shot.Status);
+
+        // Assert: view model updated in memory
+        Assert.Single(vm.Shots);
+        Assert.True(vm.HasShots);
+    }
+
+    [Fact]
+    public async Task CreateShotAsync_StoresNullNotesWhenBlank()
+    {
+        // Arrange
+        using var db = new TestDatabase();
+        var vm = new ShotListViewModel(db.Options, NullLogger<ShotListViewModel>.Instance);
+
+        // Act
+        var (success, _) = await vm.CreateShotAsync("Test Shot", null);
+
+        // Assert
+        Assert.True(success);
+
+        await using var context = new ProductionContext(db.Options);
+        var shot = await context.Shots.FirstOrDefaultAsync(s => s.Name == "Test Shot");
+        Assert.NotNull(shot);
+        Assert.Null(shot.Notes);
+    }
 }
