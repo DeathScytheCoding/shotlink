@@ -1,4 +1,6 @@
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Shotlink.Core.Entities;
@@ -8,12 +10,13 @@ namespace Shotlink.Core.ViewModels;
 
 /// <summary>
 /// ViewModel for the main application window.
-/// Composes the shot list and folder browser panels.
+/// Composes the shot list and folder browser panels and coordinates clip-to-shot linking.
 /// </summary>
 public partial class MainWindowViewModel : BaseViewModel
 {
     private readonly DbContextOptions<ProductionContext> _dbOptions;
     private readonly IFileScannerService _scanner;
+    private readonly ILogger<MainWindowViewModel> _logger;
 
     /// <summary>
     /// Gets or sets the window title.
@@ -38,18 +41,31 @@ public partial class MainWindowViewModel : BaseViewModel
     private string _statusBarMessage = "Ready";
 
     /// <summary>
+    /// Gets or sets a value indicating whether both panels have a selection,
+    /// i.e. a clip can currently be linked to a shot. Drives the Link Clip button state.
+    /// </summary>
+    [ObservableProperty]
+    private bool _canLinkClip;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="MainWindowViewModel"/> class.
     /// </summary>
     public MainWindowViewModel(
         DbContextOptions<ProductionContext> dbOptions,
         IFileScannerService scanner,
+        ILogger<MainWindowViewModel> logger,
         ILogger<ShotListViewModel> shotListLogger,
         ILogger<FolderBrowserViewModel> folderBrowserLogger)
     {
         _dbOptions = dbOptions;
         _scanner = scanner;
+        _logger = logger;
         ShotList = new ShotListViewModel(dbOptions, shotListLogger);
         FolderBrowser = new FolderBrowserViewModel(scanner, folderBrowserLogger);
+
+        // Refresh the Link Clip enabled state whenever either panel selection changes.
+        ShotList.PropertyChanged += OnPanelSelectionChanged;
+        FolderBrowser.PropertyChanged += OnPanelSelectionChanged;
     }
 
     /// <summary>
@@ -58,5 +74,39 @@ public partial class MainWindowViewModel : BaseViewModel
     public async Task InitializeAsync()
     {
         await ShotList.LoadShotsAsync();
+    }
+
+    /// <summary>
+    /// Links the currently selected media file (clip) to the currently selected shot.
+    /// No-ops when either selection is missing; failures are logged and reported in the status bar.
+    /// </summary>
+    [RelayCommand]
+    public async Task LinkClipAsync()
+    {
+        var shot = ShotList.SelectedShot;
+        var fileEntry = FolderBrowser.SelectedFile;
+        if (shot is null || fileEntry is null) return;
+
+        try
+        {
+            var (_, message) = await ShotList.LinkClipToShotAsync(shot.ShotId, fileEntry.Id);
+            StatusBarMessage = message;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to link clip {ClipId} to shot {ShotId}.", fileEntry.Id, shot.ShotId);
+            StatusBarMessage = $"Error linking clip: {ex.Message}";
+        }
+    }
+
+    /// <summary>
+    /// Refreshes the Link Clip enabled state when a panel selection property changes.
+    /// </summary>
+    private void OnPanelSelectionChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(ShotList.SelectedShot) or nameof(FolderBrowser.SelectedFile))
+        {
+            CanLinkClip = ShotList.SelectedShot is not null && FolderBrowser.SelectedFile is not null;
+        }
     }
 }

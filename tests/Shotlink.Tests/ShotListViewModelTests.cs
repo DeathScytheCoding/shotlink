@@ -199,7 +199,7 @@ public class ShotListViewModelTests
 
         // Assert: the in-memory view model reflects the new clip.
         Assert.Equal(1, shotVm.ClipCount);
-        Assert.Equal("Linked: clip.mp4", shotVm.LastDropMessage);
+        Assert.Equal("Linked: clip.mp4", shotVm.LastLinkMessage);
     }
 
     [Fact]

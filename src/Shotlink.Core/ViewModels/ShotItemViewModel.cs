@@ -33,10 +33,10 @@ public partial class ShotItemViewModel : BaseViewModel
     private int _clipCount;
 
     /// <summary>
-    /// Gets or sets a message shown after a drop operation (e.g. "already linked").
+    /// Gets or sets a message shown after a link operation (e.g. "already linked").
     /// </summary>
     [ObservableProperty]
-    private string? _lastDropMessage;
+    private string? _lastLinkMessage;
 
     /// <summary>
     /// Initializes a new instance from a <see cref="Shot"/> entity.

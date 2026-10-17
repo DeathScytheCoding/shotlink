@@ -28,6 +28,13 @@ public partial class FolderBrowserViewModel : BaseViewModel
     public ObservableCollection<FileEntry> ScannedFiles { get; } = new();
 
     /// <summary>
+    /// Gets or sets the currently selected scanned file (clip).
+    /// Bound two-way to the file list selection; used as the source when linking a clip to a shot.
+    /// </summary>
+    [ObservableProperty]
+    private FileEntry? _selectedFile;
+
+    /// <summary>
     /// Gets or sets a value indicating whether a scan is currently in progress.
     /// </summary>
     [ObservableProperty]

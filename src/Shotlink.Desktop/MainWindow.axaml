@@ -22,8 +22,18 @@
     </Window.Resources>
 
     <Grid RowDefinitions="*, Auto">
-        <!-- Main content: two panes -->
-        <Grid Grid.Row="0" ColumnDefinitions="*, 2, *">
+        <!-- Main content: file list | link button | shot list -->
+        <Grid Grid.Row="0" ColumnDefinitions="*, Auto, *">
+
+            <!-- Middle column: links the selected clip to the selected shot -->
+            <Button Grid.Column="1"
+                    Content="Link Clip"
+                    Padding="8,6"
+                    Margin="4,0"
+                    VerticalAlignment="Center"
+                    IsEnabled="{Binding CanLinkClip}"
+                    Command="{Binding LinkClipCommand}"
+                    ToolTip.Tip="Select a media file on the left and a shot on the right, then press this button to link them."/>
 
             <!-- LEFT pane: Folder browser / scanned files -->
             <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto,*,Auto" Margin="8">
@@ -57,7 +67,7 @@
                         Margin="0,4,0,0">
                     <Panel>
                         <ListBox ItemsSource="{Binding FolderBrowser.ScannedFiles}"
-                                 x:Name="FileList">
+                                 SelectedItem="{Binding FolderBrowser.SelectedFile, Mode=TwoWay}">
                             <ListBox.Styles>
                                 <Style Selector="ListBoxItem">
                                     <Setter Property="Padding" Value="8,6"/>
@@ -107,11 +117,11 @@
                 </StackPanel>
             </Grid>
 
-            <!-- RIGHT pane: Shot list (drop target) -->
+            <!-- RIGHT pane: Shot list -->
             <Grid Grid.Column="2" ColumnDefinitions="*" RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="8">
                 <TextBlock Grid.Row="0" Text="Shots" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4"/>
                 <TextBlock Grid.Row="1"
-                           Text="Drag a media file from the left and drop it onto a shot to link it."
+                           Text="Select a media file on the left, select a shot here, then press “Link Clip” between the panes."
                            Opacity="0.6"
                            FontSize="12"
                            Margin="0,0,0,4"
@@ -124,14 +134,14 @@
                         Click="OnAddShotClicked"
                         Margin="0,0,0,4"/>
 
-                <!-- Shot list with visible drop-target styling -->
+                <!-- Shot list -->
                 <Border Grid.Row="3"
-                        BorderBrush="{DynamicResource SystemAccentColorPrimaryBrush}"
-                        BorderThickness="1.5"
+                        BorderBrush="{DynamicResource SystemControlBorderBrush}"
+                        BorderThickness="1"
                         CornerRadius="4">
                     <Panel>
                         <ListBox ItemsSource="{Binding ShotList.Shots}"
-                                 x:Name="ShotList">
+                                 SelectedItem="{Binding ShotList.SelectedShot, Mode=TwoWay}">
                             <ListBox.Styles>
                                 <Style Selector="ListBoxItem">
                                     <Setter Property="Padding" Value="8,6"/>
@@ -145,7 +155,7 @@
                                             <TextBlock Text="{Binding Status}" Opacity="0.7"/>
                                             <TextBlock Text="{Binding ClipCount, StringFormat='{}{0} clip(s)'}" Opacity="0.7"/>
                                         </StackPanel>
-                                        <TextBlock Text="{Binding LastDropMessage}"
+                                        <TextBlock Text="{Binding LastLinkMessage}"
                                                    FontSize="11"
                                                    Opacity="0.6"
                                                    TextWrapping="Wrap"/>

@@ -22,6 +22,13 @@ public partial class ShotListViewModel : BaseViewModel
     public ObservableCollection<ShotItemViewModel> Shots { get; } = new();
 
     /// <summary>
+    /// Gets or sets the currently selected shot.
+    /// Bound two-way to the shot list selection; used as the target when linking a clip.
+    /// </summary>
+    [ObservableProperty]
+    private ShotItemViewModel? _selectedShot;
+
+    /// <summary>
     /// Gets or sets a status message for the shot list panel.
     /// </summary>
     [ObservableProperty]
@@ -138,7 +145,7 @@ public partial class ShotListViewModel : BaseViewModel
         if (shotVm is not null)
         {
             shotVm.ClipCount++;
-            shotVm.LastDropMessage = $"Linked: {fileEntry.FileName}";
+            shotVm.LastLinkMessage = $"Linked: {fileEntry.FileName}";
         }
 
         return (true, $"Linked '{fileEntry.FileName}' to '{shot.Name}'.");

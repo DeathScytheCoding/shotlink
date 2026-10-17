@@ -27,7 +27,7 @@ public class ShotItemViewModelTests
         Assert.Equal("Hero Shot", vm.Name);
         Assert.Equal(ShotStatus.InProgress, vm.Status);
         Assert.Equal(2, vm.ClipCount);
-        Assert.Null(vm.LastDropMessage);
+        Assert.Null(vm.LastLinkMessage);
     }
 
     [Fact]
