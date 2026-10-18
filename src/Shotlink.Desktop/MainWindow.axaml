@@ -151,8 +151,15 @@
                                 <DataTemplate x:DataType="vm:ShotItemViewModel">
                                     <StackPanel Spacing="4">
                                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                                        <TextBlock Text="{Binding Notes}"
+                                                   FontSize="12"
+                                                   Opacity="0.75"
+                                                   TextWrapping="Wrap"
+                                                   IsVisible="{Binding HasNotes}"/>
                                         <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <TextBlock Text="{Binding Status}" Opacity="0.7"/>
+                                            <TextBlock Text="{Binding Status}"
+                                                       Opacity="0.7"
+                                                       IsVisible="{Binding ShowStatus}"/>
                                             <TextBlock Text="{Binding ClipCount, StringFormat='{}{0} clip(s)'}" Opacity="0.7"/>
                                         </StackPanel>
                                         <TextBlock Text="{Binding LastLinkMessage}"

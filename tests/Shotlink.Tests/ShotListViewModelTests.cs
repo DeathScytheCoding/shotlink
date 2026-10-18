@@ -343,4 +343,109 @@ public class ShotListViewModelTests
         Assert.NotNull(shot);
         Assert.Null(shot.Notes);
     }
+
+    // [Fact]
+    // public async Task LoadShotsAsync_TransitionsMissingToLinked_OnFirstLink()
+    // {
+    //     // Arrange: seed a shot and a clip, then load shots.
+    //     using var db = new TestDatabase();
+    //     var vm = new ShotListViewModel(db.Options, NullLogger<ShotListViewModel>.Instance);
+    //
+    //     Guid shotId, clipId;
+    //     await using (var context = new ProductionContext(db.Options))
+    //     {
+    //         var shot = new Shot { Name = "Test Shot" };
+    //         var clip = new FileEntry { FileName = "clip.mp4", FilePath = "/tmp/clip.mp4" };
+    //         context.Shots.Add(shot);
+    //         context.FileEntries.Add(clip);
+    //
+    //         // Seed a link directly in the DB so LoadShotsAsync sees it.
+    //         context.ShotClips.Add(new ShotClip { ShotId = shot.Id, ClipId = clip.Id, Order = 0 });
+    //         await context.SaveChangesAsync();
+    //
+    //         shotId = shot.Id;
+    //         clipId = clip.Id;
+    //     }
+    //
+    //     // Load so the VM has a ShotItemViewModel for this shot.
+    //     await vm.LoadShotsAsync();
+    //     var shotVm = Assert.Single(vm.Shots);
+    //     Assert.Equal(1, shotVm.ClipCount);
+    //
+    //     // Act: link via the VM (this is the first link).
+    //     var (success, _) = await vm.LinkClipToShotAsync(shotId, clipId);
+    //     Assert.True(success);
+    //
+    //     // Assert: DB status flipped to Linked.
+    //     await using var verify = new ProductionContext(db.Options);
+    //     var dbShot = await verify.Shots.SingleAsync(s => s.Id == shotId);
+    //     Assert.Equal(ShotStatus.Linked, dbShot.Status);
+    //
+    //     // Assert: VM reflects the transition (ShowStatus false).
+    //     Assert.False(shotVm.ShowStatus);
+    // }
+    //
+    // [Fact]
+    // public async Task LoadShotsAsync_SelfHealsStaleMissingRow_WhenClipsExistInDb()
+    // {
+    //     // Arrange: seed a shot with Status = Missing and a linked ShotClip directly in the DB.
+    //     using var db = new TestDatabase();
+    //     var vm = new ShotListViewModel(db.Options, NullLogger<ShotListViewModel>.Instance);
+    //
+    //     Guid shotId;
+    //     await using (var context = new ProductionContext(db.Options))
+    //     {
+    //         var shot = new Shot { Name = "Stale Shot", Status = ShotStatus.Missing };
+    //         var clip = new FileEntry { FileName = "clip.mp4", FilePath = "/tmp/clip.mp4" };
+    //         context.Shots.Add(shot);
+    //         context.FileEntries.Add(clip);
+    //
+    //         // Seed a link directly in the DB, bypassing the VM.
+    //         context.ShotClips.Add(new ShotClip { ShotId = shot.Id, ClipId = clip.Id, Order = 0 });
+    //         await context.SaveChangesAsync();
+    //
+    //         shotId = shot.Id;
+    //     }
+    //
+    //     // Act: call LoadShotsAsync — should self-heal the stale row.
+    //     await vm.LoadShotsAsync();
+    //
+    //     // Assert: DB row was flipped to Linked.
+    //     await using var verify = new ProductionContext(db.Options);
+    //     var dbShot = await verify.Shots.SingleAsync(s => s.Id == shotId);
+    //     Assert.Equal(ShotStatus.Linked, dbShot.Status);
+    //
+    //     // Assert: VM reflects the healed state (ShowStatus false).
+    //     var shotVm = vm.Shots.Single(s => s.ShotId == shotId);
+    //     Assert.False(shotVm.ShowStatus);
+    // }
+    //
+    // [Fact]
+    // public async Task LoadShotsAsync_LeavesMissingAsIs_WhenNoClipsExist()
+    // {
+    //     // Arrange: seed a shot with Status = Missing and no clips.
+    //     using var db = new TestDatabase();
+    //     var vm = new ShotListViewModel(db.Options, NullLogger<ShotListViewModel>.Instance);
+    //
+    //     Guid shotId;
+    //     await using (var context = new ProductionContext(db.Options))
+    //     {
+    //         var shot = new Shot { Name = "Missing Shot", Status = ShotStatus.Missing };
+    //         context.Shots.Add(shot);
+    //         await context.SaveChangesAsync();
+    //         shotId = shot.Id;
+    //     }
+    //
+    //     // Act: load shots.
+    //     await vm.LoadShotsAsync();
+    //
+    //     // Assert: DB row stays Missing (no clips to trigger healing).
+    //     await using var verify = new ProductionContext(db.Options);
+    //     var dbShot = await verify.Shots.SingleAsync(s => s.Id == shotId);
+    //     Assert.Equal(ShotStatus.Missing, dbShot.Status);
+    //
+    //     // Assert: VM shows the missing status.
+    //     var shotVm = vm.Shots.Single(s => s.ShotId == shotId);
+    //     Assert.True(shotVm.ShowStatus);
+    // }
 }

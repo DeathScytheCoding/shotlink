@@ -73,6 +73,17 @@ public partial class ShotListViewModel : BaseViewModel
                 .OrderBy(s => s.CreatedAt)
                 .ToListAsync();
 
+            // Self-heal rows created before the Linked status existed: a shot with at least one
+            // clip can no longer be "Missing". Flip it in place (same Guid, same row) and persist once.
+            var stale = shots.Where(s => s.Status == ShotStatus.Missing && s.Clips.Count > 0).ToList();
+            if (stale.Count > 0)
+            {
+                foreach (var shot in stale)
+                    shot.Status = ShotStatus.Linked;
+
+                await context.SaveChangesAsync();
+            }
+
             // Rebuild the collection on the caller's context (UI thread when called from UI).
             Shots.Clear();
             foreach (var shot in shots)
@@ -137,15 +148,25 @@ public partial class ShotListViewModel : BaseViewModel
             Order = maxOrder + 1
         };
 
+        // The first linked clip removes the "Missing" status from the database; later clips keep it.
+        if (shot.Status == ShotStatus.Missing)
+        {
+            // Re-fetch and update to persist the status change back to the database.
+            var updatedShot = await context.Shots.SingleAsync(s => s.Id == shotId);
+            updatedShot.Status = ShotStatus.Linked;
+        }
+
         context.ShotClips.Add(newClip);
         await context.SaveChangesAsync();
 
-        // Update the in-memory view model to reflect the new clip count.
+        // Update the in-memory view model to reflect the new clip count and status change.
         var shotVm = Shots.FirstOrDefault(s => s.ShotId == shotId);
         if (shotVm is not null)
         {
             shotVm.ClipCount++;
             shotVm.LastLinkMessage = $"Linked: {fileEntry.FileName}";
+            if (shotVm.Status != ShotStatus.Linked)
+                shotVm.Status = ShotStatus.Linked;
         }
 
         return (true, $"Linked '{fileEntry.FileName}' to '{shot.Name}'.");

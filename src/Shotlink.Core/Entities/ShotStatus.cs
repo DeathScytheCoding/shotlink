@@ -23,5 +23,13 @@ public enum ShotStatus
     /// <summary>
     /// Shot is complete.
     /// </summary>
-    Complete
+    Complete,
+
+    /// <summary>
+    /// At least one clip has been linked to this shot.
+    /// This status replaces Missing once the first clip is attached; it carries no
+    /// UI-visible status text (the clip count is shown instead). Appended last so that
+    /// existing databases—where ShotStatus is stored as an integer—are unaffected.
+    /// </summary>
+    Linked
 }
