@@ -13,13 +13,17 @@
                      PlaceholderText="Enter shot name..." 
                      Width="450"/>
             
-            <TextBox x:Name="NotesBox" 
-                     PlaceholderText="Optional notes..." 
+            <TextBox x:Name="NotesBox"
+                     PlaceholderText="Optional notes..."
                      Width="450"
                      AcceptsReturn="True"
                      Height="80"/>
-            
-            <TextBlock x:Name="ErrorMessage" 
+             
+            <TextBox x:Name="MinimumClipsBox"
+                     PlaceholderText="Optional minimum clips wanted (e.g. 3)..."
+                     Width="450"/>
+             
+            <TextBlock x:Name="ErrorMessage"
                        Foreground="{DynamicResource SystemControlErrorTextColorPrimaryBrush}" 
                        IsVisible="False">Shot name is required</TextBlock>
             

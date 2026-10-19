@@ -2,34 +2,24 @@ namespace Shotlink.Core.Entities;
 
 /// <summary>
 /// Represents the current status of a shot in the production pipeline.
+/// Derived automatically from clip count and minimum clips wanted via
+/// <see cref="ShotStatusCalculator"/> — never set manually except during seeding.
 /// </summary>
 public enum ShotStatus
 {
     /// <summary>
-    /// Newly added shot with no clip attached yet.
+    /// No clips have been linked to this shot yet.
     /// </summary>
-    Missing,
+    Missing = 0,
 
     /// <summary>
-    /// Shot has not yet been worked on.
+    /// A minimum clip count is set and fewer than that many clips are currently linked.
     /// </summary>
-    Pending,
+    Incomplete = 1,
 
     /// <summary>
-    /// Work is currently in progress on this shot.
+    /// Shot is complete: either no minimum is set (with at least one clip) or the
+    /// minimum has been met or exceeded.
     /// </summary>
-    InProgress,
-
-    /// <summary>
-    /// Shot is complete.
-    /// </summary>
-    Complete,
-
-    /// <summary>
-    /// At least one clip has been linked to this shot.
-    /// This status replaces Missing once the first clip is attached; it carries no
-    /// UI-visible status text (the clip count is shown instead). Appended last so that
-    /// existing databases—where ShotStatus is stored as an integer—are unaffected.
-    /// </summary>
-    Linked
+    Complete = 2
 }

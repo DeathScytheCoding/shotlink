@@ -48,6 +48,13 @@ public partial class MainWindowViewModel : BaseViewModel
     private bool _canLinkClip;
 
     /// <summary>
+    /// Gets or sets a value indicating whether a shot is currently selected in the shot list.
+    /// Drives the Edit Shot button state.
+    /// </summary>
+    [ObservableProperty]
+    private bool _canEditShot;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="MainWindowViewModel"/> class.
     /// </summary>
     public MainWindowViewModel(
@@ -107,6 +114,7 @@ public partial class MainWindowViewModel : BaseViewModel
         if (e.PropertyName is nameof(ShotList.SelectedShot) or nameof(FolderBrowser.SelectedFile))
         {
             CanLinkClip = ShotList.SelectedShot is not null && FolderBrowser.SelectedFile is not null;
+            CanEditShot = ShotList.SelectedShot is not null;
         }
     }
 }

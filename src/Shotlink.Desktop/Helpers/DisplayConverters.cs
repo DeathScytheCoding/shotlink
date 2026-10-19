@@ -3,6 +3,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Data.Converters;
 using Shotlink.Core.Entities;
+using Avalonia.Media;
 
 namespace Shotlink.Desktop.Helpers;
 
@@ -93,6 +94,38 @@ public sealed class InverseBooleanConverter : IValueConverter
     /// <inheritdoc/>
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
         => value is not true;
+
+    /// <inheritdoc/>
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => throw new NotSupportedException();
+}
+
+/// <summary>
+/// Converts a <see cref="ShotStatus"/> to the background brush for its status badge:
+/// Missing → red, Incomplete → amber, Complete → green.
+/// </summary>
+public sealed class StatusToBadgeBrushConverter : IValueConverter
+{
+    private static readonly SolidColorBrush MissingBrush = new(Color.FromRgb(0xDC, 0x26, 0x26));
+    private static readonly SolidColorBrush IncompleteBrush = new(Color.FromRgb(0xD9, 0x77, 0x06));
+    private static readonly SolidColorBrush CompleteBrush = new(Color.FromRgb(0x16, 0xA3, 0x4A));
+
+    /// <inheritdoc/>
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        if (value is ShotStatus status)
+        {
+            return status switch
+            {
+                ShotStatus.Missing => MissingBrush,
+                ShotStatus.Incomplete => IncompleteBrush,
+                ShotStatus.Complete => CompleteBrush,
+                _ => MissingBrush
+            };
+        }
+
+        return null;
+    }
 
     /// <inheritdoc/>
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)

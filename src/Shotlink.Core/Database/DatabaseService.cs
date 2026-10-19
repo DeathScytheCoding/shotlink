@@ -52,7 +52,7 @@ public static class DatabaseService
             await context.Shots.AddAsync(new Shot
             {
                 Name = "Default Project",
-                Status = ShotStatus.Pending,
+                Status = ShotStatus.Missing,
                 Notes = "Auto-created default shot"
             });
             await context.SaveChangesAsync();

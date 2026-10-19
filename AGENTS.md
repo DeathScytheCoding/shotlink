@@ -22,8 +22,10 @@ The project patches CVE-2025-6965 by swapping in `SQLitePCLRaw.lib.e_sqlite3 3.5
 ### FileEntry Identity Preservation
 FileEntry uses a stable Guid identity matched via **normalized absolute path** (`Path.GetFullPath`). Re-scanning finds existing entries and updates in-place; paths don't replace database IDs as identities.
 
-### ShotStatus Enum Design
-`ShotStatus.Linked` is appended last to the enum, maintaining int-backed DB compatibility for existing databases. "Linked" shots show no status text (clip count shown instead).
+### ShotStatus Enum Design (3-value + minimum clips)
+`ShotStatus` has exactly three values, int-backed for DB compatibility: **Missing=0** (no clips), **Incomplete=1** (a minimum is set and fewer than that many clips are linked), **Complete=2** (no minimum with ≥1 clip, or the minimum is met/exceeded). Status is never assigned manually except during seeding; it is always derived by `ShotStatusCalculator.Calculate(clipCount, minimumClipsWanted)` in `Shotlink.Core.Entities`. The optional nullable field `int? MinimumClipsWanted` on the `Shot` entity drives Incomplete vs. Complete when set (null = no minimum).
+
+The status is recomputed and persisted on every state change — link clip (`LinkClipToShotAsync`), unlink clip (`UnlinkClipFromShotAsync`), create shot (`CreateShotAsync`, always Missing but stores the minimum), edit shot (`UpdateShotAsync`), and load-time self-heal in `LoadShotsAsync`. The UI shows a rounded colored badge (red/amber/green) via `StatusToBadgeBrushConverter`; there is no "Linked" status to hide.
 
 ### Delete Behavior
 - `Shot → ShotClip`: Cascades on delete

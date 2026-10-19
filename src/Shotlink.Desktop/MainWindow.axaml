@@ -19,6 +19,7 @@
         <helpers:ResolutionToTextConverter x:Key="ResolutionText"/>
         <helpers:FileSizeToTextConverter x:Key="FileSizeText"/>
         <helpers:InverseBooleanConverter x:Key="InverseBoolToVis"/>
+        <helpers:StatusToBadgeBrushConverter x:Key="StatusBadge"/>
     </Window.Resources>
 
     <Grid RowDefinitions="*, Auto">
@@ -127,12 +128,11 @@
                            Margin="0,0,0,4"
                            TextWrapping="Wrap"/>
 
-                <!-- Add Shot button -->
-                <Button Grid.Row="2"
-                        Content="+ Add Shot"
-                        Padding="12,4"
-                        Click="OnAddShotClicked"
-                        Margin="0,0,0,4"/>
+                <!-- Add / Edit Shot toolbar -->
+                <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="0,0,0,4">
+                    <Button Content="+ Add Shot" Padding="12,4" Click="OnAddShotClicked"/>
+                    <Button Content="Edit Shot" Padding="12,4" IsEnabled="{Binding CanEditShot}" Click="OnEditShotClicked"/>
+                </StackPanel>
 
                 <!-- Shot list -->
                 <Border Grid.Row="3"
@@ -157,11 +157,31 @@
                                                    TextWrapping="Wrap"
                                                    IsVisible="{Binding HasNotes}"/>
                                         <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <TextBlock Text="{Binding Status}"
-                                                       Opacity="0.7"
-                                                       IsVisible="{Binding ShowStatus}"/>
-                                            <TextBlock Text="{Binding ClipCount, StringFormat='{}{0} clip(s)'}" Opacity="0.7"/>
+                                            <Border CornerRadius="9" Padding="6,2"
+                                                    Background="{Binding Status, Converter={StaticResource StatusBadge}}"
+                                                    VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Status}" FontSize="10" Foreground="White" HorizontalAlignment="Center"/>
+                                            </Border>
+                                            <TextBlock Text="{Binding ClipCount, StringFormat='{}{0} clip(s)'}" Opacity="0.7" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding MinimumClipsWanted, StringFormat='Min {}{0}'}"
+                                                       FontSize="11" Opacity="0.75" VerticalAlignment="Center"
+                                                       IsVisible="{Binding HasMinimum}"/>
                                         </StackPanel>
+
+                                        <!-- Linked clips with per-clip unlink -->
+                                        <ItemsControl ItemsSource="{Binding LinkedClips}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:LinkedClip">
+                                                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2">
+                                                        <TextBlock Text="{Binding FileName}" Opacity="0.9" VerticalAlignment="Center"/>
+                                                        <Button Content="&#x2718;" Width="24" Height="24" Padding="0"
+                                                                ToolTip.Tip="Unlink this clip from the shot"
+                                                                Click="OnUnlinkClipClicked"/>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+
                                         <TextBlock Text="{Binding LastLinkMessage}"
                                                    FontSize="11"
                                                    Opacity="0.6"
