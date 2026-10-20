@@ -3,15 +3,60 @@ using Avalonia.VisualTree;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Shotlink.Core.ViewModels;
+using System;
+using System.ComponentModel;
 
 namespace Shotlink.Desktop;
 
 public partial class MainWindow : Window
 {
+    // --- Transient status bar auto-clear (UI-specific, must live in the Desktop layer) ---
+
+    private readonly DispatcherTimer _statusAutoClearTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private DateTime? _lastStatusShownAt;
+
     public MainWindow()
     {
         InitializeComponent();
+    }
+
+    /// <summary>
+    /// Wires up the 10-second transient status bar auto-clear. Called by App after the
+    /// window's DataContext is assigned, since the ViewModel is created via DI there.
+    /// </summary>
+    public void StartStatusBarAutoClear(MainWindowViewModel vm)
+    {
+        vm.PropertyChanged += OnStatusBarMessageChanged;
+        _statusAutoClearTimer.Tick += OnStatusAutoClearTick;
+        _statusAutoClearTimer.Start();
+    }
+
+    private void OnStatusBarMessageChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (sender is not MainWindowViewModel vm || e.PropertyName != nameof(MainWindowViewModel.StatusBarMessage))
+            return;
+
+        // Only record a timestamp when a message actually appears, so the auto-clear
+        // itself does not re-arm the 10-second window.
+        _lastStatusShownAt = !string.IsNullOrWhiteSpace(vm.StatusBarMessage) ? DateTime.UtcNow : null;
+    }
+
+    private void OnStatusAutoClearTick(object? sender, EventArgs e)
+    {
+        var vm = DataContext as MainWindowViewModel;
+        if (vm is null || string.IsNullOrWhiteSpace(vm.StatusBarMessage))
+            return;
+
+        if (_lastStatusShownAt is not { } lastShown)
+            return;
+
+        if (DateTime.UtcNow - lastShown < TimeSpan.FromSeconds(10))
+            return;
+
+        // Clearing goes through the same funnel and does not re-arm the timer.
+        vm.ShowTransientStatus(string.Empty);
     }
 
     // --- Folder picker (UI-specific: requires the top-level StorageProvider) ---

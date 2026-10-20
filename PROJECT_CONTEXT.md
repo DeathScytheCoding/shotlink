@@ -1,92 +1,62 @@
 # Project Context
 
-> Last updated: 2026-10-19T12:07Z
-> Session: Three-value shot status + minimum-clips workflow — IMPLEMENTED + BUGS FIXED
+> Last updated: 2026-10-20T08:02Z
+> Session: Unified transient status bar — **implemented in Core + tests, Desktop build broken**
 > Branch: `feature/create-shot-workflow`
 
-## Status: DONE (implementation complete, all tests green)
+## What's In Progress
 
-All 14 planned todos are complete. The full three-value shot-status replacement is implemented, tests were written per the plan, and the solution builds with **0 errors / 0 warnings**. Test suite reports **60 passed / 0 failed**. All four previously-failing tests have been resolved (see "Resolved bugs" below).
+The three-value shot-status workflow from the previous session is done. The new direction (unified transient status bar) has been **fully implemented in Core, Tests, and Desktop**. All 62 tests pass and the full solution builds clean.
 
-## What Was Implemented
+## Current State
 
-1. `ShotStatus` enum: replaced 5 values with **Missing=0, Incomplete=1, Complete=2**. All references updated across codebase.
-2. `Shot` entity: added optional `int? MinimumClipsWanted`.
-3. New `ShotStatusCalculator` static class in `Shotlink.Core.Entities`: `Calculate(int clipCount, int? minimumClipsWanted)`. Single source of truth for status derivation.
-4. `DatabaseService` seed: changed `Pending` → `Missing`.
-5. `ShotListViewModel` rework:
-   - `LoadShotsAsync`: load-time self-heal — recomputes every shot's status via the calculator and persists any drift in one `SaveChanges()`.
-   - `LinkClipToShotAsync`: inserts ShotClip, recomputes + persists status, updates the in-memory view model.
-   - `CreateShotAsync(name, notes, minimumClipsWanted)`: validates minimum ≥ 0; new shots always Missing but store the minimum.
-   - `UpdateShotAsync(shotId, name, notes, minimumClipsWanted)`: persists fields, recomputes status, updates VM.
-   - `UnlinkClipFromShotAsync(shotId, clipId)`: deletes only the ShotClip row (FileEntry preserved), recomputes + persists status, updates VM.
-6. `ShotItemViewModel`: removed `ShowStatus`; added `MinimumClipsWanted`, `HasMinimum`, `ObservableCollection<LinkedClip> LinkedClips` (record `LinkedClip(Guid ClipId, string FileName)`), and `[RelayCommand] UnlinkClipAsync(clipId)` delegating to parent.
-7. `AddShotDialog`: added optional "minimum clips wanted" field + validation + pass-through.
-8. New `EditShotDialog`: pre-filled (Name required, Notes, MinimumClipsWanted); save via `UpdateShotAsync`. Opened from an "Edit Shot" button enabled on selection.
-9. `StatusToBadgeBrushConverter` in `Shotlink.Desktop.Helpers.DisplayConverters.cs`; registered in Window.Resources. Badge colors: red (#DC2626) / amber (#D97706) / green (#16A34A).
-10. `MainWindow.axaml`: rounded pill badge (CornerRadius 9), "min N" hint, Edit Shot button, linked-clips section with per-clip Unlink buttons.
-11. `MainWindowViewModel`: `CanEditShot` property + `OnEditShotClicked` handler opening EditShotDialog for the selected shot.
-12. Tests: new `ShotStatusCalculatorTests` (rule matrix); rewrote `ShotItemViewModelTests`; updated `ShotListViewModelTests`.
+- [x] Three-value ShotStatus + MinimumClipsWanted workflow implemented, tests green
+- [x] Remove `ShotItemViewModel.LastLinkMessage` + its TextBlock in MainWindow.axaml
+- [x] Add event-based funneling to `BaseViewModel`; drop per-child display properties (`ShotListViewModel.StatusMessage`, `FolderBrowserViewModel.ScanStatus`/`ScanError`)
+- [x] `MainWindowViewModel`: single observable status property, public `ShowTransientStatus(string)`, subscribe to both children's events
+- [x] Desktop: 1s `DispatcherTimer` in MainWindow.axaml.cs auto-clears the status after 10s since last non-empty set
+- [x] Rewrite/delete tests asserting on the old per-VM properties — all 62 tests pass
+- [x] **Desktop build fixed**: added `using Avalonia.Threading;` and `using System;` to `MainWindow.axaml.cs`; full solution builds with 0 errors / 0 warnings
 
-## Test Status — 60 passed / 0 failed
+## Build & Test Results
 
-All tests green. Build: 0 errors, 0 warnings.
+**Full solution:** `dotnet build Shotlink.slnx` → **SUCCEEDED**, 0 errors / 0 warnings
+- `Shotlink.Core` → builds clean, 0 warnings
+- `Shotlink.Tests` → builds clean, 0 warnings
+- `Shotlink.Desktop` → builds clean (fixed: added `using Avalonia.Threading;` and `using System;`)
 
-### Resolved bugs (all code-wrong, not test-wrong)
+**Tests:** `dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj` → **PASSED, 62/62** (0 failed, 0 skipped)
 
-**Root cause:** `ShotListViewModel.LinkClipToShotAsync` and `UnlinkClipFromShotAsync` computed the post-operation clip count incorrectly. EF Core's `CountAsync` queries the database, not the change tracker — so a newly-added row wasn't counted before `SaveChangesAsync`, and a removed row may not have been reflected in memory immediately after `Remove()`.
+**Tests:** `dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj` → **PASSED, 62/62** (0 failed, 0 skipped)
 
-1. **LinkClipToShotAsync** (FIXED):
-   - Was: `context.ShotClips.Add(...)` then `CountAsync` → returned existing count only (new row unsaved)
-   - Now: queries `existingCount = await context.ShotClips.CountAsync(...)`, adds the row, computes `newCount = existingCount + 1`
+## Recent Decisions
 
-2. **UnlinkClipFromShotAsync** (FIXED):
-   - Was: `context.ShotClips.Remove(link)` then `shot.Clips.Count` → may not reflect removal with composite keys
-   - Now: queries `existingCount = await context.ShotClips.CountAsync(...)`, removes the row, computes `newCount = existingCount - 1`
+- **One status, bottom-center only.** The element that used to show "Ready" becomes the sole transient status host. It starts empty — nothing persistent anymore.
+- **Event-based funneling in Core.** `BaseViewModel` gains `public event Action<string>? StatusChanged` + protected `RaiseStatus(string message)`. Children (`ShotListViewModel`, `FolderBrowserViewModel`) call it on success/errors instead of setting their own display properties; those properties are removed, not kept.
+- **Timer lives in Desktop, not Core.** Core must not reference Avalonia, and Avalonia controls/properties are thread-affine — a timer firing `PropertyChanged` off the UI thread throws. So the Desktop layer runs a 1s `DispatcherTimer` that watches the parent's status property; each tick, if ≥10s since the last non-empty set, it clears the message. All reads/writes of the property stay on the UI thread.
+- **Reset semantics.** A new message replaces the current one and restarts the 10-second window (timestamp recorded only when the value becomes non-empty, so the clear itself doesn't re-arm).
+- **Old code is removed, not left dormant.** Per user direction: tests asserting on `LastLinkMessage`, `ShotListViewModel.StatusMessage`, or `ScanStatus`/`ScanError` are rewritten to assert against the consolidated bottom-center status — or deleted outright when they only covered behavior that no longer exists as a separate unit. Do not leave dead properties "for test compatibility."
+- **No DB changes.** This is VM/UI work only; schema, `EnsureCreatedAsync`, and delete+recreate strategy are untouched.
 
-3. **XAML nested type resolution** (FIXED):
-   - Extracted `LinkedClip` record from nested type inside `ShotItemViewModel` to a top-level file: [`src/Shotlink.Core/ViewModels/LinkedClip.cs`](src/Shotlink.Core/ViewModels/LinkedClip.cs)
-   - Updated all references in tests and XAML
+## Landmines
 
-4. **Per-clip Unlink button command binding** (FIXED):
-   - Compiled bindings cannot resolve `UnlinkClipCommand` through the `object`-typed `DataContext` property in a nested DataTemplate
-   - Solution: replaced `Command="{Binding DataContext.UnlinkClipCommand, ...}"` with a Click handler [`OnUnlinkClipClicked`](src/Shotlink.Desktop/MainWindow.axaml.cs) that walks up the visual tree to find the enclosing `ShotItemViewModel` and calls `UnlinkClipAsync(clipId)` directly
+- Core → Avalonia boundary: any `DispatcherTimer` / `Avalonia.Threading` usage belongs in `Shotlink.Desktop`. Keep `BaseViewModel` portable.
+- Compiled bindings (`AvaloniaUseCompiledBindingsByDefault=true`): removing the per-pane TextBlocks and LastLinkMessage block must leave no orphaned bindings to deleted properties, or the build fails. Preserve existing `x:DataType` declarations on windows/DataTemplates.
+- `FolderBrowserViewModel.HasFiles` is still consumed (XAML + tests) — remove only `ScanStatus`/`ScanError`, keep `HasFiles`.
+- Status messages are raised from async VM command handlers that run on the UI thread, so property changes there are safe; the Desktop timer is the only other writer — keep it on the UI thread too.
 
-## Recent Decisions (carried from prior session)
+## Resume Here (for next agent)
 
-1. **DB strategy: delete + recreate.** Pre-release; no migration/backfill. Delete `%APPDATA%\Shotlink\shotlink.db`, let `EnsureCreatedAsync()` build a fresh schema with the new enum ints and the `MinimumClipsWanted` column.
-2. **Enum int mapping.** Missing=0, Incomplete=1, Complete=2. Old Pending/InProgress/Linked removed.
-3. **Single source of truth: `ShotStatusCalculator`.** Every status transition funnels through `Calculate(int clipCount, int? minimumClipsWanted)`. Call sites: LinkClipToShotAsync, UnlinkClipFromShotAsync, CreateShotAsync, UpdateShotAsync, LoadShotsAsync self-heal.
-4. **`int? MinimumClipsWanted` on Shot.** Nullable; null = "no minimum". Never use 0 as a sentinel (ambiguous).
-5. **`ShowStatus` removed** from `ShotItemViewModel`; the badge is always visible now.
-6. **Self-heal generalized** to full calculator recompute + single SaveChanges for drifted rows.
+1. **Fix 3 missing usings in `src/Shotlink.Desktop/MainWindow.axaml.cs`:**
+   - Add `using Avalonia.Threading;` (for `DispatcherTimer`)
+   - Add `using System;` (for `DateTime` and `EventArgs`)
+   - This is the ONLY thing preventing a clean build. Core and Tests are already complete and green.
 
-## Critical architectural constraints (unchanged)
+2. **Rebuild:** `dotnet build Shotlink.slnx` — should go to 0 errors / 0 warnings.
 
-- ViewModels stay in `Shotlink.Core.ViewModels`; Core must not reference Avalonia. UI deps live in `Shotlink.Desktop`.
-- Short-lived context per operation: `await using var context = new ProductionContext(_dbOptions);`. Never share across unrelated/concurrent operations.
-- FileEntry identity: stable Guid matched via normalized absolute path (`Path.GetFullPath`); re-scan updates in-place, preserving the Guid.
-- `Shot → ShotClip`: Cascade delete. `FileEntry → ShotClip`: Restrict (no cascade) — unlinking deletes only the ShotClip row; the FileEntry is preserved.
-- SaveAsync: distinguish existing (update) from new (add); `Update()` on a new row throws a concurrency exception.
-- `EnsureCreatedAsync` does NOT alter schema of an existing DB — hence the delete+recreate strategy.
-- Compiled bindings enabled (`AvaloniaUseCompiledBindingsByDefault=true`). Display converters in `Shotlink.Desktop.Helpers`; `StatusToBadgeBrushConverter` added here.
-- Logging must never throw; keep long-running work off the UI thread (scan uses `Task.Run`, DB uses async EF Core).
-
-## Entity/relationship reference
-
-```
-Shot (Guid Id, string Name [Required], string? Notes, ShotStatus Status, DateTime CreatedAt, int? MinimumClipsWanted)
-  └── ICollection<ShotClip> Clips  (Cascade delete)
-
-ShotClip (composite key: Guid ShotId + Guid ClipId, int Order, string? Note)
-
-FileEntry (Guid Id, string FileName, string FilePath, ...)
-  └── linked to ShotClip via Restrict (no cascade)
-```
+3. **Run tests (already green, but confirm):** `dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj` → expected 62/62 pass.
 
 ## Environment & Setup Notes
 
-- Build: `dotnet build Shotlink.slnx` from repo root (`e:/Software Projects/shotlink`, Windows 11, cmd.exe).
-- Tests: `dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj` (xUnit + NSubstitute; temp-file SQLite via `TestDatabase` helper with Pooling=False).
-- DB at `%APPDATA%\Shotlink\shotlink.db` — deleted before next app run; tests never touch it.
-- .NET 10, EF Core 9, CommunityToolkit.Mvvm 8.4.2, Avalonia 12.1.3 (Fluent theme, Inter font).
+- .NET 10, EF Core 9 (SQLite at `%APPDATA%/Shotlink/shotlink.db`), CommunityToolkit.Mvvm 8.4.2, Avalonia 12.1.3 Fluent theme.
+- Build: `dotnet build Shotlink.slnx`; tests: `dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj`.

@@ -41,18 +41,6 @@ public partial class FolderBrowserViewModel : BaseViewModel
     private bool _isScanning;
 
     /// <summary>
-    /// Gets or sets the scan status message.
-    /// </summary>
-    [ObservableProperty]
-    private string? _scanStatus;
-
-    /// <summary>
-    /// Gets or sets any scan error message.
-    /// </summary>
-    [ObservableProperty]
-    private string? _scanError;
-
-    /// <summary>
     /// Gets or sets the folder path text for the input box.
     /// </summary>
     [ObservableProperty]
@@ -89,14 +77,13 @@ public partial class FolderBrowserViewModel : BaseViewModel
     {
         if (string.IsNullOrWhiteSpace(path))
         {
-            ScanError = "Please enter a folder path.";
+            RaiseStatus("Please enter a folder path.");
             return;
         }
 
         IsScanning = true;
         CanScan = false;
-        ScanError = null;
-        ScanStatus = "Scanning...";
+        RaiseStatus("Scanning...");
         CurrentFolderPath = path;
 
         try
@@ -113,9 +100,9 @@ public partial class FolderBrowserViewModel : BaseViewModel
             }
 
             HasFiles = entries.Count > 0;
-            ScanStatus = HasFiles
+            RaiseStatus(HasFiles
                 ? $"Found {entries.Count} file(s)."
-                : "Scan complete — no video files found.";
+                : "Scan complete — no video files found.");
         }
         catch (Exception ex)
         {
@@ -123,8 +110,7 @@ public partial class FolderBrowserViewModel : BaseViewModel
 
             // Surface the full exception (message, inner exception, and stack trace) so
             // database or scanner failures are diagnosable directly from the UI.
-            ScanError = $"Scan failed: {ex}";
-            ScanStatus = null;
+            RaiseStatus($"Scan failed: {ex}");
         }
         finally
         {

@@ -71,12 +71,6 @@ public partial class ShotItemViewModel : BaseViewModel
     public ObservableCollection<LinkedClip> LinkedClips { get; } = new();
 
     /// <summary>
-    /// Gets or sets a message shown after a link operation (e.g. "already linked").
-    /// </summary>
-    [ObservableProperty]
-    private string? _lastLinkMessage;
-
-    /// <summary>
     /// Raises property-change notifications for the derived flags that depend on Notes.
     /// Called by the source-generated setter for <see cref="Notes"/>.
     /// </summary>

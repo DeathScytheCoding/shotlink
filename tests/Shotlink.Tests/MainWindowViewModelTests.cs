@@ -9,8 +9,23 @@ using Xunit;
 
 namespace Shotlink.Tests;
 
+/// <summary>
+/// Tests for the window-level composition of <see cref="MainWindowViewModel"/>: it owns a single
+/// transient status bar, funnels child view-model <see cref="BaseViewModel.StatusChanged"/> events
+/// into that one message, and coordinates clip-to-shot linking from the current selections.
+/// </summary>
 public class MainWindowViewModelTests
 {
+    private static MainWindowViewModel CreateViewModel(DbContextOptions<ProductionContext> options)
+    {
+        return new MainWindowViewModel(
+            options,
+            Substitute.For<IFileScannerService>(),
+            NullLogger<MainWindowViewModel>.Instance,
+            NullLogger<ShotListViewModel>.Instance,
+            NullLogger<FolderBrowserViewModel>.Instance);
+    }
+
     [Fact]
     public async Task InitializeAsync_LoadsShots_IntoShotList()
     {
@@ -65,10 +80,9 @@ public class MainWindowViewModelTests
         // Act: press the Link Clip button.
         await vm.LinkClipCommand.ExecuteAsync(null);
 
-        // Assert: link persisted, view models updated, status bar confirms.
-        Assert.Contains("Linked", vm.StatusBarMessage);
+        // Assert: link persisted, view models updated, and the single status bar confirms.
+        Assert.Equal("Linked 'clip.mp4' to 'Hero Shot'.", vm.StatusBarMessage);
         Assert.Equal(1, shotVm.ClipCount);
-        Assert.Equal("Linked: clip.mp4", shotVm.LastLinkMessage);
 
         await using (var verify = new ProductionContext(db.Options))
         {
@@ -94,23 +108,55 @@ public class MainWindowViewModelTests
         var vm = CreateViewModel(db.Options);
         await vm.InitializeAsync();
 
+        // Capture the status that InitializeAsync left on the single bar; a no-op must not change it.
+        var initialStatus = vm.StatusBarMessage;
+
         // Act: no selection in either pane.
         Assert.False(vm.CanLinkClip);
         await vm.LinkClipCommand.ExecuteAsync(null);
 
         // Assert: nothing changed and no link rows were created.
-        Assert.Equal("Ready", vm.StatusBarMessage);
+        Assert.Equal(initialStatus, vm.StatusBarMessage);
         await using var context = new ProductionContext(db.Options);
         Assert.Equal(0, await context.ShotClips.CountAsync());
     }
 
-    private static MainWindowViewModel CreateViewModel(DbContextOptions<ProductionContext> options)
+    [Fact]
+    public async Task ChildStatusMessages_FunnelIntoSingleStatusBar()
     {
-        return new MainWindowViewModel(
-            options,
-            Substitute.For<IFileScannerService>(),
+        // Arrange: a stub scanner that reports one discovered file.
+        using var db = new TestDatabase();
+        var scanner = Substitute.For<IFileScannerService>();
+        var entry = new FileEntry { FileName = "a.mp4" };
+        scanner.ScanFolderAsync("/some/path", Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<FileEntry>>(new[] { entry }));
+
+        var vm = new MainWindowViewModel(
+            db.Options,
+            scanner,
             NullLogger<MainWindowViewModel>.Instance,
             NullLogger<ShotListViewModel>.Instance,
             NullLogger<FolderBrowserViewModel>.Instance);
+
+        // Act: scan from the child folder browser. The child raises its StatusChanged event,
+        // which MainWindow subscribes to and writes into the single status bar.
+        await vm.FolderBrowser.ScanFolderAsync("/some/path");
+
+        // Assert: the consolidated bottom-center bar shows the child's message.
+        Assert.Equal("Found 1 file(s).", vm.StatusBarMessage);
+    }
+
+    [Fact]
+    public async Task ShotListStatusMessages_FunnelIntoSingleStatusBar()
+    {
+        // Arrange
+        using var db = new TestDatabase();
+        var vm = CreateViewModel(db.Options);
+
+        // Act: load shots with an empty database so the shot list raises its own status.
+        await vm.InitializeAsync();
+
+        // Assert: the single bar carries the child's "No shots yet." message.
+        Assert.Equal("No shots yet.", vm.StatusBarMessage);
     }
 }

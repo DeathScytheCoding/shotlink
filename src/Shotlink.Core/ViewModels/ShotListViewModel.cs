@@ -30,12 +30,6 @@ public partial class ShotListViewModel : BaseViewModel
     private ShotItemViewModel? _selectedShot;
 
     /// <summary>
-    /// Gets or sets a status message for the shot list panel.
-    /// </summary>
-    [ObservableProperty]
-    private string? _statusMessage;
-
-    /// <summary>
     /// Gets or sets a value indicating whether the view model is busy loading.
     /// </summary>
     [ObservableProperty]
@@ -66,7 +60,6 @@ public partial class ShotListViewModel : BaseViewModel
     public async Task LoadShotsAsync()
     {
         IsLoading = true;
-        StatusMessage = null;
 
         try
         {
@@ -110,14 +103,14 @@ public partial class ShotListViewModel : BaseViewModel
             }
 
             HasShots = shots.Count > 0;
-            StatusMessage = shots.Count > 0
+            RaiseStatus(shots.Count > 0
                 ? $"Loaded {shots.Count} shot(s)."
-                : "No shots yet.";
+                : "No shots yet.");
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to load shots from the database.");
-            StatusMessage = $"Error loading shots: {ex.Message}";
+            RaiseStatus($"Error loading shots: {ex.Message}");
         }
         finally
         {
@@ -183,7 +176,6 @@ public partial class ShotListViewModel : BaseViewModel
                 shotVm.ClipCount = newCount;
                 shotVm.Status = shot.Status;
                 shotVm.LinkedClips.Add(new LinkedClip(clipId, fileEntry.FileName));
-                shotVm.LastLinkMessage = $"Linked: {fileEntry.FileName}";
             }
 
             return (true, $"Linked '{fileEntry.FileName}' to '{shot.Name}'.");
@@ -276,7 +268,7 @@ public partial class ShotListViewModel : BaseViewModel
 
             Shots.Add(new ShotItemViewModel(shot, Enumerable.Empty<LinkedClip>(), this));
             HasShots = true;
-            StatusMessage = $"Created shot '{name}'.";
+            RaiseStatus($"Created shot '{name}'.");
 
             return (true, "Shot created successfully.");
         }

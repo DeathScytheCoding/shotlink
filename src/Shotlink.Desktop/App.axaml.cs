@@ -85,6 +85,8 @@ public partial class App : Application
                     Services.GetRequiredService<ILogger<ShotListViewModel>>(),
                     Services.GetRequiredService<ILogger<FolderBrowserViewModel>>());
                 mainWindow.DataContext = vm;
+                // Wire up the Desktop-side transient status bar auto-clear (10 seconds).
+                mainWindow.StartStatusBarAutoClear(vm);
                 desktop.MainWindow = mainWindow;
             }
         }

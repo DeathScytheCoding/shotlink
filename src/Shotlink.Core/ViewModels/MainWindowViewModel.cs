@@ -35,10 +35,12 @@ public partial class MainWindowViewModel : BaseViewModel
     public FolderBrowserViewModel FolderBrowser { get; }
 
     /// <summary>
-    /// Gets or sets the global status bar message.
+    /// Gets or sets the consolidated transient status bar message shown at bottom-center.
+    /// Starts empty; the Desktop layer auto-clears it after 10 seconds of inactivity and
+    /// restarts the timer on each new message.
     /// </summary>
     [ObservableProperty]
-    private string _statusBarMessage = "Ready";
+    private string _statusBarMessage = string.Empty;
 
     /// <summary>
     /// Gets or sets a value indicating whether both panels have a selection,
@@ -70,10 +72,20 @@ public partial class MainWindowViewModel : BaseViewModel
         ShotList = new ShotListViewModel(dbOptions, shotListLogger);
         FolderBrowser = new FolderBrowserViewModel(scanner, folderBrowserLogger);
 
+        // Funnel child status messages into the single transient bottom-center status bar.
+        ShotList.StatusChanged += ShowTransientStatus;
+        FolderBrowser.StatusChanged += ShowTransientStatus;
+
         // Refresh the Link Clip enabled state whenever either panel selection changes.
         ShotList.PropertyChanged += OnPanelSelectionChanged;
         FolderBrowser.PropertyChanged += OnPanelSelectionChanged;
     }
+
+    /// <summary>
+    /// Shows a message in the consolidated bottom-center transient status bar.
+    /// Called by this view model and by child ViewModels via their StatusChanged events.
+    /// </summary>
+    public void ShowTransientStatus(string message) => StatusBarMessage = message;
 
     /// <summary>
     /// Called after the window is shown to load initial data.
@@ -97,12 +109,12 @@ public partial class MainWindowViewModel : BaseViewModel
         try
         {
             var (_, message) = await ShotList.LinkClipToShotAsync(shot.ShotId, fileEntry.Id);
-            StatusBarMessage = message;
+            ShowTransientStatus(message);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to link clip {ClipId} to shot {ShotId}.", fileEntry.Id, shot.ShotId);
-            StatusBarMessage = $"Error linking clip: {ex.Message}";
+            ShowTransientStatus($"Error linking clip: {ex.Message}");
         }
     }
 

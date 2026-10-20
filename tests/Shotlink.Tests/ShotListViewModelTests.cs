@@ -201,12 +201,12 @@ public class ShotListViewModelTests
         Assert.Equal(0, shotVm.ClipCount);
 
         // Act
-        var (success, _) = await vm.LinkClipToShotAsync(shotId, clipId);
+        var (success, message) = await vm.LinkClipToShotAsync(shotId, clipId);
         Assert.True(success);
+        Assert.Equal("Linked 'clip.mp4' to 'Test Shot'.", message);
 
         // Assert: the in-memory view model reflects the new clip and recomputed status.
         Assert.Equal(1, shotVm.ClipCount);
-        Assert.Equal("Linked: clip.mp4", shotVm.LastLinkMessage);
         Assert.Equal(ShotStatus.Complete, shotVm.Status);
     }
 
@@ -234,13 +234,16 @@ public class ShotListViewModelTests
             linkedShotId = linked.Id;
         }
 
+        var captured = new List<string>();
+        vm.StatusChanged += captured.Add;
+
         // Act
         await vm.LoadShotsAsync();
 
-        // Assert: both shots are present with correct data.
+        // Assert: both shots are present with correct data and the load status is raised.
         Assert.Equal(2, vm.Shots.Count);
         Assert.True(vm.HasShots);
-        Assert.Equal("Loaded 2 shot(s).", vm.StatusMessage);
+        Assert.Equal("Loaded 2 shot(s).", captured[^1]);
 
         var emptyVm = vm.Shots.Single(s => s.ShotId == emptyShotId);
         Assert.Equal("Empty Shot", emptyVm.Name);
@@ -257,13 +260,16 @@ public class ShotListViewModelTests
         // Arrange
         var (db, vm) = Create();
 
+        var captured = new List<string>();
+        vm.StatusChanged += captured.Add;
+
         // Act
         await vm.LoadShotsAsync();
 
-        // Assert: empty-state indicators are set.
+        // Assert: empty-state indicators are set and the status is raised.
         Assert.Empty(vm.Shots);
         Assert.False(vm.HasShots);
-        Assert.Equal("No shots yet.", vm.StatusMessage);
+        Assert.Equal("No shots yet.", captured[^1]);
         Assert.False(vm.IsLoading);
     }
 
@@ -311,6 +317,9 @@ public class ShotListViewModelTests
         // Arrange
         var (db, vm) = Create();
 
+        var captured = new List<string>();
+        vm.StatusChanged += captured.Add;
+
         // Act: the 3-argument signature now requires a minimum (null = none).
         var (success, message) = await vm.CreateShotAsync("Test Shot", "Some notes", null);
 
@@ -325,9 +334,10 @@ public class ShotListViewModelTests
         Assert.Equal(ShotStatus.Missing, shot.Status);
         Assert.Null(shot.MinimumClipsWanted);
 
-        // Assert: view model updated in memory
+        // Assert: view model updated in memory and the creation status is raised.
         Assert.Single(vm.Shots);
         Assert.True(vm.HasShots);
+        Assert.Equal("Created shot 'Test Shot'.", captured[^1]);
     }
 
     [Fact]
