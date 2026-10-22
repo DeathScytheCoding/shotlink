@@ -131,3 +131,20 @@ public sealed class StatusToBadgeBrushConverter : IValueConverter
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         => throw new NotSupportedException();
 }
+
+/// <summary>
+/// Toggles a button label between "Scan Folder" and "Cancel Scan" based on a
+/// boolean scan state. This drives the single toolbar button that replaces the
+/// overlapping two-button layout so the cancel affordance is always visible
+/// while a scan is running.
+/// </summary>
+public sealed class ScanButtonTextConverter : IValueConverter
+{
+    /// <inheritdoc/>
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => value is true ? "Cancel Scan" : "Scan Folder";
+
+    /// <inheritdoc/>
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => throw new NotSupportedException();
+}

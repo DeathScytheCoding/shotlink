@@ -20,7 +20,8 @@
         <helpers:FileSizeToTextConverter x:Key="FileSizeText"/>
         <helpers:InverseBooleanConverter x:Key="InverseBoolToVis"/>
         <helpers:StatusToBadgeBrushConverter x:Key="StatusBadge"/>
-    </Window.Resources>
+                <helpers:ScanButtonTextConverter x:Key="ScanButtonText"/>
+            </Window.Resources>
 
     <Grid RowDefinitions="*, Auto">
         <!-- Main content: file list | link button | shot list -->
@@ -42,29 +43,30 @@
 
                 <!-- Toolbar: folder path + Browse + Scan -->
                 <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto">
-                    <TextBox Grid.Column="0"
-                             Text="{Binding FolderBrowser.FolderPathInput}"
-                             PlaceholderText="Enter or browse for a folder..."
-                             VerticalAlignment="Center"
-                             Margin="0,0,4,0"/>
-                    <Button Grid.Column="1"
-                            Content="Browse…"
-                            Padding="12,4"
-                            Margin="0,0,4,0"
-                            Click="OnBrowseFolderClicked"/>
-                    <Button Grid.Column="2"
-                            Content="Scan Folder"
-                            Padding="12,4"
-                            IsEnabled="{Binding FolderBrowser.CanScan}"
-                            Command="{Binding FolderBrowser.ScanFolderCommand}"
-                            CommandParameter="{Binding FolderBrowser.FolderPathInput}"/>
-                    <Button Grid.Column="3"
-                            Content="Cancel"
-                            Padding="12,4"
-                            Margin="0,0,0,0"
-                            IsEnabled="{Binding FolderBrowser.IsScanning}"
-                            Command="{Binding FolderBrowser.CancelScanCommand}"/>
-                </Grid>
+                                    <TextBox Grid.Column="0"
+                                             Text="{Binding FolderBrowser.FolderPathInput}"
+                                             PlaceholderText="Enter or browse for a folder..."
+                                             VerticalAlignment="Center"
+                                             Margin="0,0,4,0"/>
+                                    <Button Grid.Column="1"
+                                            Content="Browse…"
+                                            Padding="12,4"
+                                            Margin="0,0,4,0"
+                                            Click="OnBrowseFolderClicked"/>
+                                    <!--
+                                        A single button that toggles its label between "Scan Folder" and
+                                        "Cancel Scan" based on IsScanning. Keeping one button in its own
+                                        grid column avoids the previous two-button layout where both
+                                        collapsed into the same column and overlapped.
+                                    -->
+                                    <Button Grid.Column="2"
+                                            Padding="12,4"
+                                            Margin="0,0,0,0"
+                                            Command="{Binding FolderBrowser.ToggleScanCommand}"
+                                            CommandParameter="{Binding FolderBrowser.FolderPathInput}"
+                                            ToolTip.Tip="Scan the folder for video files. While a scan is running, this button cancels it."
+                                            Content="{Binding FolderBrowser.IsScanning, Converter={StaticResource ScanButtonText}}"/>
+                                </Grid>
 
                 <!-- Scanned files list -->
                 <Border Grid.Row="2"

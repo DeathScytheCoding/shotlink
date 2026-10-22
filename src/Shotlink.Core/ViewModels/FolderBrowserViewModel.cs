@@ -192,6 +192,32 @@ public partial class FolderBrowserViewModel : BaseViewModel
     }
 
     /// <summary>
+    /// Single-button dispatch for the folder-scanning toolbar. The button's label toggles
+    /// between "Scan Folder" and "Cancel Scan"; both states funnel through this one method,
+    /// which decides what to do based on <see cref="CanScan"/>:
+    /// <list type="bullet">
+    /// <item>when a scan can start (<see cref="CanScan"/> is <see langword="true"/>), it starts a scan of <paramref name="path"/>,</item>
+    /// <item>when a scan is already running (<see cref="CanScan"/> is <see langword="false"/>), it cancels the in-progress scan.</item>
+    /// </list>
+    /// This is a synchronous command so the bound button is never disabled by the command's
+    /// <see cref="System.Windows.Input.ICommand.CanExecute"/> state — unlike
+    /// <see cref="ScanFolderAsync"/>, which is an async command that reports "cannot execute"
+    /// while a scan is in flight and would otherwise gray out the button.
+    /// </summary>
+    [RelayCommand]
+    public void ToggleScan(string? path)
+    {
+        if (CanScan)
+        {
+            _ = ScanFolderAsync(path ?? string.Empty);
+        }
+        else
+        {
+            _ = CancelScanAsync();
+        }
+    }
+
+    /// <summary>
     /// Gets a value indicating whether a scan is currently cancellable.
     /// </summary>
     private bool CanCancel() => _scanCts is not null;
