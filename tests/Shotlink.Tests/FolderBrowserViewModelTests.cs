@@ -105,9 +105,88 @@ public class FolderBrowserViewModelTests
         // Assert: the empty-state status is raised and state is correct.
         Assert.Empty(vm.ScannedFiles);
         Assert.False(vm.HasFiles);
-        Assert.Equal("Scan complete \u2014 no video files found.", captured[^1]);
+        Assert.Equal("Scan complete — no video files found.", captured[^1]);
         Assert.False(vm.IsScanning);
         Assert.True(vm.CanScan);
         Assert.Equal("/some/path", vm.CurrentFolderPath);
+    }
+
+    [Fact]
+    public async Task ScanFolderAsync_SecondInvocation_CancelsInProgressScan_NotLaunchesConcurrent()
+    {
+        // Arrange: the scanner stays "running" until released, letting us issue a second
+        // invocation while the first scan is still in progress.
+        var scanner = Substitute.For<IFileScannerService>();
+        var gate = new TaskCompletionSource<IReadOnlyList<FileEntry>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        scanner.ScanFolderAsync("/some/path", Arg.Any<CancellationToken>())
+            .Returns(t => gate.Task);
+        var vm = new FolderBrowserViewModel(scanner, NullLogger<FolderBrowserViewModel>.Instance);
+        var captured = new List<string>();
+        vm.StatusChanged += captured.Add;
+
+        // Act: start the first scan on a separate task, then issue a re-entry invocation.
+        var firstScan = vm.ScanFolderAsync("/some/path");
+        await Task.Delay(20); // let the first scan reach the await point
+        Assert.True(vm.IsScanning);
+
+        await vm.ScanFolderAsync("/some/path");
+
+        // Act: release the scanner so the (cancelled) first scan can unwind.
+        gate.TrySetResult(new List<FileEntry>());
+        await firstScan;
+
+        // Assert: the first scan observed cancellation and reported a cancel status; the
+        // scanner was invoked exactly once (no concurrent scan was launched).
+        Assert.False(vm.IsScanning);
+        Assert.True(vm.CanScan);
+        Assert.StartsWith("Scan cancelled.", captured[^1]);
+        await scanner.Received(1)
+            .ScanFolderAsync("/some/path", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ScanFolderAsync_CancelScanAsync_AbortsCleanly_AndSetsStatus()
+    {
+        // Arrange
+        var scanner = Substitute.For<IFileScannerService>();
+        var gate = new TaskCompletionSource<IReadOnlyList<FileEntry>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        scanner.ScanFolderAsync("/some/path", Arg.Any<CancellationToken>())
+            .Returns(t => gate.Task);
+        var vm = new FolderBrowserViewModel(scanner, NullLogger<FolderBrowserViewModel>.Instance);
+        var captured = new List<string>();
+        vm.StatusChanged += captured.Add;
+
+        var firstScan = vm.ScanFolderAsync("/some/path");
+        await Task.Delay(20);
+        Assert.True(vm.IsScanning);
+
+        // Act: cancel the in-progress scan.
+        await vm.CancelScanAsync();
+
+        // Assert: busy state reset immediately; scanner still pending until released.
+        Assert.False(vm.IsScanning);
+        Assert.True(vm.CanScan);
+        Assert.StartsWith("Scan cancelled.", captured[^1]);
+
+        gate.TrySetResult(new List<FileEntry>());
+        await firstScan;
+
+        // Assert: the cancelled scan surfaced a cancel status and did not clobber state.
+        Assert.False(vm.IsScanning);
+        Assert.True(vm.CanScan);
+    }
+
+    [Fact]
+    public async Task ScanFolderAsync_CancelScanAsync_WhenIdle_IsANoop()
+    {
+        // Arrange
+        var vm = new FolderBrowserViewModel(Substitute.For<IFileScannerService>(), NullLogger<FolderBrowserViewModel>.Instance);
+
+        // Act
+        await vm.CancelScanAsync();
+
+        // Assert: no-op when no scan is running.
+        Assert.False(vm.IsScanning);
+        Assert.True(vm.CanScan);
     }
 }

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shotlink.Core.Entities;
 using Shotlink.Core.Services;
@@ -183,5 +184,62 @@ public class FileScannerServiceTests
 
         await using var context = new ProductionContext(db.Options);
         Assert.Equal(1, await context.FileEntries.CountAsync());
+    }
+
+    [Fact]
+    public async Task ScanFolderAsync_Persists_WithExactlyOneSaveChanges()
+    {
+        // Arrange: file-backed DB (so schema persists across contexts) with an interceptor
+        // that counts SaveChanges calls.
+        using var folder = new TempFolder();
+        var dbPath = Path.Combine(folder.Path, "scan.db");
+        var interceptor = new CountingSaveChangesInterceptor();
+        var builder = new DbContextOptionsBuilder<ProductionContext>();
+        builder.UseSqlite($"Data Source={dbPath};Pooling=False");
+        builder.AddInterceptors(interceptor);
+        var options = builder.Options;
+
+        // The service assumes the schema exists, so create it before the scan.
+        using var seed = new ProductionContext(options);
+        seed.Database.EnsureCreated();
+
+        using var ffprobe = new FfprobePath(FakeFfprobe.CreateJson(folder.Path,
+            "{\"format\":{\"duration\":\"1.0\"}}"));
+        var service = new FileScannerService(options, NullLogger<FileScannerService>.Instance);
+
+        File.WriteAllText(Path.Combine(folder.Path, "one.mp4"), "x");
+        File.WriteAllText(Path.Combine(folder.Path, "two.mp4"), "x");
+        File.WriteAllText(Path.Combine(folder.Path, "three.mkv"), "x");
+
+        // Act: observe the number of SaveChanges calls across the whole scan.
+        var entries = await service.ScanFolderAsync(folder.Path);
+
+        // Assert: three files persisted, exactly one SaveChanges call for the entire scan.
+        Assert.Equal(3, entries.Count);
+        Assert.Equal(1, interceptor.SaveChangesCount);
+    }
+}
+
+/// <summary>
+/// Counts how many times <see cref="DbContext.SaveChanges"/> is invoked. Used to assert that a
+/// scan persists all discovered entries in a single SaveChanges call.
+/// </summary>
+internal sealed class CountingSaveChangesInterceptor : SaveChangesInterceptor
+{
+    private int _count;
+
+    public int SaveChangesCount
+    {
+        get => Interlocked.CompareExchange(ref _count, 0, 0);
+        set => _count = value;
+    }
+
+    public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+        DbContextEventData eventData,
+        InterceptionResult<int> result,
+        CancellationToken cancellationToken = default)
+    {
+        Interlocked.Increment(ref _count);
+        return base.SavingChangesAsync(eventData, result, cancellationToken);
     }
 }

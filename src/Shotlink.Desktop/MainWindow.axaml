@@ -58,6 +58,12 @@
                             IsEnabled="{Binding FolderBrowser.CanScan}"
                             Command="{Binding FolderBrowser.ScanFolderCommand}"
                             CommandParameter="{Binding FolderBrowser.FolderPathInput}"/>
+                    <Button Grid.Column="3"
+                            Content="Cancel"
+                            Padding="12,4"
+                            Margin="0,0,0,0"
+                            IsEnabled="{Binding FolderBrowser.IsScanning}"
+                            Command="{Binding FolderBrowser.CancelScanCommand}"/>
                 </Grid>
 
                 <!-- Scanned files list -->

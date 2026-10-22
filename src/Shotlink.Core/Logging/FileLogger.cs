@@ -57,7 +57,8 @@ public sealed class FileLogger : ILogger
             return;
         }
 
-        var entry = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} [{logLevel,-12}] {_categoryName}: {formatter(state, exception)}";
+        // Timestamps are recorded in UTC to stay consistent with the rest of the app's data.
+        var entry = $"{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss.fff} [{logLevel,-12}] {_categoryName}: {formatter(state, exception)}";
         if (exception is not null)
         {
             entry += Environment.NewLine + exception;

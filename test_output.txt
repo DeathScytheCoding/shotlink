@@ -1,8 +1,0 @@
-  Determining projects to restore...
-  All projects are up-to-date for restore.
-  Shotlink.Core -> e:\Software Projects\shotlink\src\Shotlink.Core\bin\Debug\net10.0\Shotlink.Core.dll
-  Shotlink.Tests -> e:\Software Projects\shotlink\tests\Shotlink.Tests\bin\Debug\net10.0\Shotlink.Tests.dll
-Test run for e:\Software Projects\shotlink\tests\Shotlink.Tests\bin\Debug\net10.0\Shotlink.Tests.dll (.NETCoreApp,Version=v10.0)
-A total of 1 test files matched the specified pattern.
-
-Passed!  - Failed:     0, Passed:    60, Skipped:     0, Total:    60, Duration: 1 s - Shotlink.Tests.dll (net10.0)

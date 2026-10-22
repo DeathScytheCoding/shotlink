@@ -39,7 +39,15 @@ public static class DatabaseService
     public static async Task InitializeAsync()
     {
         var options = CreateDbContextOptions();
+        await InitializeAsync(options);
+    }
 
+    /// <summary>
+    /// Ensures the database exists, applies the schema, and seeds default data using the
+    /// provided context options. This is the reusable core of <see cref="InitializeAsync()"/>.
+    /// </summary>
+    internal static async Task InitializeAsync(DbContextOptions<ProductionContext> options)
+    {
         using var context = new ProductionContext(options);
 
         // EnsureCreatedAsync creates the database and all schema if it does not exist.

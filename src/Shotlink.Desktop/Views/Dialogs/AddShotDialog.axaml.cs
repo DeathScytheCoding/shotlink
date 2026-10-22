@@ -27,45 +27,16 @@ public partial class AddShotDialog : Window
         if (_shotListVm is null) return;
 
         var name = NameBox.Text?.Trim() ?? "";
-        if (string.IsNullOrEmpty(name))
-        {
-            ErrorMessage.Text = "Shot name is required";
-            ErrorMessage.IsVisible = true;
-            return;
-        }
-
-        ErrorMessage.IsVisible = false;
-
-        // Parse the optional minimum clips field. Empty/whitespace means no minimum.
-        var minText = MinimumClipsBox.Text?.Trim() ?? "";
-        int? minimumClipsWanted;
-        if (string.IsNullOrWhiteSpace(minText))
-        {
-            minimumClipsWanted = null;
-        }
-        else if (!int.TryParse(minText, out var parsed) || parsed < 0)
-        {
-            ErrorMessage.Text = "Minimum clips wanted must be a non-negative whole number.";
-            ErrorMessage.IsVisible = true;
-            return;
-        }
-        else
-        {
-            minimumClipsWanted = parsed;
-        }
-
         var notes = NotesBox.Text?.Trim();
 
+        if (!ShotFormHelper.TryParseMinimum(MinimumClipsBox.Text, ErrorMessage, out var minimumClipsWanted))
+            return;
+
+        if (!ShotFormHelper.Validate(name, minimumClipsWanted, ErrorMessage))
+            return;
+
         var result = await _shotListVm.CreateShotAsync(name, string.IsNullOrWhiteSpace(notes) ? null : notes, minimumClipsWanted);
-        if (result.Success)
-        {
-            Close(true);
-        }
-        else
-        {
-            ErrorMessage.Text = result.Message;
-            ErrorMessage.IsVisible = true;
-        }
+        ShotFormHelper.HandleResult(result, ErrorMessage, this);
     }
 
     private void OnCancelClicked(object? sender, EventArgs e)

@@ -18,6 +18,13 @@ public partial class ShotListViewModel : BaseViewModel
     private readonly ILogger<ShotListViewModel> _logger;
 
     /// <summary>
+    /// Generation counter for the in-progress load. Incremented at the start of a load and
+    /// only reset to zero by whichever concurrent load wins the <see cref="Interlocked.Exchange"/>
+    /// in its finally block, so the reset always belongs to the last load that finished.
+    /// </summary>
+    private int _loadGeneration;
+
+    /// <summary>
     /// Gets the observable collection of shots for UI binding.
     /// </summary>
     public ObservableCollection<ShotItemViewModel> Shots { get; } = new();
@@ -55,10 +62,21 @@ public partial class ShotListViewModel : BaseViewModel
     /// Loads all shots from the database and populates the observable collection.
     /// Resolves linked clip file names in a single query and self-heals any status drift
     /// using the calculator before building view models.
+    /// A second invocation while a load is already running does not launch a concurrent load;
+    /// the load generation counter guards against overlapping loads racing on the collection.
     /// </summary>
     [RelayCommand]
     public async Task LoadShotsAsync()
     {
+        // Re-entry guard: if a load is already in progress, don't start a concurrent one.
+        // Claim the generation here so the reset in `finally` is attributed to the load that
+        // actually ran, preventing a stale load from clearing a fresh load's repopulated state.
+        if (Interlocked.Increment(ref _loadGeneration) != 1)
+        {
+            Interlocked.Decrement(ref _loadGeneration);
+            return;
+        }
+
         IsLoading = true;
 
         try
@@ -114,7 +132,14 @@ public partial class ShotListViewModel : BaseViewModel
         }
         finally
         {
-            IsLoading = false;
+            // Atomically claim the reset. A concurrent LoadShotsAsync uses the same
+            // Interlocked.Exchange, so whichever caller wins owns the reset — this prevents
+            // an earlier canceled load from clearing the collection a fresh load just repopulated.
+            var claimed = Interlocked.Exchange(ref _loadGeneration, 0);
+            if (claimed == 1)
+            {
+                IsLoading = false;
+            }
         }
     }
 
@@ -326,18 +351,5 @@ public partial class ShotListViewModel : BaseViewModel
             _logger.LogError(ex, "Failed to update shot '{ShotId}'.", shotId);
             return (false, $"Error updating shot: {ex.Message}");
         }
-    }
-
-    /// <summary>
-    /// Refreshes the clip count for a specific shot after an external change.
-    /// </summary>
-    public async Task RefreshShotAsync(Guid shotId)
-    {
-        await using var context = new ProductionContext(_dbOptions);
-        var count = await context.ShotClips.CountAsync(sc => sc.ShotId == shotId);
-
-        var shotVm = Shots.FirstOrDefault(s => s.ShotId == shotId);
-        if (shotVm is not null)
-            shotVm.ClipCount = count;
     }
 }

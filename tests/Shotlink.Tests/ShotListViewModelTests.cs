@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shotlink.Core.Entities;
 using Shotlink.Core.ViewModels;
@@ -274,41 +275,45 @@ public class ShotListViewModelTests
     }
 
     [Fact]
-    public async Task RefreshShotAsync_UpdatesClipCount_FromDatabase()
+    public async Task LoadShotsAsync_ResetsIsLoading_Finally_WhenLoadSucceeds()
     {
         // Arrange
         var (db, vm) = Create();
-
-        Guid shotId;
         await using (var context = new ProductionContext(db.Options))
         {
-            var shot = new Shot { Name = "Test Shot" };
-            context.Shots.Add(shot);
-            await context.SaveChangesAsync();
-            shotId = shot.Id;
-        }
-
-        await vm.LoadShotsAsync();
-        var shotVm = Assert.Single(vm.Shots);
-        Assert.Equal(0, shotVm.ClipCount);
-
-        // Simulate an external change: add two clips directly to the database.
-        await using (var context = new ProductionContext(db.Options))
-        {
-            var c1 = new FileEntry { FileName = "c1.mp4", FilePath = "/tmp/c1.mp4" };
-            var c2 = new FileEntry { FileName = "c2.mp4", FilePath = "/tmp/c2.mp4" };
-            context.FileEntries.AddRange(c1, c2);
-            await context.SaveChangesAsync();
-            context.ShotClips.Add(new ShotClip { ShotId = shotId, ClipId = c1.Id, Order = 0 });
-            context.ShotClips.Add(new ShotClip { ShotId = shotId, ClipId = c2.Id, Order = 1 });
+            context.Shots.Add(new Shot { Name = "Test Shot" });
             await context.SaveChangesAsync();
         }
 
         // Act
-        await vm.RefreshShotAsync(shotId);
+        Assert.False(vm.IsLoading);
+        await vm.LoadShotsAsync();
 
-        // Assert: the view model now reflects the two clips.
-        Assert.Equal(2, shotVm.ClipCount);
+        // Assert: the load-populated the collection and the re-entry guard reset
+        // IsLoading back to false in the finally block.
+        Assert.Single(vm.Shots);
+        Assert.False(vm.IsLoading);
+    }
+
+    [Fact]
+    public async Task LoadShotsAsync_ResetsIsLoading_Finally_WhenLoadThrows()
+    {
+        // Arrange
+        var brokenVm = new ShotListViewModel(GetInvalidOptions(), NullLogger<ShotListViewModel>.Instance);
+
+        // Act: opening the context throws on the broken in-memory path.
+        Assert.False(brokenVm.IsLoading);
+        await brokenVm.LoadShotsAsync();
+
+        // Assert: even on failure, the guard resets IsLoading in the finally block.
+        Assert.False(brokenVm.IsLoading);
+    }
+
+    private static DbContextOptions<ProductionContext> GetInvalidOptions()
+    {
+        var builder = new DbContextOptionsBuilder<ProductionContext>();
+        builder.UseSqlite("Data Source=:memory:");
+        return builder.Options;
     }
 
     [Fact]
@@ -586,5 +591,86 @@ public class ShotListViewModelTests
         // Assert
         Assert.False(success);
         Assert.Equal("Clip is not linked to this shot.", message);
+    }
+
+    /// <summary>
+    /// Blocks <see cref="DbContext.SaveChangesAsync"/> until released, so a load can be observed
+    /// "in flight" while a second invocation races in. Lets the re-entry guard be exercised
+    /// deterministically without depending on thread scheduling. Two independent signals are
+    /// used so the test's "save started" wait never competes with the interceptor's block.
+    /// </summary>
+    private sealed class BlockingSaveChangesInterceptor : SaveChangesInterceptor
+    {
+        private readonly TaskCompletionSource<bool> _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly SemaphoreSlim _block = new(0, 1);
+
+        public Task SaveStartedAsync() => _started.Task;
+
+        public void Release() => _block.Release();
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            _started.TrySetResult(true);
+            _block.Wait();
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task LoadShotsAsync_SecondInvocation_DoesNotStartConcurrentLoad()
+    {
+        // Arrange: a shot whose persisted status is stale so the load must call
+        // SaveChanges (the point at which the interceptor holds the first load).
+        var (db, _) = Create();
+
+        Guid shotId;
+        await using (var context = new ProductionContext(db.Options))
+        {
+            var shot = new Shot { Name = "Stale Shot", Status = ShotStatus.Missing };
+            var clip = new FileEntry { FileName = "clip.mp4", FilePath = "/tmp/clip.mp4" };
+            context.Shots.Add(shot);
+            context.FileEntries.Add(clip);
+            context.ShotClips.Add(new ShotClip { ShotId = shot.Id, ClipId = clip.Id, Order = 0 });
+            await context.SaveChangesAsync();
+            shotId = shot.Id;
+        }
+
+        // Wire the interceptor into the options the VM already holds.
+        var interceptor = new BlockingSaveChangesInterceptor();
+        var builder = new DbContextOptionsBuilder<ProductionContext>(db.Options);
+        builder.AddInterceptors(interceptor);
+        var vm = new ShotListViewModel(builder.Options, NullLogger<ShotListViewModel>.Instance);
+
+        // Act: start the first load on a background thread and let it reach the
+        // SaveChanges hold point. A dedicated thread is required so the load's awaits
+        // don't get serialized onto the test's SynchronizationContext.
+        var first = Task.Run(() => vm.LoadShotsAsync());
+        await interceptor.SaveStartedAsync();
+
+        // While the first load is stuck mid-save, the second invocation must not
+        // begin its own load — the re-entry guard returns without starting a fresh load.
+        Assert.True(vm.IsLoading);
+        var second = Task.Run(() => vm.LoadShotsAsync());
+
+        // Assert: the second invocation observed IsLoading and started no load, so
+        // the collection is still empty and IsLoading is still true.
+        Assert.Empty(vm.Shots);
+
+        // Release the first load so it can finish.
+        interceptor.Release();
+        await first;
+
+        // The second invocation, which returned early via the guard, completes too.
+        await second;
+
+        // Assert: exactly one load repopulated the collection; the second load
+        // neither cleared nor rebuilt it.
+        var shotVm = vm.Shots.Single(s => s.ShotId == shotId);
+        Assert.Equal(ShotStatus.Complete, shotVm.Status);
+        Assert.Single(vm.Shots);
+        Assert.False(vm.IsLoading);
     }
 }

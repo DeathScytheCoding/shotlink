@@ -17,6 +17,11 @@ public partial class FolderBrowserViewModel : BaseViewModel
     private readonly ILogger<FolderBrowserViewModel> _logger;
 
     /// <summary>
+    /// Cancellation token for the in-progress scan. <see langword="null"/> when no scan is running.
+    /// </summary>
+    private CancellationTokenSource? _scanCts;
+
+    /// <summary>
     /// Gets or sets the current folder path being browsed.
     /// </summary>
     [ObservableProperty]
@@ -71,6 +76,9 @@ public partial class FolderBrowserViewModel : BaseViewModel
     /// <summary>
     /// Scans the specified folder for video files and populates the ScannedFiles collection.
     /// Runs the scan off the UI thread and updates the collection on the UI thread.
+    /// A second invocation while a scan is in progress does not launch a concurrent scan; it
+    /// cancels the current scan. The scan's <see cref="CancellationToken"/> is threaded through
+    /// to the scanner so cancellation is honored in enumeration and between per-file steps.
     /// </summary>
     [RelayCommand]
     public async Task ScanFolderAsync(string path)
@@ -81,15 +89,35 @@ public partial class FolderBrowserViewModel : BaseViewModel
             return;
         }
 
+        // Re-entry guard: a second invocation cancels the in-progress scan instead of
+        // launching a concurrent one.
+        if (_scanCts is not null)
+        {
+            await CancelScanAsync();
+            return;
+        }
+
+        _scanCts = new CancellationTokenSource();
         IsScanning = true;
         CanScan = false;
         RaiseStatus("Scanning...");
         CurrentFolderPath = path;
 
+        var token = _scanCts.Token;
+
         try
         {
             // Run the scan on a background thread to avoid blocking the UI.
-            var entries = await Task.Run(() => _scanner.ScanFolderAsync(path));
+            var entries = await Task.Run(() =>
+                _scanner.ScanFolderAsync(path, token), token);
+
+            // The scan was cancelled after the await returned (e.g. by the re-entry guard
+            // or CancelScan before the scanner unwound). Bail out so we don't clobber the
+            // cancel status with a completion status. The finally block still owns the reset.
+            if (token.IsCancellationRequested)
+            {
+                throw new OperationCanceledException(token);
+            }
 
             // Update the observable collection (this runs back on the UI thread
             // because we awaited, which marshals back to the captured SynchronizationContext).
@@ -104,6 +132,11 @@ public partial class FolderBrowserViewModel : BaseViewModel
                 ? $"Found {entries.Count} file(s)."
                 : "Scan complete — no video files found.");
         }
+        catch (OperationCanceledException)
+        {
+            // The scan was cancelled by the re-entry guard or CancelScan.
+            RaiseStatus("Scan cancelled.");
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Folder scan failed for {FolderPath}.", path);
@@ -114,8 +147,52 @@ public partial class FolderBrowserViewModel : BaseViewModel
         }
         finally
         {
-            IsScanning = false;
-            CanScan = true;
+            // Atomically claim ownership of the current scan's disposal/reset. CancelScanAsync
+            // uses the same Interlocked.Exchange, so whichever caller wins owns the reset.
+            var cts = Interlocked.Exchange(ref _scanCts, null);
+            if (cts is not null)
+            {
+                cts.Dispose();
+                IsScanning = false;
+                CanScan = true;
+            }
         }
     }
+
+    /// <summary>
+    /// Cancels the in-progress scan, if any. Thread-safe: a concurrent re-entry guard
+    /// invocation is also routed through here. Raises a "Scan cancelled." status so the
+    /// consolidated status bar reports the outcome.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanCancel))]
+    public async Task CancelScanAsync()
+    {
+        var cts = Interlocked.Exchange(ref _scanCts, null);
+        if (cts is null)
+        {
+            return;
+        }
+
+        IsScanning = false;
+        CanScan = true;
+        RaiseStatus("Scan cancelled.");
+
+        try
+        {
+            cts.Cancel();
+        }
+        catch
+        {
+            // Cancel() may throw if already cancelled; nothing further to do.
+        }
+        finally
+        {
+            cts.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether a scan is currently cancellable.
+    /// </summary>
+    private bool CanCancel() => _scanCts is not null;
 }

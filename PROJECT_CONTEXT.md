@@ -1,14 +1,14 @@
 # Project Context
 
-> Last updated: 2026-10-21T01:00Z
-> Session: Comprehensive codebase audit & refactoring plan — **Stage 2 complete (planning docs finalized); awaiting explicit implementation authorization**
+> Last updated: 2026-10-22T06:06Z
+> Session: Comprehensive codebase audit & refactoring plan — **Phases 1–5 complete; plan fully done**
 > Branch: `feature/create-shot-workflow`
 
 ## What's In Progress
 
 The comprehensive Stage 1 audit of the entire codebase is done, and the user has answered all 8 decisions (D1–D8). Stage 2 planning documents are finalized in [`docs/refactoring/`](./docs/refactoring/) (5 files per D8=B): README, current-state.md, target-architecture.md, implementation-plan.md (with embedded progress table), decisions.md.
 
-**No implementation has begun.** The plan is ready to execute phase-by-phase from **Phase 1**, but requires explicit user authorization before any application code changes.
+**All 5 phases are now implemented and validated.** Build clean (0/0), 69/69 tests pass. No phases remain in the plan.
 
 ## Current State
 
@@ -16,13 +16,15 @@ The comprehensive Stage 1 audit of the entire codebase is done, and the user has
 - [x] Stage 1: audit report presented (A–H), findings F-01…F-08 verified, performance analysis separated into confirmed/likely/speculative
 - [x] User decisions recorded: D1=A, D2=B, D3=A, D4=A, D5=A, D6=A, D7=A, D8=B
 - [x] Stage 2: planning docs created in `docs/refactoring/` (README.md, current-state.md, target-architecture.md, implementation-plan.md, decisions.md)
-- [ ] Implementation — **blocked on explicit authorization** from the user
+- [x] Phase 1: dead-code removal — build 0/0, 61/61 tests pass
+- [x] Phase 2: DB & logging hardening — build 0/0, 62/62 tests pass
+- [x] Phase 3: scanner N+1 elimination — core impl (3.1–3.4) done; test 3.5 fixed; build 0/0, 63/63 tests pass
+- [x] Phase 4 — Concurrency/correctation hardening + UX gaps ✅ (done this session)
+- [x] Phase 5 — Maintainability cleanup ✅ (this session)
 
 ## Build & Test Results
 
-**Prior-session baseline (second-hand for this session — not re-verified here):** `dotnet build Shotlink.slnx` → SUCCEEDED 0 errors / 0 warnings; `dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj` → PASSED 62/62.
-
-This session was planning-only: no code changes, so the baseline is expected to still hold. Re-establish it as part of Phase 1 validation.
+**Baseline (verified this session):** `dotnet build Shotlink.slnx` → SUCCEEDED 0 errors / 0 warnings; `dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj` → PASSED 69/69.
 
 ## Recent Decisions
 
@@ -53,13 +55,13 @@ This session was planning-only: no code changes, so the baseline is expected to 
 
 ## Resume Here (for next agent)
 
-1. **Wait for explicit user authorization to implement.** Do not start Phase 1 without it. The plan is in [`docs/refactoring/implementation-plan.md`](./docs/refactoring/implementation-plan.md); decision rationale in [`docs/refactoring/decisions.md`](./docs/refactoring/decisions.md).
-2. **Phase 1 (first, on authorization):** delete dead code per the task table in implementation-plan.md §Phase 1:
-   - Delete `src/Shotlink.Core/Models/Shot.cs`, `src/Shotlink.Core/Models/ShotList.cs` and the now-empty `Models` folder.
-   - Delete `src/Shotlink.Core/Services/IShotListService.cs`.
-   - Remove `RefreshShotAsync` from `src/Shotlink.Core/ViewModels/ShotListViewModel.cs` (line ~334) and its test in `tests/Shotlink.Tests/ShotLinkViewModelTests.cs`… i.e. `ShotListViewModelTests.cs`.
-3. **Validate:** `dotnet build Shotlink.slnx` → 0 errors / 0 new warnings; `dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj` → all pass. Mark the task row done in the implementation-plan.md progress table.
-4. Then proceed Phase 2 → 5 in order, each ending with its validation criteria. Before Phase 3, establish F-02/F-03 performance baselines (fixed 500/1k/5k temp folders, fake ffprobe) per current-state.md.
+**All 5 refactoring phases are complete.** Plan fully executed; build clean (0/0), 69/69 tests pass.
+
+Phase 5 (this session) — Maintainability cleanup (F-07, D7=A):
+1. 5.1 Extracted `ShotFormHelper` (`src/Shotlink.Desktop/Views/Dialogs/ShotFormHelper.cs`) — shared `Validate` / `TryParseMinimum` / `HandleResult` used by both dialogs. Both `AddShotDialog.axaml.cs` and `EditShotDialog.axaml.cs` now delegate to it; behavior identical to before.
+2. 5.2 Deleted throwaway root artifacts: `build_final.txt`, `build_output.txt`, `final_build.txt`, `test_output.txt`, `tmp_current_diff.txt`, `tmp_diff1.txt`, `tmp_diff2.txt`, `tmp_diff3.txt` (verified nothing references them outside the refactoring docs).
+
+**No phases remain.** The refactoring plan is complete. If more work is desired, it's a new scope requiring a fresh decision (see the out-of-scope list at the bottom of `docs/refactoring/implementation-plan.md`).
 
 ## Environment & Setup Notes
 
