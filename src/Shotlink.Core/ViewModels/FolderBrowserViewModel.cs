@@ -97,7 +97,11 @@ public partial class FolderBrowserViewModel : BaseViewModel
             return;
         }
 
-        _scanCts = new CancellationTokenSource();
+        // Capture a local reference so the finally block can prove ownership: only the scan
+        // that installed this exact CTS may dispose it. This prevents a finishing scan from
+        // disposing a later scan's CTS after CancelScanAsync cleared _scanCts.
+        var myCts = new CancellationTokenSource();
+        _scanCts = myCts;
         IsScanning = true;
         CanScan = false;
         RaiseStatus("Scanning...");
@@ -147,12 +151,16 @@ public partial class FolderBrowserViewModel : BaseViewModel
         }
         finally
         {
-            // Atomically claim ownership of the current scan's disposal/reset. CancelScanAsync
-            // uses the same Interlocked.Exchange, so whichever caller wins owns the reset.
-            var cts = Interlocked.Exchange(ref _scanCts, null);
-            if (cts is not null)
+            // Only reset state and dispose when _scanCts still holds THIS scan's CTS. The
+            // compare-and-swap atomically swaps in null and returns the previous value; if it
+            // isn't our local CTS, another caller (a later scan's install, or CancelScanAsync)
+            // already owns the reset. Claiming nothing here avoids the race where a finishing
+            // scan disposes a later scan's CTS, which would leave the new scan uncancellable
+            // and let a subsequent click start a concurrent scan.
+            var previous = Interlocked.CompareExchange(ref _scanCts, null, myCts);
+            if (ReferenceEquals(previous, myCts))
             {
-                cts.Dispose();
+                previous!.Dispose();
                 IsScanning = false;
                 CanScan = true;
             }

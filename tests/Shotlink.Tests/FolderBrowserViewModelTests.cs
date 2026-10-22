@@ -189,4 +189,51 @@ public class FolderBrowserViewModelTests
         Assert.False(vm.IsScanning);
         Assert.True(vm.CanScan);
     }
+
+    [Fact]
+    public async Task ScanFolderAsync_CancelThenRestart_DoesNotDisposeNextScanCTS()
+    {
+        // Arrange: block each call so we can cancel scan A, start scan B, then release A.
+        var scanner = Substitute.For<IFileScannerService>();
+        var gateA = new TaskCompletionSource<IReadOnlyList<FileEntry>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gateB = new TaskCompletionSource<IReadOnlyList<FileEntry>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tokens = new List<CancellationToken>();
+        scanner.ScanFolderAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(ctx =>
+            {
+                tokens.Add(ctx.Arg<CancellationToken>());
+                return tokens.Count == 1 ? gateA.Task : gateB.Task;
+            });
+        var vm = new FolderBrowserViewModel(scanner, NullLogger<FolderBrowserViewModel>.Instance);
+
+        // Act: start scan A, cancel it, then start scan B, then release A so its finally runs.
+        var scanA = vm.ScanFolderAsync("/some/path");
+        await Task.Delay(20);
+        Assert.True(vm.IsScanning);
+
+        await vm.CancelScanAsync();
+
+        var scanB = vm.ScanFolderAsync("/some/path");
+        await Task.Delay(20);
+        Assert.True(vm.IsScanning);
+
+        // Release A: its finally runs. Without the ownership check this disposes B's CTS.
+        gateA.TrySetResult(new List<FileEntry>());
+        await scanA;
+
+        // Assert: B's CTS was not disposed by A's finishing scan — the token is still alive.
+        // Reading IsCancellationRequested on a disposed CTS throws ObjectDisposedException, so
+        // a clean read proves B's CTS survived A's finally block.
+        var bToken = tokens[1];
+        Assert.False(bToken.IsCancellationRequested);
+
+        // B is still running and the UI still reports a scan in progress.
+        Assert.True(vm.IsScanning);
+
+        // Release B and confirm a clean shutdown.
+        gateB.TrySetResult(new List<FileEntry>());
+        await scanB;
+        Assert.False(vm.IsScanning);
+        Assert.True(vm.CanScan);
+    }
 }
