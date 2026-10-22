@@ -29,14 +29,11 @@ jobs:
             **/packages.lock.json
 
       - name: Restore solution
-        run: dotnet restore Shotlink.sln
-
-      - name: Restore tests
-        run: dotnet restore tests/Shotlink.Tests/Shotlink.Tests.csproj
+        run: dotnet restore Shotlink.slnx
 
       - name: Build solution
-        run: dotnet build Shotlink.sln --configuration Release --no-restore
+        run: dotnet build Shotlink.slnx --configuration Release --no-restore
 
       - name: Run tests
-        run: dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj --configuration Release --no-restore --logger "console;verbosity=normal"
+        run: dotnet test Shotlink.slnx --configuration Release --no-restore --logger "console;verbosity=normal"
 

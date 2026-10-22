@@ -1,14 +1,21 @@
+using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Shotlink.Core.Entities;
 
 namespace Shotlink.Core.ViewModels;
 
 /// <summary>
 /// View model representing a single Shot in the shot list panel.
-/// Exposes display properties and clip count for binding.
+/// Exposes display properties, the minimum-clip threshold, the linked clips, and an
+/// unlink command. Status is always derived by <see cref="ShotStatusCalculator"/> on the
+/// parent <see cref="ShotListViewModel"/>; this view model only reflects it for binding.
 /// </summary>
 public partial class ShotItemViewModel : BaseViewModel
 {
+    private readonly ShotListViewModel _parent;
+
+
     /// <summary>
     /// Gets the immutable database identity of the shot.
     /// </summary>
@@ -21,10 +28,35 @@ public partial class ShotItemViewModel : BaseViewModel
     private string _name;
 
     /// <summary>
-    /// Gets or sets the status of the shot.
+    /// Gets or sets the status of the shot, derived via <see cref="ShotStatusCalculator"/>.
+    /// Bound to the status badge in the UI.
     /// </summary>
     [ObservableProperty]
     private ShotStatus _status;
+
+    /// <summary>
+    /// Gets or sets the optional minimum number of clips this shot should contain.
+    /// Null means no minimum (any clip count is "Complete" once at least one clip exists).
+    /// </summary>
+    [ObservableProperty]
+    private int? _minimumClipsWanted;
+
+    /// <summary>
+    /// Gets a value indicating whether the shot has an explicit minimum clip threshold.
+    /// Used to show the "min N" hint next to the badge.
+    /// </summary>
+    public bool HasMinimum => MinimumClipsWanted is not null;
+
+    /// <summary>
+    /// Gets or sets optional notes about this shot.
+    /// </summary>
+    [ObservableProperty]
+    private string? _notes;
+
+    /// <summary>
+    /// Gets a value indicating whether any non-blank notes text should be displayed for this shot.
+    /// </summary>
+    public bool HasNotes => !string.IsNullOrWhiteSpace(Notes);
 
     /// <summary>
     /// Gets or sets the number of clips linked to this shot.
@@ -33,19 +65,45 @@ public partial class ShotItemViewModel : BaseViewModel
     private int _clipCount;
 
     /// <summary>
-    /// Gets or sets a message shown after a drop operation (e.g. "already linked").
+    /// Gets the collection of clips linked to this shot, with file names resolved for display.
+    /// Mutated in place by the parent on link/unlink operations.
     /// </summary>
-    [ObservableProperty]
-    private string? _lastDropMessage;
+    public ObservableCollection<LinkedClip> LinkedClips { get; } = new();
 
     /// <summary>
-    /// Initializes a new instance from a <see cref="Shot"/> entity.
+    /// Raises property-change notifications for the derived flags that depend on Notes.
+    /// Called by the source-generated setter for <see cref="Notes"/>.
     /// </summary>
-    public ShotItemViewModel(Shot shot)
+    partial void OnNotesChanged(string? value) => OnPropertyChanged(nameof(HasNotes));
+
+    /// <summary>
+    /// Raises property-change notifications for the derived flag that depends on MinimumClipsWanted.
+    /// Called by the source-generated setter for <see cref="MinimumClipsWanted"/>.
+    /// </summary>
+    partial void OnMinimumClipsWantedChanged(int? value) => OnPropertyChanged(nameof(HasMinimum));
+
+    /// <summary>
+    /// Initializes a new instance from a <see cref="Shot"/> entity, the list of linked clips,
+    /// and a back-reference to the owning <see cref="ShotListViewModel"/> (the sole DB owner).
+    /// </summary>
+    public ShotItemViewModel(Shot shot, IEnumerable<LinkedClip> linkedClips, ShotListViewModel parent)
     {
+        _parent = parent;
         ShotId = shot.Id;
         _name = shot.Name;
         _status = shot.Status;
+        _minimumClipsWanted = shot.MinimumClipsWanted;
         _clipCount = shot.Clips?.Count ?? 0;
+        _notes = shot.Notes;
+
+        foreach (var clip in linkedClips)
+            LinkedClips.Add(clip);
     }
+
+    /// <summary>
+    /// Unlinks the specified clip from this shot. Delegates to the parent, which owns all
+    /// database access and recomputes/persists status via <see cref="ShotStatusCalculator"/>.
+    /// </summary>
+    [RelayCommand]
+    public async Task UnlinkClipAsync(Guid clipId) => await _parent.UnlinkClipFromShotAsync(ShotId, clipId);
 }

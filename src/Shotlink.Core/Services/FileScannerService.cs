@@ -87,6 +87,24 @@ public sealed class FileScannerService : IFileScannerService
             .OrderBy(f => f, StringComparer.Ordinal)
             .ToArray();
 
+        // Hoist ffprobe resolution to once per scan rather than once per file.
+        var ffprobePath = FindFfprobe();
+
+        // Open a single context and prefetch existing FileEntries once, keyed by normalized
+        // absolute path, so the per-file loop never opens a database connection. The context is
+        // held for the whole scan so the final persist is a single SaveChanges call.
+        await using var context = new ProductionContext(_dbOptions);
+        var paths = files.Select(NormalizePath).Distinct().ToList();
+        var existingIds = new HashSet<Guid>();
+        var existingByPath = new Dictionary<string, FileEntry>(StringComparer.Ordinal);
+        foreach (var existing in await context.FileEntries
+                     .Where(fe => paths.Contains(fe.FilePath))
+                     .ToListAsync(cancellationToken))
+        {
+            existingIds.Add(existing.Id);
+            existingByPath[existing.FilePath] = existing;
+        }
+
         foreach (var file in files)
         {
             if (cancellationToken.IsCancellationRequested)
@@ -94,7 +112,7 @@ public sealed class FileScannerService : IFileScannerService
                 break;
             }
 
-            var entry = await ProcessFileAsync(file, cancellationToken);
+            var entry = await ProcessFileAsync(file, cancellationToken, existingByPath, ffprobePath);
 
             if (entry is not null)
             {
@@ -102,7 +120,7 @@ public sealed class FileScannerService : IFileScannerService
             }
         }
 
-        await SaveAsync(entries, cancellationToken);
+        await SaveAsync(entries, existingIds, context, cancellationToken);
 
         return entries;
     }
@@ -112,22 +130,16 @@ public sealed class FileScannerService : IFileScannerService
     /// and matches the result against an existing <see cref="FileEntry"/> keyed by path.
     /// Preserves the identity of any existing record and updates it in place.
     /// </summary>
-    private async Task<FileEntry?> ProcessFileAsync(string filePath, CancellationToken cancellationToken)
+    private async Task<FileEntry?> ProcessFileAsync(
+        string filePath,
+        CancellationToken cancellationToken,
+        Dictionary<string, FileEntry> existingByPath,
+        string? ffprobePath)
     {
-        FileEntry? existing = null;
-
-        try
-        {
-            existing = await FindExistingEntryAsync(filePath, cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            // Cancellation: stop processing this file.
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to load existing FileEntry for {FilePath}.", filePath);
-        }
+        // The existing record (if any) was prefetched once per scan and looked up in memory,
+        // so there is no per-file database access. Normalize to match the original path-comparison
+        // behavior (existing.FilePath is already normalized, so this is idempotent).
+        existingByPath.TryGetValue(NormalizePath(filePath), out var existing);
 
         var info = await GetFileMetadataAsync(filePath, cancellationToken);
 
@@ -142,7 +154,7 @@ public sealed class FileScannerService : IFileScannerService
         entry.FileSize = info.FileSize;
         entry.LastModifiedUtc = info.LastModifiedUtc;
 
-        var media = await GetMediaMetadataAsync(filePath, cancellationToken);
+        var media = await GetMediaMetadataAsync(filePath, ffprobePath, cancellationToken);
         entry.Duration = media?.Duration;
         entry.Width = media?.Width;
         entry.Height = media?.Height;
@@ -205,16 +217,6 @@ public sealed class FileScannerService : IFileScannerService
         }
     }
 
-    // Look up an existing FileEntry by its normalized absolute path, if any.
-    private async Task<FileEntry?> FindExistingEntryAsync(string filePath, CancellationToken cancellationToken)
-    {
-        var normalized = NormalizePath(filePath);
-
-        await using var context = new ProductionContext(_dbOptions);
-        return await context.FileEntries
-            .FirstOrDefaultAsync(fe => fe.FilePath == normalized, cancellationToken);
-    }
-
     // Collect filesystem metadata using filesystem APIs (no shell commands).
     private static Task<FilesystemMetadata> GetFileMetadataAsync(string filePath, CancellationToken cancellationToken)
     {
@@ -231,9 +233,9 @@ public sealed class FileScannerService : IFileScannerService
 
     // Attempt to extract media metadata via an external ffprobe process.
     // Returns null (and logs) if ffprobe is unavailable or fails for this file.
-    private async Task<MediaMetadata?> GetMediaMetadataAsync(string filePath, CancellationToken cancellationToken)
+    // The ffprobe path is resolved once per scan and passed in.
+    private async Task<MediaMetadata?> GetMediaMetadataAsync(string filePath, string? ffprobePath, CancellationToken cancellationToken)
     {
-        var ffprobePath = FindFfprobe();
         if (ffprobePath is null)
         {
             _logger.LogWarning("ffprobe was not found; media metadata will be left null for {FilePath}.", filePath);
@@ -377,26 +379,21 @@ public sealed class FileScannerService : IFileScannerService
     }
 
     // Persist all discovered/updated entries in a single SaveChanges call.
-    private async Task SaveAsync(IReadOnlyList<FileEntry> entries, CancellationToken cancellationToken)
+    // The existingIds set is prefetched once per scan, so this performs no per-file
+    // database access. Add vs Update is distinguished in memory, which preserves the
+    // SaveAsync identity contract (Update() on a new row would otherwise throw).
+    private async Task SaveAsync(
+        IReadOnlyList<FileEntry> entries,
+        HashSet<Guid> existingIds,
+        ProductionContext context,
+        CancellationToken cancellationToken)
     {
         if (entries.Count == 0)
             return;
 
-        await using var context = new ProductionContext(_dbOptions);
-
-        // Distinguish entries that already have a row in the database (update in place)
-        // from newly discovered files (insert). Calling Update() on a new row makes EF
-        // issue an UPDATE that matches 0 rows, which throws a concurrency exception.
-        var ids = entries.Select(e => e.Id).ToList();
-        var existingIds = await context.FileEntries
-            .Where(fe => ids.Contains(fe.Id))
-            .Select(fe => fe.Id)
-            .ToListAsync(cancellationToken);
-        var existingSet = new HashSet<Guid>(existingIds);
-
         foreach (var entry in entries)
         {
-            if (existingSet.Contains(entry.Id))
+            if (existingIds.Contains(entry.Id))
                 context.FileEntries.Update(entry);
             else
                 context.FileEntries.Add(entry);

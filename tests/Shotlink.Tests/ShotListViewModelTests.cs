@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shotlink.Core.Entities;
 using Shotlink.Core.ViewModels;
@@ -7,14 +8,26 @@ using Xunit;
 
 namespace Shotlink.Tests;
 
+/// <summary>
+/// Integration-style unit tests for <see cref="ShotListViewModel"/>. Each test uses an isolated
+/// temp SQLite database via <see cref="TestDatabase"/> and asserts on both the in-memory view models
+/// and the persisted state, so that status derivation via <see cref="ShotStatusCalculator"/> is
+/// verified end-to-end.
+/// </summary>
 public class ShotListViewModelTests
 {
+    private static (TestDatabase db, ShotListViewModel vm) Create()
+    {
+        var db = new TestDatabase();
+        var vm = new ShotListViewModel(db.Options, NullLogger<ShotListViewModel>.Instance);
+        return (db, vm);
+    }
+
     [Fact]
     public async Task LinkClipToShotAsync_ReturnsFalse_WhenShotNotFound()
     {
         // Arrange
-        using var db = new TestDatabase();
-        var vm = new ShotListViewModel(db.Options, NullLogger<ShotListViewModel>.Instance);
+        var (db, vm) = Create();
 
         var missingShotId = Guid.NewGuid();
         var clipId = Guid.NewGuid();
@@ -34,8 +47,7 @@ public class ShotListViewModelTests
     public async Task LinkClipToShotAsync_ReturnsFalse_WhenFileEntryNotFound()
     {
         // Arrange
-        using var db = new TestDatabase();
-        var vm = new ShotListViewModel(db.Options, NullLogger<ShotListViewModel>.Instance);
+        var (db, vm) = Create();
 
         Guid shotId;
         await using (var context = new ProductionContext(db.Options))
@@ -63,8 +75,7 @@ public class ShotListViewModelTests
     public async Task LinkClipToShotAsync_ReturnsFalse_WhenAlreadyLinked()
     {
         // Arrange: seed a shot, a clip, and an existing link between them.
-        using var db = new TestDatabase();
-        var vm = new ShotListViewModel(db.Options, NullLogger<ShotListViewModel>.Instance);
+        var (db, vm) = Create();
 
         Guid shotId, clipId;
         await using (var context = new ProductionContext(db.Options))
@@ -97,8 +108,7 @@ public class ShotListViewModelTests
     public async Task LinkClipToShotAsync_CreatesShotClip_WithOrderZero_ForFirstClip()
     {
         // Arrange
-        using var db = new TestDatabase();
-        var vm = new ShotListViewModel(db.Options, NullLogger<ShotListViewModel>.Instance);
+        var (db, vm) = Create();
 
         Guid shotId, clipId;
         await using (var context = new ProductionContext(db.Options))
@@ -131,8 +141,7 @@ public class ShotListViewModelTests
     public async Task LinkClipToShotAsync_AssignsSequentialOrder_ForMultipleClips()
     {
         // Arrange
-        using var db = new TestDatabase();
-        var vm = new ShotListViewModel(db.Options, NullLogger<ShotListViewModel>.Instance);
+        var (db, vm) = Create();
 
         Guid shotId;
         var clipIds = new List<Guid>();
@@ -173,8 +182,7 @@ public class ShotListViewModelTests
     public async Task LinkClipToShotAsync_UpdatesShotViewModel_OnSuccess()
     {
         // Arrange
-        using var db = new TestDatabase();
-        var vm = new ShotListViewModel(db.Options, NullLogger<ShotListViewModel>.Instance);
+        var (db, vm) = Create();
 
         Guid shotId, clipId;
         await using (var context = new ProductionContext(db.Options))
@@ -194,20 +202,20 @@ public class ShotListViewModelTests
         Assert.Equal(0, shotVm.ClipCount);
 
         // Act
-        var (success, _) = await vm.LinkClipToShotAsync(shotId, clipId);
+        var (success, message) = await vm.LinkClipToShotAsync(shotId, clipId);
         Assert.True(success);
+        Assert.Equal("Linked 'clip.mp4' to 'Test Shot'.", message);
 
-        // Assert: the in-memory view model reflects the new clip.
+        // Assert: the in-memory view model reflects the new clip and recomputed status.
         Assert.Equal(1, shotVm.ClipCount);
-        Assert.Equal("Linked: clip.mp4", shotVm.LastDropMessage);
+        Assert.Equal(ShotStatus.Complete, shotVm.Status);
     }
 
     [Fact]
     public async Task LoadShotsAsync_PopulatesShotsCollection_WithClipCounts()
     {
         // Arrange: one shot with no clips, one shot with a single clip.
-        using var db = new TestDatabase();
-        var vm = new ShotListViewModel(db.Options, NullLogger<ShotListViewModel>.Instance);
+        var (db, vm) = Create();
 
         Guid emptyShotId, linkedShotId;
         await using (var context = new ProductionContext(db.Options))
@@ -227,13 +235,16 @@ public class ShotListViewModelTests
             linkedShotId = linked.Id;
         }
 
+        var captured = new List<string>();
+        vm.StatusChanged += captured.Add;
+
         // Act
         await vm.LoadShotsAsync();
 
-        // Assert: both shots are present with correct data.
+        // Assert: both shots are present with correct data and the load status is raised.
         Assert.Equal(2, vm.Shots.Count);
         Assert.True(vm.HasShots);
-        Assert.Equal("Loaded 2 shot(s).", vm.StatusMessage);
+        Assert.Equal("Loaded 2 shot(s).", captured[^1]);
 
         var emptyVm = vm.Shots.Single(s => s.ShotId == emptyShotId);
         Assert.Equal("Empty Shot", emptyVm.Name);
@@ -248,25 +259,258 @@ public class ShotListViewModelTests
     public async Task LoadShotsAsync_SetsEmptyState_WhenNoShotsExist()
     {
         // Arrange
-        using var db = new TestDatabase();
-        var vm = new ShotListViewModel(db.Options, NullLogger<ShotListViewModel>.Instance);
+        var (db, vm) = Create();
+
+        var captured = new List<string>();
+        vm.StatusChanged += captured.Add;
 
         // Act
         await vm.LoadShotsAsync();
 
-        // Assert: empty-state indicators are set.
+        // Assert: empty-state indicators are set and the status is raised.
         Assert.Empty(vm.Shots);
         Assert.False(vm.HasShots);
-        Assert.Equal("No shots yet.", vm.StatusMessage);
+        Assert.Equal("No shots yet.", captured[^1]);
         Assert.False(vm.IsLoading);
     }
 
     [Fact]
-    public async Task RefreshShotAsync_UpdatesClipCount_FromDatabase()
+    public async Task LoadShotsAsync_ResetsIsLoading_Finally_WhenLoadSucceeds()
     {
         // Arrange
-        using var db = new TestDatabase();
-        var vm = new ShotListViewModel(db.Options, NullLogger<ShotListViewModel>.Instance);
+        var (db, vm) = Create();
+        await using (var context = new ProductionContext(db.Options))
+        {
+            context.Shots.Add(new Shot { Name = "Test Shot" });
+            await context.SaveChangesAsync();
+        }
+
+        // Act
+        Assert.False(vm.IsLoading);
+        await vm.LoadShotsAsync();
+
+        // Assert: the load-populated the collection and the re-entry guard reset
+        // IsLoading back to false in the finally block.
+        Assert.Single(vm.Shots);
+        Assert.False(vm.IsLoading);
+    }
+
+    [Fact]
+    public async Task LoadShotsAsync_ResetsIsLoading_Finally_WhenLoadThrows()
+    {
+        // Arrange
+        var brokenVm = new ShotListViewModel(GetInvalidOptions(), NullLogger<ShotListViewModel>.Instance);
+
+        // Act: opening the context throws on the broken in-memory path.
+        Assert.False(brokenVm.IsLoading);
+        await brokenVm.LoadShotsAsync();
+
+        // Assert: even on failure, the guard resets IsLoading in the finally block.
+        Assert.False(brokenVm.IsLoading);
+    }
+
+    private static DbContextOptions<ProductionContext> GetInvalidOptions()
+    {
+        var builder = new DbContextOptionsBuilder<ProductionContext>();
+        builder.UseSqlite("Data Source=:memory:");
+        return builder.Options;
+    }
+
+    [Fact]
+    public async Task CreateShotAsync_CreatesNewShotAndUpdatesViewModel()
+    {
+        // Arrange
+        var (db, vm) = Create();
+
+        var captured = new List<string>();
+        vm.StatusChanged += captured.Add;
+
+        // Act: the 3-argument signature now requires a minimum (null = none).
+        var (success, message) = await vm.CreateShotAsync("Test Shot", "Some notes", null);
+
+        // Assert: success and database row created
+        Assert.True(success);
+        Assert.Equal("Shot created successfully.", message);
+
+        await using var context = new ProductionContext(db.Options);
+        var shot = await context.Shots.FirstOrDefaultAsync(s => s.Name == "Test Shot");
+        Assert.NotNull(shot);
+        Assert.Equal("Some notes", shot.Notes);
+        Assert.Equal(ShotStatus.Missing, shot.Status);
+        Assert.Null(shot.MinimumClipsWanted);
+
+        // Assert: view model updated in memory and the creation status is raised.
+        Assert.Single(vm.Shots);
+        Assert.True(vm.HasShots);
+        Assert.Equal("Created shot 'Test Shot'.", captured[^1]);
+    }
+
+    [Fact]
+    public async Task CreateShotAsync_StoresMinimumAndRejectsNegative()
+    {
+        var (db, vm) = Create();
+
+        // A valid minimum is stored on the new shot.
+        var (success, _) = await vm.CreateShotAsync("Min Shot", null, 3);
+        Assert.True(success);
+
+        await using var context = new ProductionContext(db.Options);
+        var minShot = await context.Shots.SingleAsync(s => s.Name == "Min Shot");
+        Assert.Equal(3, minShot.MinimumClipsWanted);
+
+        // A negative minimum is rejected with a user-facing message.
+        var (badSuccess, badMessage) = await vm.CreateShotAsync("Bad Shot", null, -1);
+        Assert.False(badSuccess);
+        Assert.Equal("Minimum clips wanted must be zero or greater.", badMessage);
+
+        await using var verify = new ProductionContext(db.Options);
+        Assert.Null(await verify.Shots.FirstOrDefaultAsync(s => s.Name == "Bad Shot"));
+    }
+
+    [Fact]
+    public async Task CreateShotAsync_StoresNullNotesWhenBlank()
+    {
+        // Arrange
+        var (db, vm) = Create();
+
+        // Act
+        var (success, _) = await vm.CreateShotAsync("Test Shot", null, null);
+
+        // Assert
+        Assert.True(success);
+
+        await using var context = new ProductionContext(db.Options);
+        var shot = await context.Shots.FirstOrDefaultAsync(s => s.Name == "Test Shot");
+        Assert.NotNull(shot);
+        Assert.Null(shot.Notes);
+    }
+
+    [Fact]
+    public async Task LoadShotsAsync_SelfHealsStaleStatus_WhenClipsExistInDb()
+    {
+        // Arrange: seed a shot whose persisted status (Missing) is wrong for its actual clip count.
+        var (db, vm) = Create();
+
+        Guid shotId;
+        await using (var context = new ProductionContext(db.Options))
+        {
+            var shot = new Shot { Name = "Stale Shot", Status = ShotStatus.Missing };
+            var clip = new FileEntry { FileName = "clip.mp4", FilePath = "/tmp/clip.mp4" };
+            context.Shots.Add(shot);
+            context.FileEntries.Add(clip);
+
+            // Seed a link directly in the DB, bypassing the VM.
+            context.ShotClips.Add(new ShotClip { ShotId = shot.Id, ClipId = clip.Id, Order = 0 });
+            await context.SaveChangesAsync();
+
+            shotId = shot.Id;
+        }
+
+        // Act: load shots — should recompute and persist the correct status.
+        await vm.LoadShotsAsync();
+
+        // Assert: DB row was corrected to Complete (1 clip, no minimum).
+        await using var verify = new ProductionContext(db.Options);
+        var dbShot = await verify.Shots.SingleAsync(s => s.Id == shotId);
+        Assert.Equal(ShotStatus.Complete, dbShot.Status);
+
+        // Assert: VM reflects the healed state.
+        var shotVm = vm.Shots.Single(s => s.ShotId == shotId);
+        Assert.Equal(1, shotVm.ClipCount);
+        Assert.Equal(ShotStatus.Complete, shotVm.Status);
+    }
+
+    [Fact]
+    public async Task LoadShotsAsync_SelfHealsToIncomplete_WhenMinimumNotMet()
+    {
+        // Arrange: a shot with an explicit minimum and fewer clips than required; status is stale.
+        var (db, vm) = Create();
+
+        Guid shotId;
+        await using (var context = new ProductionContext(db.Options))
+        {
+            var shot = new Shot { Name = "Incomplete Shot", Status = ShotStatus.Complete, MinimumClipsWanted = 3 };
+            var clip = new FileEntry { FileName = "clip.mp4", FilePath = "/tmp/clip.mp4" };
+            context.Shots.Add(shot);
+            context.FileEntries.Add(clip);
+
+            context.ShotClips.Add(new ShotClip { ShotId = shot.Id, ClipId = clip.Id, Order = 0 });
+            await context.SaveChangesAsync();
+
+            shotId = shot.Id;
+        }
+
+        // Act
+        await vm.LoadShotsAsync();
+
+        // Assert: recomputed to Incomplete (1 clip < min 3).
+        await using var verify = new ProductionContext(db.Options);
+        var dbShot = await verify.Shots.SingleAsync(s => s.Id == shotId);
+        Assert.Equal(ShotStatus.Incomplete, dbShot.Status);
+
+        var shotVm = vm.Shots.Single(s => s.ShotId == shotId);
+        Assert.True(shotVm.HasMinimum);
+        Assert.Equal(3, shotVm.MinimumClipsWanted);
+    }
+
+    [Fact]
+    public async Task UpdateShotAsync_UpdatesFieldsAndRecomputesStatus()
+    {
+        // Arrange: a shot with one clip and a minimum of 1 (currently Complete).
+        var (db, vm) = Create();
+
+        Guid shotId;
+        await using (var context = new ProductionContext(db.Options))
+        {
+            var shot = new Shot { Name = "Test Shot" };
+            var clip = new FileEntry { FileName = "clip.mp4", FilePath = "/tmp/clip.mp4" };
+            context.Shots.Add(shot);
+            context.FileEntries.Add(clip);
+            await context.SaveChangesAsync();
+
+            context.ShotClips.Add(new ShotClip { ShotId = shot.Id, ClipId = clip.Id, Order = 0 });
+            await context.SaveChangesAsync();
+
+            shotId = shot.Id;
+        }
+
+        // Load so the in-memory view model exists.
+        await vm.LoadShotsAsync();
+
+        // Act: raise the minimum above the current clip count -> status should drop to Incomplete.
+        var (success, message) = await vm.UpdateShotAsync(shotId, "Renamed Shot", null, 3);
+        Assert.True(success);
+        Assert.Equal("Shot updated.", message);
+
+        // Assert: fields persisted and status recomputed via the calculator.
+        await using var verify = new ProductionContext(db.Options);
+        var dbShot = await verify.Shots.SingleAsync(s => s.Id == shotId);
+        Assert.Equal("Renamed Shot", dbShot.Name);
+        Assert.Equal(3, dbShot.MinimumClipsWanted);
+        Assert.Equal(ShotStatus.Incomplete, dbShot.Status);
+
+        // Assert: in-memory view model updated.
+        var shotVm = vm.Shots.Single(s => s.ShotId == shotId);
+        Assert.Equal("Renamed Shot", shotVm.Name);
+        Assert.True(shotVm.HasMinimum);
+        Assert.Equal(ShotStatus.Incomplete, shotVm.Status);
+    }
+
+    [Fact]
+    public async Task UpdateShotAsync_ReturnsFalse_WhenShotNotFound()
+    {
+        var (db, vm) = Create();
+
+        var (success, message) = await vm.UpdateShotAsync(Guid.NewGuid(), "Ghost", null, null);
+
+        Assert.False(success);
+        Assert.Equal("Shot not found.", message);
+    }
+
+    [Fact]
+    public async Task UpdateShotAsync_RejectsNegativeMinimum()
+    {
+        var (db, vm) = Create();
 
         Guid shotId;
         await using (var context = new ProductionContext(db.Options))
@@ -277,26 +521,156 @@ public class ShotListViewModelTests
             shotId = shot.Id;
         }
 
-        await vm.LoadShotsAsync();
-        var shotVm = Assert.Single(vm.Shots);
-        Assert.Equal(0, shotVm.ClipCount);
+        var (success, message) = await vm.UpdateShotAsync(shotId, "Test Shot", null, -2);
 
-        // Simulate an external change: add two clips directly to the database.
+        Assert.False(success);
+        Assert.Equal("Minimum clips wanted must be zero or greater.", message);
+    }
+
+    [Fact]
+    public async Task UnlinkClipFromShotAsync_RemovesLinkAndRecomputesStatus()
+    {
+        // Arrange: a shot with two clips.
+        var (db, vm) = Create();
+
+        Guid shotId, clipToKeepId, clipToRemoveId;
         await using (var context = new ProductionContext(db.Options))
         {
-            var c1 = new FileEntry { FileName = "c1.mp4", FilePath = "/tmp/c1.mp4" };
-            var c2 = new FileEntry { FileName = "c2.mp4", FilePath = "/tmp/c2.mp4" };
-            context.FileEntries.AddRange(c1, c2);
+            var shot = new Shot { Name = "Test Shot" };
+            var keep = new FileEntry { FileName = "keep.mp4", FilePath = "/tmp/keep.mp4" };
+            var remove = new FileEntry { FileName = "remove.mov", FilePath = "/tmp/remove.mov" };
+            context.Shots.Add(shot);
+            context.FileEntries.AddRange(keep, remove);
             await context.SaveChangesAsync();
-            context.ShotClips.Add(new ShotClip { ShotId = shotId, ClipId = c1.Id, Order = 0 });
-            context.ShotClips.Add(new ShotClip { ShotId = shotId, ClipId = c2.Id, Order = 1 });
+
+            context.ShotClips.Add(new ShotClip { ShotId = shot.Id, ClipId = keep.Id, Order = 0 });
+            context.ShotClips.Add(new ShotClip { ShotId = shot.Id, ClipId = remove.Id, Order = 1 });
             await context.SaveChangesAsync();
+
+            shotId = shot.Id;
+            clipToKeepId = keep.Id;
+            clipToRemoveId = remove.Id;
         }
 
-        // Act
-        await vm.RefreshShotAsync(shotId);
-
-        // Assert: the view model now reflects the two clips.
+        await vm.LoadShotsAsync();
+        var shotVm = Assert.Single(vm.Shots);
         Assert.Equal(2, shotVm.ClipCount);
+
+        // Act: unlink one clip.
+        var (success, message) = await vm.UnlinkClipFromShotAsync(shotId, clipToRemoveId);
+        Assert.True(success);
+        Assert.Equal("Clip unlinked.", message);
+
+        // Assert: the ShotClip row is gone but both FileEntries are preserved (Restrict).
+        await using var verify = new ProductionContext(db.Options);
+        Assert.Equal(1, await verify.ShotClips.CountAsync());
+        Assert.Equal(2, await verify.FileEntries.CountAsync());
+
+        // Assert: in-memory view model reflects the removal and recomputed status.
+        Assert.Equal(1, shotVm.ClipCount);
+        Assert.Single(shotVm.LinkedClips.Where(c => c.ClipId == clipToKeepId).ToList());
+    }
+
+    [Fact]
+    public async Task UnlinkClipFromShotAsync_ReturnsFalse_WhenNotLinked()
+    {
+        var (db, vm) = Create();
+
+        Guid shotId;
+        await using (var context = new ProductionContext(db.Options))
+        {
+            var shot = new Shot { Name = "Test Shot" };
+            context.Shots.Add(shot);
+            await context.SaveChangesAsync();
+            shotId = shot.Id;
+        }
+
+        // Act: attempt to unlink a clip that is not linked.
+        var (success, message) = await vm.UnlinkClipFromShotAsync(shotId, Guid.NewGuid());
+
+        // Assert
+        Assert.False(success);
+        Assert.Equal("Clip is not linked to this shot.", message);
+    }
+
+    /// <summary>
+    /// Blocks <see cref="DbContext.SaveChangesAsync"/> until released, so a load can be observed
+    /// "in flight" while a second invocation races in. Lets the re-entry guard be exercised
+    /// deterministically without depending on thread scheduling. Two independent signals are
+    /// used so the test's "save started" wait never competes with the interceptor's block.
+    /// </summary>
+    private sealed class BlockingSaveChangesInterceptor : SaveChangesInterceptor
+    {
+        private readonly TaskCompletionSource<bool> _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly SemaphoreSlim _block = new(0, 1);
+
+        public Task SaveStartedAsync() => _started.Task;
+
+        public void Release() => _block.Release();
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            _started.TrySetResult(true);
+            _block.Wait();
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task LoadShotsAsync_SecondInvocation_DoesNotStartConcurrentLoad()
+    {
+        // Arrange: a shot whose persisted status is stale so the load must call
+        // SaveChanges (the point at which the interceptor holds the first load).
+        var (db, _) = Create();
+
+        Guid shotId;
+        await using (var context = new ProductionContext(db.Options))
+        {
+            var shot = new Shot { Name = "Stale Shot", Status = ShotStatus.Missing };
+            var clip = new FileEntry { FileName = "clip.mp4", FilePath = "/tmp/clip.mp4" };
+            context.Shots.Add(shot);
+            context.FileEntries.Add(clip);
+            context.ShotClips.Add(new ShotClip { ShotId = shot.Id, ClipId = clip.Id, Order = 0 });
+            await context.SaveChangesAsync();
+            shotId = shot.Id;
+        }
+
+        // Wire the interceptor into the options the VM already holds.
+        var interceptor = new BlockingSaveChangesInterceptor();
+        var builder = new DbContextOptionsBuilder<ProductionContext>(db.Options);
+        builder.AddInterceptors(interceptor);
+        var vm = new ShotListViewModel(builder.Options, NullLogger<ShotListViewModel>.Instance);
+
+        // Act: start the first load on a background thread and let it reach the
+        // SaveChanges hold point. A dedicated thread is required so the load's awaits
+        // don't get serialized onto the test's SynchronizationContext.
+        var first = Task.Run(() => vm.LoadShotsAsync());
+        await interceptor.SaveStartedAsync();
+
+        // While the first load is stuck mid-save, the second invocation must not
+        // begin its own load — the re-entry guard returns without starting a fresh load.
+        Assert.True(vm.IsLoading);
+        var second = Task.Run(() => vm.LoadShotsAsync());
+
+        // Assert: the second invocation observed IsLoading and started no load, so
+        // the collection is still empty and IsLoading is still true.
+        Assert.Empty(vm.Shots);
+
+        // Release the first load so it can finish.
+        interceptor.Release();
+        await first;
+
+        // The second invocation, which returned early via the guard, completes too.
+        await second;
+
+        // Assert: exactly one load repopulated the collection; the second load
+        // neither cleared nor rebuilt it.
+        var shotVm = vm.Shots.Single(s => s.ShotId == shotId);
+        Assert.Equal(ShotStatus.Complete, shotVm.Status);
+        Assert.Single(vm.Shots);
+        Assert.False(vm.IsLoading);
     }
 }

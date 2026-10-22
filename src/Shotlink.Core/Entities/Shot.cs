@@ -26,8 +26,15 @@ public class Shot
 
     /// <summary>
     /// Gets or sets the current status of this shot.
+    /// Derived automatically via <see cref="ShotStatusCalculator"/> from clip count and minimum.
     /// </summary>
     public ShotStatus Status { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional minimum number of clips wanted for this shot.
+    /// Null means "no minimum". Never use 0 as a sentinel — 0 clips is always Missing regardless.
+    /// </summary>
+    public int? MinimumClipsWanted { get; set; }
 
     /// <summary>
     /// Gets or sets the date and time this shot was created.

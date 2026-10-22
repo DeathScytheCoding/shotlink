@@ -1,36 +1,62 @@
-using System;
 using Avalonia;
+using Avalonia.VisualTree;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
-using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Media;
 using Avalonia.Platform.Storage;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Shotlink.Core.Entities;
+using Avalonia.Threading;
 using Shotlink.Core.ViewModels;
+using System;
+using System.ComponentModel;
 
 namespace Shotlink.Desktop;
 
 public partial class MainWindow : Window
 {
-    /// <summary>
-    /// Application data format carrying the FileEntry database ID (never the file path).
-    /// </summary>
-    private static readonly DataFormat<string> ClipIdFormat =
-        DataFormat.CreateStringApplicationFormat("Shotlink.FileEntryId");
+    // --- Transient status bar auto-clear (UI-specific, must live in the Desktop layer) ---
 
-    /// <summary>
-    /// Subtle highlight applied to a shot item while a valid clip is dragged over it.
-    /// </summary>
-    private static readonly IBrush DropHighlightBrush = new SolidColorBrush(Color.Parse("#334C8DFF"));
+    private readonly DispatcherTimer _statusAutoClearTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private DateTime? _lastStatusShownAt;
 
     public MainWindow()
     {
         InitializeComponent();
-        WireFileListDrag();
-        WireShotListDrop();
+    }
+
+    /// <summary>
+    /// Wires up the 10-second transient status bar auto-clear. Called by App after the
+    /// window's DataContext is assigned, since the ViewModel is created via DI there.
+    /// </summary>
+    public void StartStatusBarAutoClear(MainWindowViewModel vm)
+    {
+        vm.PropertyChanged += OnStatusBarMessageChanged;
+        _statusAutoClearTimer.Tick += OnStatusAutoClearTick;
+        _statusAutoClearTimer.Start();
+    }
+
+    private void OnStatusBarMessageChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (sender is not MainWindowViewModel vm || e.PropertyName != nameof(MainWindowViewModel.StatusBarMessage))
+            return;
+
+        // Only record a timestamp when a message actually appears, so the auto-clear
+        // itself does not re-arm the 10-second window.
+        _lastStatusShownAt = !string.IsNullOrWhiteSpace(vm.StatusBarMessage) ? DateTime.UtcNow : null;
+    }
+
+    private void OnStatusAutoClearTick(object? sender, EventArgs e)
+    {
+        var vm = DataContext as MainWindowViewModel;
+        if (vm is null || string.IsNullOrWhiteSpace(vm.StatusBarMessage))
+            return;
+
+        if (_lastStatusShownAt is not { } lastShown)
+            return;
+
+        if (DateTime.UtcNow - lastShown < TimeSpan.FromSeconds(10))
+            return;
+
+        // Clearing goes through the same funnel and does not re-arm the timer.
+        vm.ShowTransientStatus(string.Empty);
     }
 
     // --- Folder picker (UI-specific: requires the top-level StorageProvider) ---
@@ -52,97 +78,61 @@ public partial class MainWindow : Window
         }
     }
 
-    // --- Drag & drop (UI-specific: pointer events + data transfer) ---
+    // --- Add Shot dialog (UI-specific: modal window) ---
 
-    private void WireFileListDrag()
+    private async void OnAddShotClicked(object? sender, RoutedEventArgs e)
     {
-        FileList.ContainerPrepared += (_, args) =>
-        {
-            if (args.Container is Control container)
-            {
-                container.AddHandler(InputElement.PointerPressedEvent, OnFileItemPointerPressed, RoutingStrategies.Direct);
-            }
-        };
-    }
-
-    private void WireShotListDrop()
-    {
-        ShotList.ContainerPrepared += (_, args) =>
-        {
-            if (args.Container is TemplatedControl container)
-            {
-                DragDrop.SetAllowDrop(container, true);
-                container.AddHandler(DragDrop.DropEvent, OnShotItemDrop, RoutingStrategies.Direct);
-                container.AddHandler(DragDrop.DragOverEvent, OnShotItemDragOver, RoutingStrategies.Direct);
-                container.AddHandler(DragDrop.DragLeaveEvent, OnShotItemDragLeave, RoutingStrategies.Direct);
-            }
-        };
-    }
-
-    private void OnFileItemPointerPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (sender is not Control container) return;
-        if (container.DataContext is not FileEntry fileEntry) return;
-
-        // Only the database ID travels through the drag payload — never the file path.
-        var transfer = new DataTransfer();
-        transfer.Add(DataTransferItem.Create(ClipIdFormat, fileEntry.Id.ToString()));
-
-        _ = DragDrop.DoDragDropAsync(e, transfer, DragDropEffects.Copy);
-    }
-
-    private void OnShotItemDragOver(object? sender, DragEventArgs e)
-    {
-        if (sender is not TemplatedControl container) return;
-        if (container.DataContext is not ShotItemViewModel) return;
-
-        if (e.DataTransfer.Contains(ClipIdFormat))
-        {
-            e.DragEffects = DragDropEffects.Copy;
-            container.Background = DropHighlightBrush;
-        }
-    }
-
-    private void OnShotItemDragLeave(object? sender, DragEventArgs e)
-    {
-        if (sender is TemplatedControl container)
-        {
-            ResetDropHighlight(container);
-        }
-    }
-
-    private async void OnShotItemDrop(object? sender, DragEventArgs e)
-    {
-        if (sender is not TemplatedControl container) return;
-        if (container.DataContext is not ShotItemViewModel shotVm) return;
-
-        ResetDropHighlight(container);
-
-        var clipIdString = e.DataTransfer.TryGetValue<string>(ClipIdFormat);
-        if (clipIdString is null) return;
-
-        if (!Guid.TryParse(clipIdString, out var clipId)) return;
-
-        e.DragEffects = DragDropEffects.Copy;
-
         if (DataContext is not MainWindowViewModel mainVm) return;
 
-        try
+        var dialog = new Views.Dialogs.AddShotDialog(mainVm.ShotList);
+        var result = await dialog.ShowDialog<bool>(this);
+
+        if (result == true)
         {
-            var (success, message) = await mainVm.ShotList.LinkClipToShotAsync(shotVm.ShotId, clipId);
-            mainVm.StatusBarMessage = message;
-        }
-        catch (Exception ex)
-        {
-            var logger = App.Services.GetRequiredService<ILogger<MainWindow>>();
-            logger.LogError(ex, "Failed to link clip {ClipId} to shot {ShotId}.", clipId, shotVm.ShotId);
-            mainVm.StatusBarMessage = $"Error linking clip: {ex.Message}";
+            mainVm.StatusBarMessage = "Shot created.";
         }
     }
 
-    private static void ResetDropHighlight(TemplatedControl container)
+    // --- Edit Shot dialog (UI-specific: modal window) ---
+
+    private async void OnEditShotClicked(object? sender, RoutedEventArgs e)
     {
-        // Reset to the theme default so the item returns to its normal appearance.
-        container.SetValue(TemplatedControl.BackgroundProperty, AvaloniaProperty.UnsetValue);
+        if (DataContext is not MainWindowViewModel mainVm) return;
+
+        var shot = mainVm.ShotList.SelectedShot;
+        if (shot is null)
+        {
+            return;
+        }
+
+        var dialog = new Views.Dialogs.EditShotDialog(mainVm.ShotList, shot);
+        var result = await dialog.ShowDialog<bool>(this);
+
+        if (result == true)
+        {
+            mainVm.StatusBarMessage = "Shot updated.";
+        }
+    }
+
+    // --- Per-clip unlink (nested DataTemplate can't resolve parent VM at compile time) ---
+
+    private async void OnUnlinkClipClicked(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn) return;
+
+        var linkedClip = btn.DataContext as LinkedClip;
+        if (linkedClip is null) return;
+
+        // Walk up the visual tree to find the enclosing ShotItemViewModel.
+        var element = btn.GetVisualParent();
+        while (element is Avalonia.Controls.Control control)
+        {
+            if (control.DataContext is ShotItemViewModel itemVm)
+            {
+                await itemVm.UnlinkClipAsync(linkedClip.ClipId);
+                return;
+            }
+            element = control.GetVisualParent();
+        }
     }
 }

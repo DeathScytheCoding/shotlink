@@ -1,4 +1,5 @@
 <Solution>
   <Project Name="Shotlink.Core" Path="src/Shotlink.Core/Shotlink.Core.csproj" />
   <Project Name="Shotlink.Desktop" Path="src/Shotlink.Desktop/Shotlink.Desktop.csproj" />
+  <Project Name="Shotlink.Tests" Path="tests/Shotlink.Tests/Shotlink.Tests.csproj" />
 </Solution>

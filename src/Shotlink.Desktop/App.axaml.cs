@@ -81,9 +81,12 @@ public partial class App : Application
                 var vm = new MainWindowViewModel(
                     Services.GetRequiredService<DbContextOptions<ProductionContext>>(),
                     Services.GetRequiredService<IFileScannerService>(),
+                    Services.GetRequiredService<ILogger<MainWindowViewModel>>(),
                     Services.GetRequiredService<ILogger<ShotListViewModel>>(),
                     Services.GetRequiredService<ILogger<FolderBrowserViewModel>>());
                 mainWindow.DataContext = vm;
+                // Wire up the Desktop-side transient status bar auto-clear (10 seconds).
+                mainWindow.StartStatusBarAutoClear(vm);
                 desktop.MainWindow = mainWindow;
             }
         }
