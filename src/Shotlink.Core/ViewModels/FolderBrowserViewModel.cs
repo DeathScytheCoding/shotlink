@@ -166,14 +166,87 @@ public partial class FolderBrowserViewModel : BaseViewModel
             }
         }
     }
-
-    /// <summary>
-    /// Cancels the in-progress scan, if any. Thread-safe: a concurrent re-entry guard
-    /// invocation is also routed through here. Raises a "Scan cancelled." status so the
-    /// consolidated status bar reports the outcome.
-    /// </summary>
-    [RelayCommand(CanExecute = nameof(CanCancel))]
-    public async Task CancelScanAsync()
+ 
+     /// <summary>
+     /// Scans the specified folder and populates the relative-hint on each persisted FileEntry so
+     /// the clip resolves relative to the project file even if the project (with its media) is
+     /// moved. The scan runs off the UI thread. <paramref name="projectRoot"/> is the project's
+     /// directory; when null/empty the scan still runs but cannot stamp a portable relative hint.
+     /// </summary>
+     public async Task ScanFolderWithHintAsync(string path, string? projectRoot)
+     {
+         if (string.IsNullOrWhiteSpace(path))
+         {
+             RaiseStatus("Please enter a folder path.");
+             return;
+         }
+ 
+         // Re-entry guard: a second invocation cancels the in-progress scan instead of
+         // launching a concurrent one.
+         if (_scanCts is not null)
+         {
+             await CancelScanAsync();
+             return;
+         }
+ 
+         var myCts = new CancellationTokenSource();
+         _scanCts = myCts;
+         IsScanning = true;
+         CanScan = false;
+         RaiseStatus("Scanning...");
+         CurrentFolderPath = path;
+ 
+         var token = _scanCts.Token;
+ 
+         try
+         {
+             var entries = await Task.Run(() =>
+                 _scanner.ScanFolderAsync(path, token, projectRoot), token);
+ 
+             if (token.IsCancellationRequested)
+             {
+                 throw new OperationCanceledException(token);
+             }
+ 
+             ScannedFiles.Clear();
+             foreach (var entry in entries)
+             {
+                 ScannedFiles.Add(entry);
+             }
+ 
+             HasFiles = entries.Count > 0;
+             RaiseStatus(HasFiles
+                 ? $"Found {entries.Count} file(s)."
+                 : "Scan complete — no video files found.");
+         }
+         catch (OperationCanceledException)
+         {
+             RaiseStatus("Scan cancelled.");
+         }
+         catch (Exception ex)
+         {
+             _logger.LogError(ex, "Folder scan failed for {FolderPath}.", path);
+             RaiseStatus($"Scan failed: {ex}");
+         }
+         finally
+         {
+             var previous = Interlocked.CompareExchange(ref _scanCts, null, myCts);
+             if (ReferenceEquals(previous, myCts))
+             {
+                 previous!.Dispose();
+                 IsScanning = false;
+                 CanScan = true;
+             }
+         }
+     }
+ 
+     /// <summary>
+     /// Cancels the in-progress scan, if any. Thread-safe: a concurrent re-entry guard
+     /// invocation is also routed through here. Raises a "Scan cancelled." status so the
+     /// consolidated status bar reports the outcome.
+     /// </summary>
+     [RelayCommand(CanExecute = nameof(CanCancel))]
+     public async Task CancelScanAsync()
     {
         var cts = Interlocked.Exchange(ref _scanCts, null);
         if (cts is null)

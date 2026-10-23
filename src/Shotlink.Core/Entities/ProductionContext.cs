@@ -18,6 +18,11 @@ public class ProductionContext : DbContext
     public DbSet<FileEntry> FileEntries { get; set; } = null!;
 
     /// <summary>
+    /// Gets or sets the Shotlink project manifest (one row per project file).
+    /// </summary>
+    public DbSet<ShotlinkProjectManifest> ProjectManifests { get; set; } = null!;
+
+    /// <summary>
     /// Gets or sets the shot-clip relationships in the database.
     /// </summary>
     public DbSet<ShotClip> ShotClips { get; set; } = null!;
@@ -56,5 +61,22 @@ public class ProductionContext : DbContext
         // Composite key for ShotClip
         modelBuilder.Entity<ShotClip>()
             .HasKey(sc => new { sc.ShotId, sc.ClipId });
+
+        // Project manifest: exactly one row per project file, keyed by ProjectId (the same Guid
+        // that identifies the root Shot).
+        modelBuilder.Entity<ShotlinkProjectManifest>()
+            .HasKey(m => m.ProjectId);
+
+        modelBuilder.Entity<ShotlinkProjectManifest>()
+            .Property(m => m.Name)
+            .IsRequired();
+
+        modelBuilder.Entity<ShotlinkProjectManifest>()
+            .Property(m => m.SourcePathHint)
+            .IsRequired(false);
+
+        modelBuilder.Entity<ShotlinkProjectManifest>()
+            .Property(m => m.RelativeRootHint)
+            .IsRequired(false);
     }
 }

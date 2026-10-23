@@ -5,8 +5,9 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Shotlink.Core.Entities;
-
-namespace Shotlink.Core.Services;
+using Shotlink.Core.Projects;
+ 
+ namespace Shotlink.Core.Services;
 
 /// <summary>
 /// Service for discovering video files in a folder tree, extracting filesystem and media metadata,
@@ -39,19 +40,23 @@ public sealed class FileScannerService : IFileScannerService
 
     private readonly DbContextOptions<ProductionContext> _dbOptions;
     private readonly ILogger<FileScannerService> _logger;
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="FileScannerService"/> class.
-    /// </summary>
-    /// <param name="dbOptions">The DbContext options used to persist <see cref="FileEntry"/> records.</param>
-    /// <param name="logger">Logger used to report per-file issues such as FFprobe failures.</param>
-    public FileScannerService(
-        DbContextOptions<ProductionContext> dbOptions,
-        ILogger<FileScannerService> logger)
-    {
-        _dbOptions = dbOptions;
-        _logger = logger;
-    }
+    private readonly PathResolver _pathResolver;
+ 
+     /// <summary>
+     /// Initializes a new instance of the <see cref="FileScannerService"/> class.
+     /// </summary>
+     /// <param name="dbOptions">The DbContext options used to persist <see cref="FileEntry"/> records.</param>
+     /// <param name="logger">Logger used to report per-file issues such as FFprobe failures.</param>
+     /// <param name="pathResolver">Resolver that stamps the portable relative hint on each entry.</param>
+     public FileScannerService(
+         DbContextOptions<ProductionContext> dbOptions,
+         ILogger<FileScannerService> logger,
+         PathResolver pathResolver)
+     {
+         _dbOptions = dbOptions;
+         _logger = logger;
+         _pathResolver = pathResolver;
+     }
 
     /// <summary>
     /// Scans a folder for video files, extracts metadata, and persists <see cref="FileEntry"/> records.
@@ -63,7 +68,8 @@ public sealed class FileScannerService : IFileScannerService
     /// <exception cref="DirectoryNotFoundException">Thrown when <paramref name="folderPath"/> does not exist or is not a directory.</exception>
     public async Task<IReadOnlyList<FileEntry>> ScanFolderAsync(
         string folderPath,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? projectRoot = null)
     {
         if (string.IsNullOrWhiteSpace(folderPath))
         {
@@ -120,10 +126,10 @@ public sealed class FileScannerService : IFileScannerService
             }
         }
 
-        await SaveAsync(entries, existingIds, context, cancellationToken);
-
-        return entries;
-    }
+        await SaveAsync(entries, existingIds, context, cancellationToken, projectRoot);
+ 
+         return entries;
+     }
 
     /// <summary>
     /// Extracts filesystem metadata for the given file, attempts to extract media metadata with FFprobe,
@@ -386,7 +392,8 @@ public sealed class FileScannerService : IFileScannerService
         IReadOnlyList<FileEntry> entries,
         HashSet<Guid> existingIds,
         ProductionContext context,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? projectRoot = null)
     {
         if (entries.Count == 0)
             return;
@@ -397,6 +404,11 @@ public sealed class FileScannerService : IFileScannerService
                 context.FileEntries.Update(entry);
             else
                 context.FileEntries.Add(entry);
+
+            // Populate the relative-hint so the clip resolves relative to the project file even
+            // if the project (with its media) is moved elsewhere. Only hint when the resolved
+            // path stays inside the project root; otherwise keep the absolute fallback.
+            _pathResolver.UpdateRelativeHint(entry, projectRoot);
         }
 
         await context.SaveChangesAsync(cancellationToken);

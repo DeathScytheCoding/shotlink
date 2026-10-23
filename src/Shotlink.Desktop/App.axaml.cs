@@ -12,6 +12,7 @@ using Shotlink.Core.Database;
 using Shotlink.Core.DependencyInjection;
 using Shotlink.Core.Entities;
 using Shotlink.Core.Logging;
+using Shotlink.Core.Projects;
 using Shotlink.Core.Services;
 using Shotlink.Core.ViewModels;
 
@@ -81,12 +82,17 @@ public partial class App : Application
                 var vm = new MainWindowViewModel(
                     Services.GetRequiredService<DbContextOptions<ProductionContext>>(),
                     Services.GetRequiredService<IFileScannerService>(),
+                    Services.GetRequiredService<IProjectService>(),
                     Services.GetRequiredService<ILogger<MainWindowViewModel>>(),
                     Services.GetRequiredService<ILogger<ShotListViewModel>>(),
                     Services.GetRequiredService<ILogger<FolderBrowserViewModel>>());
                 mainWindow.DataContext = vm;
                 // Wire up the Desktop-side transient status bar auto-clear (10 seconds).
                 mainWindow.StartStatusBarAutoClear(vm);
+                // Load the persisted shots at startup so the list is populated immediately
+                // after the window is shown, addressing the "data not retained across
+                // restarts" UX gap. Any failure is surfaced through the shot list's status bar.
+                _ = vm.InitializeAsync();
                 desktop.MainWindow = mainWindow;
             }
         }

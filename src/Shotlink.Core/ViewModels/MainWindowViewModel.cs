@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Shotlink.Core.Entities;
+using Shotlink.Core.Projects;
 using Shotlink.Core.Services;
 
 namespace Shotlink.Core.ViewModels;
@@ -16,23 +17,38 @@ public partial class MainWindowViewModel : BaseViewModel
 {
     private readonly DbContextOptions<ProductionContext> _dbOptions;
     private readonly IFileScannerService _scanner;
+    private readonly IProjectService _projectService;
     private readonly ILogger<MainWindowViewModel> _logger;
+
+    /// <summary>
+    /// Gets or sets the active project's display name, shown in the window title.
+    /// </summary>
+    [ObservableProperty]
+    private string _activeProjectName = string.Empty;
 
     /// <summary>
     /// Gets or sets the window title.
     /// </summary>
     [ObservableProperty]
     private string _title = "ShotLink";
-
-    /// <summary>
-    /// Gets the shot list panel view model.
-    /// </summary>
-    public ShotListViewModel ShotList { get; }
-
-    /// <summary>
-    /// Gets the folder browser panel view model.
-    /// </summary>
-    public FolderBrowserViewModel FolderBrowser { get; }
+ 
+     /// <summary>
+     /// Gets or sets the active project's directory, used as the base for resolving media relative
+     /// hints. Null/empty means no project is open; scans then resolve against the media's absolute
+     /// path only and cannot populate a portable relative hint.
+     /// </summary>
+    [ObservableProperty]
+    private string? _projectRoot;
+ 
+     /// <summary>
+     /// Gets the shot list panel view model.
+     /// </summary>
+     public ShotListViewModel ShotList { get; }
+ 
+     /// <summary>
+     /// Gets the folder browser panel view model.
+     /// </summary>
+     public FolderBrowserViewModel FolderBrowser { get; }
 
     /// <summary>
     /// Gets or sets the consolidated transient status bar message shown at bottom-center.
@@ -62,15 +78,21 @@ public partial class MainWindowViewModel : BaseViewModel
     public MainWindowViewModel(
         DbContextOptions<ProductionContext> dbOptions,
         IFileScannerService scanner,
+        IProjectService projectService,
         ILogger<MainWindowViewModel> logger,
         ILogger<ShotListViewModel> shotListLogger,
         ILogger<FolderBrowserViewModel> folderBrowserLogger)
     {
         _dbOptions = dbOptions;
         _scanner = scanner;
+        _projectService = projectService;
         _logger = logger;
         ShotList = new ShotListViewModel(dbOptions, shotListLogger);
         FolderBrowser = new FolderBrowserViewModel(scanner, folderBrowserLogger);
+
+        // Keep the shot list pointed at the active project's store and refresh the title.
+        _projectService.ProjectChanged += OnProjectChanged;
+        OnProjectChanged(_projectService.ActiveProject);
 
         // Funnel child status messages into the single transient bottom-center status bar.
         ShotList.StatusChanged += ShowTransientStatus;
@@ -93,6 +115,13 @@ public partial class MainWindowViewModel : BaseViewModel
     public async Task InitializeAsync()
     {
         await ShotList.LoadShotsAsync();
+    }
+
+    private void OnProjectChanged(IProjectSession? session)
+    {
+        ActiveProjectName = session?.Name ?? string.Empty;
+        Title = ActiveProjectName.Length > 0 ? $"ShotLink — {ActiveProjectName}" : "ShotLink";
+        ProjectRoot = session?.ProjectRoot;
     }
 
     /// <summary>
@@ -129,4 +158,22 @@ public partial class MainWindowViewModel : BaseViewModel
             CanEditShot = ShotList.SelectedShot is not null;
         }
     }
-}
+ 
+     /// <summary>
+     /// Toggles the folder scan, threading the active project's root through to the scanner so
+     /// discovered FileEntries get a portable relative hint. Bound to the folder panel's toggle
+     /// button. This is a synchronous command so the bound button is never disabled by the
+     /// command's CanExecute state — unlike the async scan, which would gray out the button.
+     /// </summary>
+     [RelayCommand]
+     public void ToggleScan(string? path)
+     {
+         if (string.IsNullOrWhiteSpace(path))
+         {
+             ShowTransientStatus("Please enter a folder path.");
+             return;
+         }
+ 
+         _ = FolderBrowser.ScanFolderWithHintAsync(path, ProjectRoot);
+     }
+ }

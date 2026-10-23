@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shotlink.Core.Entities;
+using Shotlink.Core.Projects;
 using Shotlink.Core.Services;
 using Shotlink.Tests.Helpers;
 using Xunit;
@@ -10,6 +11,8 @@ namespace Shotlink.Tests;
 
 public class FileScannerServiceTests
 {
+    private readonly string _tempDir = Directory.CreateTempSubdirectory().FullName;
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]
@@ -19,7 +22,7 @@ public class FileScannerServiceTests
     {
         // Arrange
         using var db = new TestDatabase();
-        var service = new FileScannerService(db.Options, NullLogger<FileScannerService>.Instance);
+        var service = new FileScannerService(db.Options, NullLogger<FileScannerService>.Instance, new PathResolver());
 
         // Act / Assert
         await Assert.ThrowsAsync<ArgumentException>(
@@ -31,7 +34,7 @@ public class FileScannerServiceTests
     {
         // Arrange
         using var db = new TestDatabase();
-        var service = new FileScannerService(db.Options, NullLogger<FileScannerService>.Instance);
+        var service = new FileScannerService(db.Options, NullLogger<FileScannerService>.Instance, new PathResolver());
 
         // A path that is guaranteed not to exist (no directory is created).
         var missingFolder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
@@ -48,7 +51,7 @@ public class FileScannerServiceTests
         using var db = new TestDatabase();
         using var folder = new TempFolder();
         using var ffprobe = new FfprobePath(FakeFfprobe.CreateFailing(folder.Path));
-        var service = new FileScannerService(db.Options, NullLogger<FileScannerService>.Instance);
+        var service = new FileScannerService(db.Options, NullLogger<FileScannerService>.Instance, new PathResolver());
 
         // Supported video files (note the mixed-case extension).
         File.WriteAllText(Path.Combine(folder.Path, "video1.mp4"), "x");
@@ -79,7 +82,7 @@ public class FileScannerServiceTests
         using var db = new TestDatabase();
         using var folder = new TempFolder();
         using var ffprobe = new FfprobePath(FakeFfprobe.CreateFailing(folder.Path));
-        var service = new FileScannerService(db.Options, NullLogger<FileScannerService>.Instance);
+        var service = new FileScannerService(db.Options, NullLogger<FileScannerService>.Instance, new PathResolver());
 
         // Video files at three different depths.
         File.WriteAllText(Path.Combine(folder.Path, "a.mp4"), "x");
@@ -107,7 +110,7 @@ public class FileScannerServiceTests
         using var db = new TestDatabase();
         using var folder = new TempFolder();
         using var ffprobe = new FfprobePath(FakeFfprobe.CreateFailing(folder.Path));
-        var service = new FileScannerService(db.Options, NullLogger<FileScannerService>.Instance);
+        var service = new FileScannerService(db.Options, NullLogger<FileScannerService>.Instance, new PathResolver());
 
         var videoPath = Path.Combine(folder.Path, "video.mp4");
         File.WriteAllText(videoPath, "x");
@@ -146,7 +149,7 @@ public class FileScannerServiceTests
         const string json =
             "{\"format\":{\"duration\":\"12.5\"},\"streams\":[{\"width\":1920,\"height\":1080,\"codec_name\":\"h264\"}]}";
         using var ffprobe = new FfprobePath(FakeFfprobe.CreateJson(folder.Path, json));
-        var service = new FileScannerService(db.Options, NullLogger<FileScannerService>.Instance);
+        var service = new FileScannerService(db.Options, NullLogger<FileScannerService>.Instance, new PathResolver());
 
         File.WriteAllText(Path.Combine(folder.Path, "video.mp4"), "x");
 
@@ -168,7 +171,7 @@ public class FileScannerServiceTests
         using var db = new TestDatabase();
         using var folder = new TempFolder();
         using var ffprobe = new FfprobePath(FakeFfprobe.CreateFailing(folder.Path));
-        var service = new FileScannerService(db.Options, NullLogger<FileScannerService>.Instance);
+        var service = new FileScannerService(db.Options, NullLogger<FileScannerService>.Instance, new PathResolver());
 
         File.WriteAllText(Path.Combine(folder.Path, "video.mp4"), "x");
 
@@ -205,7 +208,7 @@ public class FileScannerServiceTests
 
         using var ffprobe = new FfprobePath(FakeFfprobe.CreateJson(folder.Path,
             "{\"format\":{\"duration\":\"1.0\"}}"));
-        var service = new FileScannerService(options, NullLogger<FileScannerService>.Instance);
+        var service = new FileScannerService(options, NullLogger<FileScannerService>.Instance, new PathResolver());
 
         File.WriteAllText(Path.Combine(folder.Path, "one.mp4"), "x");
         File.WriteAllText(Path.Combine(folder.Path, "two.mp4"), "x");
@@ -217,6 +220,68 @@ public class FileScannerServiceTests
         // Assert: three files persisted, exactly one SaveChanges call for the entire scan.
         Assert.Equal(3, entries.Count);
         Assert.Equal(1, interceptor.SaveChangesCount);
+    }
+
+    [Fact]
+    public async Task ScanFolderAsync_PopulatesRelativeHint_WhenProjectRootSupplied()
+    {
+        // Arrange: a project directory whose media folder lives inside it.
+        var projectRoot = Path.Combine(_tempDir, "project");
+        Directory.CreateDirectory(projectRoot);
+        var mediaDir = Path.Combine(projectRoot, "media");
+        Directory.CreateDirectory(mediaDir);
+        var dbPath = Path.Combine(projectRoot, "project.shotlink");
+
+        var builder = new DbContextOptionsBuilder<ProductionContext>();
+        builder.UseSqlite($"Data Source={dbPath};Pooling=False");
+        var options = builder.Options;
+
+        using var seed = new ProductionContext(options);
+        seed.Database.EnsureCreated();
+
+        using var ffprobe = new FfprobePath(FakeFfprobe.CreateFailing(mediaDir));
+        var service = new FileScannerService(options, NullLogger<FileScannerService>.Instance, new PathResolver());
+
+        File.WriteAllText(Path.Combine(mediaDir, "clip.mp4"), "x");
+
+        // Act: scan the in-project media folder while passing the project root.
+        var entries = await service.ScanFolderAsync(mediaDir, CancellationToken.None, projectRoot);
+
+        // Assert: the persisted entry carries a relative hint that stays inside the root.
+        var entry = Assert.Single(entries);
+        Assert.False(string.IsNullOrWhiteSpace(entry.RelativePathHint));
+        Assert.False(entry.RelativePathHint!.StartsWith("..", StringComparison.Ordinal));
+
+        // And it resolves to the actual file relative to the project root.
+        var resolved = new PathResolver().Resolve(entry, projectRoot);
+        Assert.True(resolved.Exists);
+    }
+
+    [Fact]
+    public async Task ScanFolderAsync_LeavesHintNull_WhenNoProjectRootSupplied()
+    {
+        // Arrange.
+        using var folder = new TempFolder();
+        var dbPath = Path.Combine(folder.Path, "project.shotlink");
+
+        var builder = new DbContextOptionsBuilder<ProductionContext>();
+        builder.UseSqlite($"Data Source={dbPath};Pooling=False");
+        var options = builder.Options;
+
+        using var seed = new ProductionContext(options);
+        seed.Database.EnsureCreated();
+
+        using var ffprobe = new FfprobePath(FakeFfprobe.CreateFailing(folder.Path));
+        var service = new FileScannerService(options, NullLogger<FileScannerService>.Instance, new PathResolver());
+
+        File.WriteAllText(Path.Combine(folder.Path, "clip.mp4"), "x");
+
+        // Act: scan without a project root.
+        var entries = await service.ScanFolderAsync(folder.Path);
+
+        // Assert: no relative hint is stamped when no project root is available.
+        var entry = Assert.Single(entries);
+        Assert.Null(entry.RelativePathHint);
     }
 }
 

@@ -18,8 +18,17 @@ internal sealed class TestDatabase : IDisposable
     /// </summary>
     public DbContextOptions<ProductionContext> Options { get; }
 
+    public string DatabasePath => _dbPath;
+
     /// <summary>
-    /// Creates a new temp database and ensures the schema exists.
+    /// Creates a new temp database and applies the schema through the migration pipeline.
+    ///
+    /// The migration pipeline is used instead of <see cref="Database.EnsureCreated"/> so the
+    /// temp database carries migration history. <see cref="Database.EnsureCreated"/> records no
+    /// history, so mixing it with <see cref="Database.MigrateAsync"/> (used by
+    /// <see cref="DatabaseService.InitializeAsync"/> on a fresh DB) raises
+    /// "table already exists". A brand-new temp DB has no prior history, so <see cref="Migrate"/>
+    /// is safe here.
     /// </summary>
     public TestDatabase()
     {
@@ -31,7 +40,7 @@ internal sealed class TestDatabase : IDisposable
         Options = builder.Options;
 
         using var context = new ProductionContext(Options);
-        context.Database.EnsureCreated();
+        context.Database.Migrate();
     }
 
     /// <summary>

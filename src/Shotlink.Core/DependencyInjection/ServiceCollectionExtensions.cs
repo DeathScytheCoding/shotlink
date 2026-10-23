@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Shotlink.Core.Database;
+using Shotlink.Core.Projects;
 using Shotlink.Core.Services;
 
 namespace Shotlink.Core.DependencyInjection;
@@ -23,6 +24,17 @@ public static class ServiceCollectionExtensions
 
         // The scanner is stateless and thread-safe; a singleton avoids re-creating it per resolution.
         services.AddSingleton<IFileScannerService, FileScannerService>();
+
+        // Recent-project history is app-wide state; a singleton persists it across sessions.
+        services.AddSingleton<IRecentProjectStore, RecentProjectStore>();
+
+        // The project service owns the active session and lifecycle coordination; keep it a singleton
+        // so all view models observe the same active-project identity.
+        services.AddSingleton<IProjectService, ProjectService>();
+
+        // Path resolution is stateless and shared; the exporter is used for Save As / temp copies.
+        services.AddSingleton<PathResolver>();
+        services.AddSingleton<ProjectExporter>();
 
         return services;
     }

@@ -43,16 +43,18 @@ public static class DatabaseService
     }
 
     /// <summary>
-    /// Ensures the database exists, applies the schema, and seeds default data using the
-    /// provided context options. This is the reusable core of <see cref="InitializeAsync()"/>.
+    /// Ensures the database exists, applies the schema via the migration pipeline, and seeds
+    /// default data using the provided context options. This is the reusable core of
+    /// <see cref="InitializeAsync()"/>.
     /// </summary>
     internal static async Task InitializeAsync(DbContextOptions<ProductionContext> options)
     {
         using var context = new ProductionContext(options);
 
-        // EnsureCreatedAsync creates the database and all schema if it does not exist.
-        // For MVP this is sufficient; migrations can be added later.
-        await context.Database.EnsureCreatedAsync();
+        // Apply the schema through the migration pipeline. Migrate() is idempotent: it creates
+        // the database and applies all pending migrations on first run, then is a no-op on
+        // subsequent runs. This records migration history so the schema can evolve safely later.
+        await context.Database.MigrateAsync();
 
         // Seed default data: create a default Shot if none exist
         if (!await context.Shots.AnyAsync())

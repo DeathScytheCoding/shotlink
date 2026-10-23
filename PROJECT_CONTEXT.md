@@ -1,70 +1,105 @@
 # Project Context
 
-> Last updated: 2026-10-22T06:06Z
-> Session: Comprehensive codebase audit & refactoring plan — **Phases 1–5 complete; plan fully done**
-> Branch: `feature/create-shot-workflow`
+> Last updated: 2026-10-23 (Phase 0 + 1 complete, Phase 2 + 3 DONE)
+> Session: Phase 0 (persistence diagnosis) + Phase 1 (EF Core migrations) + Phase 2 (project lifecycle) + Phase 3 (portability)
+> Branch: main (working from `e:/Software Projects/shotlink`)
 
 ## What's In Progress
 
-The comprehensive Stage 1 audit of the entire codebase is done, and the user has answered all 8 decisions (D1–D8). Stage 2 planning documents are finalized in [`docs/refactoring/`](./docs/refactoring/) (5 files per D8=B): README, current-state.md, target-architecture.md, implementation-plan.md (with embedded progress table), decisions.md.
-
-**All 5 phases are now implemented and validated.** Build clean (0/0), 69/69 tests pass. No phases remain in the plan.
+Phase 1 (EF Core migrations infrastructure) is complete. This is the foundation for the whole
+`.shotlink` project-file architecture (Phases 2–7). Next: Phase 2 — Core-only project lifecycle
+abstraction.
 
 ## Current State
 
-- [x] Stage 1: full investigation — every source file in Core, Desktop, Tests read; execution paths traced across files
-- [x] Stage 1: audit report presented (A–H), findings F-01…F-08 verified, performance analysis separated into confirmed/likely/speculative
-- [x] User decisions recorded: D1=A, D2=B, D3=A, D4=A, D5=A, D6=A, D7=A, D8=B
-- [x] Stage 2: planning docs created in `docs/refactoring/` (README.md, current-state.md, target-architecture.md, implementation-plan.md, decisions.md)
-- [x] Phase 1: dead-code removal — build 0/0, 61/61 tests pass
-- [x] Phase 2: DB & logging hardening — build 0/0, 62/62 tests pass
-- [x] Phase 3: scanner N+1 elimination — core impl (3.1–3.4) done; test 3.5 fixed; build 0/0, 63/63 tests pass
-- [x] Phase 4 — Concurrency/correctation hardening + UX gaps ✅ (done this session)
-- [x] Phase 5 — Maintainability cleanup ✅ (this session)
+- [x] **Phase 0** — persistence diagnosis: regression test + startup-load wiring (see below)
+- [x] **Phase 1** — EF Core migrations scaffolded + applied via pipeline
+- [x] **Phase 2** — project lifecycle (Core only)
+- [x] **Phase 3** — `.shotlink` portability (media resolves relative to project file dir)
+- [ ] Phase 4 — project bar view model (Core)
+- [ ] Phase 5 — Desktop project dialogs
+- [ ] Phase 6 — menu bar + toolbar
+- [ ] Phase 7 — startup behavior + last-activity
 
-## Build & Test Results
+### Phase 0 (DONE)
+- `tests/Shotlink.Tests/PersistenceAcrossRestartTests.cs` (2 tests): proves a `Shot`/`FileEntry`
+  committed by one short-lived `ProductionContext` is visible via a fresh context on the same
+  temp-file DB. The failing-app concern was a **startup-load gap**, not storage loss.
+- `App.axaml.cs`: calls `ViewModel.InitializeAsync()` (fire-and-forget after
+  `StartStatusBarAutoClear`) so the shot list loads at startup.
+- Did NOT change the DB init strategy or schema.
 
-**Baseline (verified this session):** `dotnet build Shotlink.slnx` → SUCCEEDED 0 errors / 0 warnings; `dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj` → PASSED 69/69.
+### Phase 1 (DONE)
+- `src/Shotlink.Core/Migrations/20261022204541_0001_Baseline.cs` — captures current schema
+  (Shot/FileEntry/ShotClip), FK behavior: Cascade Shot→ShotClip, Restrict FileEntry→ShotClip.
+- `src/Shotlink.Core/Migrations/20261022204807_0002_FileEntry_RelativePathHint.cs` — adds Phase 3
+  column so it lands in baseline history.
+- `DatabaseService.InitializeAsync` now calls `context.Database.MigrateAsync()` (was
+  `EnsureCreatedAsync`).
+- `ProductionContextFactory` (`IDesignTimeDbContextFactory<ProductionContext>`) added so `dotnet ef`
+  can instantiate the context at design time.
+
+### Phase 2 (DONE)
+- `src/Shotlink.Core/Projects/IProjectSession.cs` + `ProjectSession.cs` — session snapshot (id,
+ path, name, DbContextOptions, dirty state). `ProjectPath` can be null (unsaved draft).
+- `src/Shotlink.Core/Projects/IProjectResult.cs` + `ProjectResult.cs` — success/failure result with
+ `Ok(...)` / `Fail(...)` factories (renamed from Success/Failure to avoid a name/type clash).
+- `src/Shotlink.Core/Projects/IProjectService.cs` + `ProjectService.cs` — singleton owning the active
+ session; `CreateAsync`, `OpenAsync`, `CloseAsync`, `SaveAsync`, `SaveAsAsync`, `SaveAsTempAsync`,
+ `LoadRecentAsync`, `RemoveRecentAsync`, `ClearRecentAsync`, `MarkDirty`. Successive projects are
+ isolated (each opens its own `ProductionContext`); failure never leaks data between stores.
+- `src/Shotlink.Core/Projects/IRecentProjectStore.cs` + `RecentProjectStore.cs` — capped (10) JSON
+ history under `%APPDATA%/Shotlink/recent-projects.json`; injectable `storePath` for test isolation.
+- `AddShotlinkCore()` registers `IRecentProjectStore` and `IProjectService` as singletons.
+- `MainWindowViewModel` injects `IProjectService`, subscribes to `ProjectChanged`, and reflects the
+ active project name in the window title.
+- `tests/Shotlink.Tests/ProjectServiceTests.cs` — 14 project-service + 6 recent-store tests.
+  Full suite: 95 passed / 0 failed. Full solution builds with 0 warnings / 0 errors.
+- `TestDatabase` helper switched from `EnsureCreated()` → `Migrate()` (required fix; see landmine).
+- `FileEntry.RelativePathHint` property added.
+- Verify: `dotnet build Shotlink.slnx` clean; `dotnet test` = 95/95.
+
+### Phase 3 (DONE) — portability
+Media path resolution anchored to the directory containing the `.shotlink` file.
+- `IProjectSession.ProjectRoot` + `ProjectSession.ProjectRoot` — the project directory (dir of the `.shotlink` file; null when unsaved).
+- `FileEntry.IsMissing(projectRoot)` — on-demand existence check (relative hint expanded against root, else absolute `FilePath`).
+- `FileScannerService.ScanFolderAsync(..., projectRoot)` — new optional 3rd param; `SaveAsync` stamps `RelativePathHint` via `PathResolver.UpdateRelativeHint` so clips resolve relative to the project file even after a move.
+- `IFileScannerService.ScanFolderAsync` — added optional `projectRoot` (2-arg callers still fine; NSubstitute matches).
+- `PathResolver.UpdateRelativeHint` already existed — reused it rather than reimplementing.
+- `FolderBrowserViewModel.ScanFolderWithHintAsync` — hint-aware scan (used by the relink rescan flow).
+- `MainWindowViewModel` — `ProjectRoot` bound from the active session; `ToggleScanCommand` threads it to the scanner.
+- `FileScannerServiceTests` — 2 new tests (hint populated when root supplied; null when not); full suite 110 passed.
+- Verify: `dotnet build Shotlink.slnx` clean (0/0); `dotnet test` = 110/110.
 
 ## Recent Decisions
-
-### Refactoring plan (this session)
-- **D1=A:** Delete dead placeholder types — `Models/Shot.cs`, `Models/ShotList.cs`, `Services/IShotListService.cs`, the empty `Models` folder, plus `ShotListViewModel.RefreshShotAsync` and its test.
-- **D2=B:** File-based shot lists + EDL export are NOT near-term roadmap → no stub implementation phase; dead types deleted rather than kept as placeholders.
-- **D3=A:** Skip the `FilePath` index this cycle; **no schema changes anywhere in the plan**; `EnsureCreatedAsync()` remains the init strategy; existing databases stay compatible.
-- **D4=A:** FFprobe stays sequential. Bounded-parallel is a deferred follow-up that must clear the H-02 benchmark bar first.
-- **D5=A:** Scan cancellation — add `IsScanning` re-entry guard, thread a `CancellationTokenSource` through `FolderBrowserViewModel.ScanFolderAsync` into the scanner, and add a Cancel button in the file list pane. Analogous load re-entry guard on `LoadShotsAsync`.
-- **D6=A:** File move/rename handling (F-06 stale FileEntry rows) is out of scope this cycle; tracked as a future feature.
-- **D7=A:** Remove throwaway root artifacts (`build_final.txt`, `build_output.txt`, `final_build.txt`, `test_output.txt`, `tmp_*.txt`) in Phase 5 after confirming nothing references them.
-- **D8=B:** 5-file planning set (progress table inside implementation-plan.md); no separate progress.md.
-
-### Prior session (preserved)
-- One status, bottom-center only; event-based funneling via `BaseViewModel.StatusChanged` + `RaiseStatus`; timer lives in Desktop (1s DispatcherTimer, auto-clear after 10s).
-- Old code removed, not left dormant. No DB changes in the prior session.
+- **D6 = A** (already recorded in `docs/decisions.md`): adopt EF Core migrations for project DBs;
+  baseline scaffolded from current model; `RelativePathHint` is the next migration; `EnsureCreated`
+  only for brand-new DBs/tests.
+- **dotnet-ef 10.0.13** installed as a global tool to scaffold migrations.
 
 ## Landmines
+- **`EnsureCreated` + `Migrate` cannot coexist** on the same DB: `EnsureCreated()` records no
+  migration history, so running `Migrate()` on top raises "table already exists". This was failing
+  one test until `TestDatabase` switched to `Migrate()`. Do NOT reintroduce `EnsureCreated()` in
+  `DatabaseService` or `TestDatabase`.
+- `ProductionContext` has **no parameterless ctor** (it takes `DbContextOptions<T>`), so the
+  `dotnet ef` tool needs the `IDesignTimeDbContextFactory` in `ProductionContextFactory`. Don't
+  remove it or scaffolding breaks.
+- `dotnet ef` is a **global tool** — `dotnet tool install -g dotnet-ef` if missing on a fresh
+  machine. `head`/`tail` are NOT available in the Windows terminal; avoid Unix utils in commands.
 
-- **Core → Avalonia boundary:** any `DispatcherTimer` / `Avalonia.Threading` usage belongs in `Shotlink.Desktop`. Keep Core portable. The new re-entry/cancellation work must keep tokens/guards in Core and only the Cancel button/XAML in Desktop.
-- **Compiled bindings** (`AvaloniaUseCompiledBindingsByDefault=true`): when adding the Cancel button, preserve existing `x:DataType` declarations; no orphaned bindings to deleted properties or the build fails.
-- **FileEntry identity:** stable Guid matched by normalized absolute path (`Path.GetFullPath`). The Phase 3 batched scan must preserve in-place update + Guid preservation exactly; paths never replace IDs.
-- **`SaveAsync` Add-vs-Update distinction** must be preserved (re-checks existence to avoid EF Core tracking/concurrency problems). The new in-memory classification must keep this behavior.
-- **`EnsureCreatedAsync()` does not migrate existing DB schemas.** No schema change is allowed in this plan (D3=A); if a future phase needs one, it requires a new decision (see decisions.md follow-on template).
-- **Per-file ffprobe failure must return null metadata + log warning without aborting the scan** — Phase 3 must not change this resilience contract.
-- **`FfprobePath.cs` test helper sets a process-wide `FFPROBE_PATH` env var** — potential race if tests run in parallel classes; keep scanner changes compatible with it (or isolate per-test).
-- **Short-lived DbContext per operation:** never share a context across unrelated operations or concurrent tasks.
+## Resume Here
+1. **Phase 2** — Core-only project lifecycle: `IProjectSession`, `IProjectService`, `ProjectService`,
+   `RecentProjectStore`. Register in `AddShotlinkCore()`. No Avalonia. Short-lived contexts per op,
+   per-op commit (D10), dirty/pending tracking, recent-history management.
+2. Then Phase 3 (`.shotlink` format + Save As via Backup API / `VACUUM INTO` — verify exact EF Core 9
+   API first; D12 = keep WAL + Backup API).
+3. Full plan in `docs/implementation.md`; decisions in `docs/decisions.md`; context in
+   `docs/running-context.md`. See `docs/current-state.md` for the verified-architecture snapshot.
 
-## Resume Here (for next agent)
-
-**All 5 refactoring phases are complete.** Plan fully executed; build clean (0/0), 69/69 tests pass.
-
-Phase 5 (this session) — Maintainability cleanup (F-07, D7=A):
-1. 5.1 Extracted `ShotFormHelper` (`src/Shotlink.Desktop/Views/Dialogs/ShotFormHelper.cs`) — shared `Validate` / `TryParseMinimum` / `HandleResult` used by both dialogs. Both `AddShotDialog.axaml.cs` and `EditShotDialog.axaml.cs` now delegate to it; behavior identical to before.
-2. 5.2 Deleted throwaway root artifacts: `build_final.txt`, `build_output.txt`, `final_build.txt`, `test_output.txt`, `tmp_current_diff.txt`, `tmp_diff1.txt`, `tmp_diff2.txt`, `tmp_diff3.txt` (verified nothing references them outside the refactoring docs).
-
-**No phases remain.** The refactoring plan is complete. If more work is desired, it's a new scope requiring a fresh decision (see the out-of-scope list at the bottom of `docs/refactoring/implementation-plan.md`).
-
-## Environment & Setup Notes
-
-- .NET 10, EF Core 9 (SQLite at `%APPDATA%/Shotlink/shotlink.db`), CommunityToolkit.Mvvm 8.4.2, Avalonia 12.1.3 Fluent theme.
-- Build: `dotnet build Shotlink.slnx`; tests: `dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj`.
-- Test DB helper: `TestDatabase` with `Pooling=False` (avoids Windows file-lock issues on temp DB deletion).
+## Environment & Setup
+- .NET 10, EF Core 9 (Sqlite 9.0.0), Avalonia 12.1.3, CommunityToolkit.Mvvm 8.4.2.
+- Build: `dotnet build Shotlink.slnx`. Test: `dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj`
+  (95 tests).
+- SQLite CVE-2025-6965 patch: `SQLitePCLRaw.lib.e_sqlite3 3.50.3` native-only swap (in csproj).
+- Global tool needed for migrations: `dotnet-ef` (installed 10.0.13).

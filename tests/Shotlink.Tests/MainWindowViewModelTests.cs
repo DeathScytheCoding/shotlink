@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Shotlink.Core.Entities;
+using Shotlink.Core.Projects;
 using Shotlink.Core.Services;
 using Shotlink.Core.ViewModels;
 using Shotlink.Tests.Helpers;
@@ -21,6 +22,7 @@ public class MainWindowViewModelTests
         return new MainWindowViewModel(
             options,
             Substitute.For<IFileScannerService>(),
+            Substitute.For<IProjectService>(),
             NullLogger<MainWindowViewModel>.Instance,
             NullLogger<ShotListViewModel>.Instance,
             NullLogger<FolderBrowserViewModel>.Instance);
@@ -134,6 +136,7 @@ public class MainWindowViewModelTests
         var vm = new MainWindowViewModel(
             db.Options,
             scanner,
+            Substitute.For<IProjectService>(),
             NullLogger<MainWindowViewModel>.Instance,
             NullLogger<ShotListViewModel>.Instance,
             NullLogger<FolderBrowserViewModel>.Instance);

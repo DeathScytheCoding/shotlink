@@ -57,9 +57,31 @@ public class FileEntry
     public DateTime LastModifiedUtc { get; set; }
 
     /// <summary>
-    /// Gets the clips that reference this file entry.
+    /// Gets or sets an optional relative path hint used to locate this file when the
+    /// absolute path is no longer valid (e.g. after a project is moved). Null means
+    /// "use the absolute <see cref="FilePath"/>". Populated on Save As and on re-point.
     /// </summary>
-    public ICollection<ShotClip> Clips { get; set; } = new List<ShotClip>();
+    public string? RelativePathHint { get; set; }
+ 
+     /// <summary>
+     /// Gets the clips that reference this file entry.
+     /// </summary>
+     public ICollection<ShotClip> Clips { get; set; } = new List<ShotClip>();
+ 
+     /// <summary>
+     /// Determines whether this file entry points to a clip that cannot be located relative to
+     /// <paramref name="projectRoot"/>. A file is missing when it has a relative hint but the
+     /// resolved path does not exist, or when it has no relative hint and its absolute path does
+     /// not exist. Used to surface missing media during a relink scan.
+     /// </summary>
+     /// <param name="projectRoot">The project directory used as the base for relative hints.</param>
+     public bool IsMissing(string? projectRoot)
+     {
+         if (!string.IsNullOrWhiteSpace(RelativePathHint))
+             return !File.Exists(Path.GetFullPath(Path.Combine(projectRoot!, RelativePathHint!)));
+ 
+         return !File.Exists(FilePath);
+     }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="FileEntry"/> class.
