@@ -25,7 +25,8 @@ public class MainWindowViewModelTests
             Substitute.For<IProjectService>(),
             NullLogger<MainWindowViewModel>.Instance,
             NullLogger<ShotListViewModel>.Instance,
-            NullLogger<FolderBrowserViewModel>.Instance);
+            NullLogger<FolderBrowserViewModel>.Instance,
+            NullLogger<ProjectBarViewModel>.Instance);
     }
 
     [Fact]
@@ -139,7 +140,8 @@ public class MainWindowViewModelTests
             Substitute.For<IProjectService>(),
             NullLogger<MainWindowViewModel>.Instance,
             NullLogger<ShotListViewModel>.Instance,
-            NullLogger<FolderBrowserViewModel>.Instance);
+            NullLogger<FolderBrowserViewModel>.Instance,
+            NullLogger<ProjectBarViewModel>.Instance);
 
         // Act: scan from the child folder browser. The child raises its StatusChanged event,
         // which MainWindow subscribes to and writes into the single status bar.

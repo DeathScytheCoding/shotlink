@@ -14,6 +14,12 @@ public interface IProjectService
     event Action<IProjectSession?> ProjectChanged;
 
     /// <summary>
+    /// Raised whenever the active project's dirty flag changes. The UI subscribes to toggle
+    /// commands such as Save based on whether there are unsaved changes.
+    /// </summary>
+    event Action DirtyChanged;
+
+    /// <summary>
     /// Gets the currently active project session, or <c>null</c> when no project is open.
     /// </summary>
     IProjectSession? ActiveProject { get; }
@@ -73,4 +79,10 @@ public interface IProjectService
     /// any operation that changes the project's data.
     /// </summary>
     void MarkDirty(Guid projectId);
+
+    /// <summary>
+    /// Marks the currently active project as dirty. No-op when no project is open. Raises
+    /// <see cref="DirtyChanged"/> when the dirty flag actually flips.
+    /// </summary>
+    void MarkDirty();
 }

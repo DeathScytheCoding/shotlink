@@ -49,6 +49,26 @@ public partial class MainWindowViewModel : BaseViewModel
      /// Gets the folder browser panel view model.
      /// </summary>
      public FolderBrowserViewModel FolderBrowser { get; }
+ 
+     /// <summary>
+     /// Gets the project bar view model that owns the project lifecycle commands (New/Open/Save/
+     /// Save-As/Close/Exit). The window delegates project-derived state (title, dirty, open state)
+     /// to this view model so there is a single source of truth.
+     /// </summary>
+     public ProjectBarViewModel ProjectBar { get; }
+ 
+     /// <summary>
+     /// Gets or sets a value indicating whether a project is currently open.
+     /// </summary>
+     [ObservableProperty]
+     private bool _isProjectOpen;
+ 
+     /// <summary>
+     /// Gets or sets a value indicating whether the active project has unsaved changes. Drives the
+     /// Save command state.
+     /// </summary>
+     [ObservableProperty]
+     private bool _isDirty;
 
     /// <summary>
     /// Gets or sets the consolidated transient status bar message shown at bottom-center.
@@ -81,17 +101,20 @@ public partial class MainWindowViewModel : BaseViewModel
         IProjectService projectService,
         ILogger<MainWindowViewModel> logger,
         ILogger<ShotListViewModel> shotListLogger,
-        ILogger<FolderBrowserViewModel> folderBrowserLogger)
+        ILogger<FolderBrowserViewModel> folderBrowserLogger,
+        ILogger<ProjectBarViewModel> projectBarLogger)
     {
         _dbOptions = dbOptions;
         _scanner = scanner;
         _projectService = projectService;
         _logger = logger;
-        ShotList = new ShotListViewModel(dbOptions, shotListLogger);
+        ShotList = new ShotListViewModel(dbOptions, shotListLogger, projectService);
         FolderBrowser = new FolderBrowserViewModel(scanner, folderBrowserLogger);
+        ProjectBar = new ProjectBarViewModel(projectService, projectBarLogger);
 
         // Keep the shot list pointed at the active project's store and refresh the title.
         _projectService.ProjectChanged += OnProjectChanged;
+        _projectService.DirtyChanged += OnDirtyChanged;
         OnProjectChanged(_projectService.ActiveProject);
 
         // Funnel child status messages into the single transient bottom-center status bar.
@@ -101,6 +124,11 @@ public partial class MainWindowViewModel : BaseViewModel
         // Refresh the Link Clip enabled state whenever either panel selection changes.
         ShotList.PropertyChanged += OnPanelSelectionChanged;
         FolderBrowser.PropertyChanged += OnPanelSelectionChanged;
+    }
+
+    private void OnDirtyChanged()
+    {
+        IsDirty = _projectService.ActiveProject?.IsDirty ?? false;
     }
 
     /// <summary>

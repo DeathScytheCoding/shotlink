@@ -185,16 +185,23 @@ Goal: the visible menu bar and toolbar.
 
 ## Phase 7 — Startup behavior & last-activity (Desktop)
 
-Goal: reopen last project (or launcher), per startup decision.
+> **Schema-migration warning (D14):** When the app updates and a project file's schema version no longer matches the running app, surface a **modal** warning the user that the project needs migration. Detect the mismatch in the open path (`ProjectService.OpenAsync` / `IProjectSession.NeedsMigration`) and host the modal from the Desktop layer; Core stays dialog-free. Do not migrate without explicit user action. The actual per-file migration remains the on-demand operation deferred in D5.
+>
+> **Modal specifics:** the modal body says something like, "This project file is from an older version and will need to be upgraded. By doing this you will not be able to open this project file in older versions of ShotLink." It has exactly **two buttons**:
+> - **Upgrade** (primary) — migrates the project file the user is trying to open, then proceeds to open it. This is the only action that mutates the file.
+> - **Cancel** — closes the modal and does nothing; the project is left unopened and the file is left untouched.
+
+Goal: open to a blank (unsaved) project on startup; the app never auto-opens the last project.
 
 ### Steps
-1. On startup, if a valid recent/last project exists, open it; else blank screen — user must create a project (D3=A). No default/seeded project, no first-run conversion wizard.
-2. Persist last-active pointer + recent history (app-wide store). If the stored last project is missing or invalid, fall back to the blank "create a project" state with a friendly notice.
+1. On startup, leave no project open — the UI starts at the "create a project" state.
+2. Create a `Projects` folder under `%APPDATA%/Shotlink/` (`%APPDATA%/Shotlink/Projects`) to host default projects and serve as the default save location for new/Save-As projects. Figure out the exact path resolution (reuse the app-data location the app already uses for its database/logs).
+3. Wire the default save location into the Save/Save-As flow so new projects land in `Projects` by default.
 
 ### Acceptance
-- Last project reopens automatically on subsequent runs.
-- First run → blank screen; user creates a project and picks its location.
-- Invalid/missing last project → graceful blank state, no crash.
+- App starts with no project open every run (no last-project auto-reopen).
+- New/Save-As projects default to the `Projects` folder under `%APPDATA%/Shotlink/`.
+- Users still create a project by choosing New/Open; no first-run conversion wizard.
 
 > **Deferred (not in scope now):** on-demand migration of an individual `.shotlink` file to a newer schema version. Defer until old data actually needs migrating; the migration infra (Phase 1) will make this possible without data loss.
 

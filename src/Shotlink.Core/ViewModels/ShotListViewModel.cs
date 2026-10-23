@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Shotlink.Core.Entities;
+using Shotlink.Core.Projects;
 
 namespace Shotlink.Core.ViewModels;
 
@@ -16,6 +17,7 @@ public partial class ShotListViewModel : BaseViewModel
 {
     private readonly DbContextOptions<ProductionContext> _dbOptions;
     private readonly ILogger<ShotListViewModel> _logger;
+    private readonly IProjectService? _projectService;
 
     /// <summary>
     /// Generation counter for the in-progress load. Incremented at the start of a load and
@@ -52,10 +54,14 @@ public partial class ShotListViewModel : BaseViewModel
     /// <summary>
     /// Initializes a new instance of the <see cref="ShotListViewModel"/> class.
     /// </summary>
-    public ShotListViewModel(DbContextOptions<ProductionContext> dbOptions, ILogger<ShotListViewModel> logger)
+    public ShotListViewModel(
+        DbContextOptions<ProductionContext> dbOptions,
+        ILogger<ShotListViewModel> logger,
+        IProjectService? projectService = null)
     {
         _dbOptions = dbOptions;
         _logger = logger;
+        _projectService = projectService;
     }
 
     /// <summary>
@@ -194,6 +200,9 @@ public partial class ShotListViewModel : BaseViewModel
             shot.Status = ShotStatusCalculator.Calculate(newCount, shot.MinimumClipsWanted);
             await context.SaveChangesAsync();
 
+            // Mark the active project dirty so the UI can prompt to save.
+            _projectService?.MarkDirty();
+
             // Update the in-memory view model to reflect the new clip count and status.
             var shotVm = Shots.FirstOrDefault(s => s.ShotId == shotId);
             if (shotVm is not null)
@@ -243,6 +252,9 @@ public partial class ShotListViewModel : BaseViewModel
             shot.Status = ShotStatusCalculator.Calculate(newCount, shot.MinimumClipsWanted);
             await context.SaveChangesAsync();
 
+            // Mark the active project dirty so the UI can prompt to save.
+            _projectService?.MarkDirty();
+
             var shotVm = Shots.FirstOrDefault(s => s.ShotId == shotId);
             if (shotVm is not null)
             {
@@ -291,6 +303,9 @@ public partial class ShotListViewModel : BaseViewModel
             context.Shots.Add(shot);
             await context.SaveChangesAsync();
 
+            // Mark the active project dirty so the UI can prompt to save.
+            _projectService?.MarkDirty();
+
             Shots.Add(new ShotItemViewModel(shot, Enumerable.Empty<LinkedClip>(), this));
             HasShots = true;
             RaiseStatus($"Created shot '{name}'.");
@@ -333,6 +348,9 @@ public partial class ShotListViewModel : BaseViewModel
             var count = await context.ShotClips.CountAsync(sc => sc.ShotId == shotId);
             shot.Status = ShotStatusCalculator.Calculate(count, shot.MinimumClipsWanted);
             await context.SaveChangesAsync();
+
+            // Mark the active project dirty so the UI can prompt to save.
+            _projectService?.MarkDirty();
 
             var shotVm = Shots.FirstOrDefault(s => s.ShotId == shotId);
             if (shotVm is not null)

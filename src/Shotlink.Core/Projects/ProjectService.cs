@@ -39,6 +39,9 @@ public sealed class ProjectService : IProjectService
     public event Action<IProjectSession?>? ProjectChanged;
 
     /// <inheritdoc />
+    public event Action? DirtyChanged;
+
+    /// <inheritdoc />
     public IProjectSession? ActiveProject => _activeProject;
 
     /// <summary>
@@ -263,7 +266,24 @@ public sealed class ProjectService : IProjectService
     public void MarkDirty(Guid projectId)
     {
         if (_activeProject is not null && _activeProject.ProjectId == projectId)
+        {
+            var wasDirty = _activeProject.IsDirty;
             _activeProject.MarkDirty();
+            if (_activeProject.IsDirty != wasDirty)
+                DirtyChanged?.Invoke();
+        }
+    }
+
+    /// <inheritdoc />
+    public void MarkDirty()
+    {
+        if (_activeProject is null)
+            return;
+
+        var wasDirty = _activeProject.IsDirty;
+        _activeProject.MarkDirty();
+        if (_activeProject.IsDirty != wasDirty)
+            DirtyChanged?.Invoke();
     }
 
     /// <summary>

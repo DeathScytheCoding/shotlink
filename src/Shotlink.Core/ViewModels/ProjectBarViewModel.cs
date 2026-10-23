@@ -1,0 +1,313 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Microsoft.Extensions.Logging;
+using Shotlink.Core.Projects;
+
+namespace Shotlink.Core.ViewModels;
+
+/// <summary>
+/// Core-only command surface for project lifecycle actions (New/Open/Save/Save-As/Close/Exit and
+/// recent-project reopening). This view model owns no UI framework dependency and hosts no dialogs;
+/// it only coordinates <see cref="IProjectService"/> and reports user-facing messages through the
+/// shared bottom-center status bar. The Desktop layer supplies the New/Open/Save-As dialogs by
+/// assigning <see cref="NewProjectHandler"/>, <see cref="OpenProjectHandler"/>, and
+/// <see cref="SaveAsProjectHandler"/>.
+/// </summary>
+public partial class ProjectBarViewModel : BaseViewModel
+{
+    private readonly IProjectService _projectService;
+    private readonly ILogger<ProjectBarViewModel> _logger;
+
+    /// <summary>
+    /// Shows a message in the consolidated bottom-center transient status bar. Used by this view
+    /// model and by child ViewModels via their StatusChanged events.
+    /// </summary>
+    public void ShowTransientStatus(string message) => StatusBarMessage = message;
+
+    /// <summary>
+    /// Gets or sets the window title.
+    /// </summary>
+    [ObservableProperty]
+    private string _title = "ShotLink";
+
+    /// <summary>
+    /// Gets or sets the active project's display name, shown in the window title.
+    /// </summary>
+    [ObservableProperty]
+    private string _activeProjectName = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the active project's directory, used as the base for resolving media relative
+    /// hints. Null/empty means no project is open; scans then resolve against the media's absolute
+    /// path only and cannot populate a portable relative hint.
+    /// </summary>
+    [ObservableProperty]
+    private string? _projectRoot;
+
+    /// <summary>
+    /// Gets or sets the consolidated transient status bar message shown at bottom-center.
+    /// Starts empty; the Desktop layer auto-clears it after 10 seconds of inactivity and
+    /// restarts the timer on each new message.
+    /// </summary>
+    [ObservableProperty]
+    private string _statusBarMessage = string.Empty;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether a project is currently open. Drives the enabled state
+    /// of Save/Save-As/Close Project.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isProjectOpen;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the active project has unsaved changes. Drives the
+    /// enabled state of the Save command.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isDirty;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether a project-switch operation is in progress. While true
+    /// the UI should disable project commands and keep the previous project loadable.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isBusy;
+
+    /// <summary>
+    /// Raised when the Exit command is invoked. The Desktop layer handles closing the window.
+    /// </summary>
+    public event Action? ExitRequested;
+
+    /// <summary>
+    /// Gets or sets the handler that opens the New Project dialog and returns the path of the project
+    /// to open, or <c>null</c> when cancelled. Assigned by the Desktop layer.
+    /// </summary>
+    public Func<Task<string?>>? NewProjectHandler { get; set; }
+
+    /// <summary>
+    /// Gets or sets the handler that opens the Open Project dialog and returns the path of the
+    /// project to open, or <c>null</c> when cancelled. Assigned by the Desktop layer.
+    /// </summary>
+    public Func<Task<string?>>? OpenProjectHandler { get; set; }
+
+    /// <summary>
+    /// Gets or sets the handler that opens the Save-As dialog and returns the destination path to save
+    /// to, or <c>null</c> when cancelled. Assigned by the Desktop layer.
+    /// </summary>
+    public Func<Task<string?>>? SaveAsProjectHandler { get; set; }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ProjectBarViewModel"/> class.
+    /// </summary>
+    public ProjectBarViewModel(IProjectService projectService, ILogger<ProjectBarViewModel> logger)
+    {
+        _projectService = projectService;
+        _logger = logger;
+
+        // Keep the project bar pointed at the active project's store and refresh the title.
+        _projectService.ProjectChanged += OnProjectChanged;
+        _projectService.DirtyChanged += OnDirtyChanged;
+        OnProjectChanged(_projectService.ActiveProject);
+    }
+
+    private void OnProjectChanged(IProjectSession? session)
+    {
+        ActiveProjectName = session?.Name ?? string.Empty;
+        Title = ActiveProjectName.Length > 0 ? $"ShotLink — {ActiveProjectName}" : "ShotLink";
+        ProjectRoot = session?.ProjectRoot;
+        IsProjectOpen = session is not null;
+        IsDirty = session?.IsDirty ?? false;
+        IsBusy = false;
+    }
+
+    private void OnDirtyChanged()
+    {
+        IsDirty = _projectService.ActiveProject?.IsDirty ?? false;
+    }
+
+    /// <summary>
+    /// Whether the New command can run: a Desktop handler must be registered.
+    /// </summary>
+    public bool CanNewProject() => NewProjectHandler is not null;
+
+    /// <summary>
+    /// Opens the New Project dialog (Desktop) and opens the resulting project.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanNewProject))]
+    public async Task NewProject()
+    {
+        if (NewProjectHandler is null)
+        {
+            ShowTransientStatus("Creating a new project is not available in this build.");
+            return;
+        }
+
+        var path = await NewProjectHandler();
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        await OpenProjectInternal(path);
+    }
+
+    /// <summary>
+    /// Whether the Open command can run: a Desktop handler must be registered.
+    /// </summary>
+    public bool CanOpenProject() => OpenProjectHandler is not null;
+
+    /// <summary>
+    /// Opens the Open Project dialog (Desktop) and opens the chosen project.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanOpenProject))]
+    public async Task OpenProject()
+    {
+        if (OpenProjectHandler is null)
+        {
+            ShowTransientStatus("Opening a project is not available in this build.");
+            return;
+        }
+
+        var path = await OpenProjectHandler();
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        await OpenProjectInternal(path);
+    }
+
+    /// <summary>
+    /// Whether Save can run: a project must be open.
+    /// </summary>
+    public bool CanSave() => IsProjectOpen;
+
+    /// <summary>
+    /// Saves the active project.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanSave))]
+    public async Task Save()
+    {
+        var result = await _projectService.SaveAsync();
+        ShowTransientStatus(result.Message ?? string.Empty);
+    }
+
+    /// <summary>
+    /// Whether Save-As can run: a project must be open.
+    /// </summary>
+    public bool CanSaveAs() => IsProjectOpen;
+
+    /// <summary>
+    /// Opens the Save-As dialog (Desktop) and saves an independent copy at the chosen path.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanSaveAs))]
+    public async Task SaveAs()
+    {
+        if (SaveAsProjectHandler is null)
+        {
+            ShowTransientStatus("Saving a project as is not available in this build.");
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            var path = await SaveAsProjectHandler();
+            if (string.IsNullOrWhiteSpace(path))
+                return;
+
+            var result = await _projectService.SaveAsAsync(path);
+            ShowTransientStatus(result.Message ?? string.Empty);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Save As command failed.");
+            ShowTransientStatus("Error saving project.");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>
+    /// Whether Close Project can run: a project must be open.
+    /// </summary>
+    public bool CanCloseProject() => IsProjectOpen;
+
+    /// <summary>
+    /// Closes the active project.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanCloseProject))]
+    public async Task CloseProject()
+    {
+        IsBusy = true;
+        try
+        {
+            await _projectService.CloseAsync();
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>
+    /// Whether Reload can run: a project must be open.
+    /// </summary>
+    public bool CanReload() => IsProjectOpen;
+
+    /// <summary>
+    /// Reloads the currently active project. Used when a project file is changed externally.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanReload))]
+    public async Task Reload()
+    {
+        var path = _projectService.ActiveProject!.ProjectPath;
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        IsBusy = true;
+        try
+        {
+            var result = await _projectService.OpenAsync(path);
+            ShowTransientStatus(result.Message ?? string.Empty);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to reload the active project.");
+            ShowTransientStatus($"Error reloading project: {ex.Message}");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>
+    /// Requests application exit. The Desktop layer handles closing the window.
+    /// </summary>
+    [RelayCommand]
+    public void Exit()
+    {
+        ExitRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// Opens the project at <paramref name="path"/> and reports the outcome through the status bar.
+    /// </summary>
+    private async Task OpenProjectInternal(string path)
+    {
+        IsBusy = true;
+        try
+        {
+            var result = await _projectService.OpenAsync(path);
+            ShowTransientStatus(result.Message ?? string.Empty);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Open Project command failed for {Path}.", path);
+            ShowTransientStatus($"Error opening project: {ex.Message}");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+}

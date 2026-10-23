@@ -1,7 +1,7 @@
 # Project Context
 
-> Last updated: 2026-10-23 (Phase 0 + 1 complete, Phase 2 + 3 DONE)
-> Session: Phase 0 (persistence diagnosis) + Phase 1 (EF Core migrations) + Phase 2 (project lifecycle) + Phase 3 (portability)
+> Last updated: 2026-10-23 (Phase 0–4 complete)
+> Session: Phase 0 (persistence diagnosis) + Phase 1 (EF Core migrations) + Phase 2 (project lifecycle) + Phase 3 (portability) + Phase 4 (project bar view model)
 > Branch: main (working from `e:/Software Projects/shotlink`)
 
 ## What's In Progress
@@ -16,7 +16,7 @@ abstraction.
 - [x] **Phase 1** — EF Core migrations scaffolded + applied via pipeline
 - [x] **Phase 2** — project lifecycle (Core only)
 - [x] **Phase 3** — `.shotlink` portability (media resolves relative to project file dir)
-- [ ] Phase 4 — project bar view model (Core)
+- [x] **Phase 4** — project bar view model (Core)
 - [ ] Phase 5 — Desktop project dialogs
 - [ ] Phase 6 — menu bar + toolbar
 - [ ] Phase 7 — startup behavior + last-activity
@@ -71,10 +71,31 @@ Media path resolution anchored to the directory containing the `.shotlink` file.
 - `FileScannerServiceTests` — 2 new tests (hint populated when root supplied; null when not); full suite 110 passed.
 - Verify: `dotnet build Shotlink.slnx` clean (0/0); `dotnet test` = 110/110.
 
+### Phase 4 (DONE) — project bar view model (Core)
+- `src/Shotlink.Core/ViewModels/ProjectBarViewModel.cs` — Core-only, Avalonia-free command surface
+  with `NewProject()`, `OpenProject()`, `Save()`, `SaveAs()`, `CloseProject()`, `Reload()`, `Exit()`.
+  All are `[RelayCommand]` with `CanExecute` reflecting dirty/project-open state; `New`/`Open`/`Save-As`
+  delegate to Desktop-supplied handlers (`NewProjectHandler`, `OpenProjectHandler`,
+  `SaveAsProjectHandler`) so the Core layer stays dialog-free.
+- `MainWindowViewModel` composes `ProjectBarViewModel` alongside `ShotListViewModel` and
+  `FolderBrowserViewModel`; window `Title` and `IsDirty`/`IsProjectOpen` reflect the active session.
+- Dirty tracking already wired: `ShotListViewModel.Link/Unlink/Create/Update` ops call
+  `_projectService.MarkDirty()`; `ProjectBarViewModel` + `MainWindowViewModel` both subscribe to
+  `IProjectService.DirtyChanged`.
+- `tests/Shotlink.Tests/ProjectBarViewModelTests.cs` — 13 Core-only tests (title/dirty/open-state
+  bookkeeping, dialog-hook wiring, command behavior, transient status). Full suite: 126 passed /
+  0 failed. Build: 0 warnings / 0 errors.
+- Verify: `dotnet build Shotlink.slnx` clean (0/0); `dotnet test` = 126/126.
+
 ## Recent Decisions
 - **D6 = A** (already recorded in `docs/decisions.md`): adopt EF Core migrations for project DBs;
   baseline scaffolded from current model; `RelativePathHint` is the next migration; `EnsureCreated`
   only for brand-new DBs/tests.
+- **D14 = A** (recorded in `docs/decisions.md`): warn users via a modal when a `.shotlink` project's
+  schema version no longer matches the running app; detect the mismatch in the open path, host the
+  modal from Desktop, and never migrate without explicit user action. The modal states the project is
+  from an older version and must be upgraded (and can't open in older versions), with exactly two
+  buttons: **Upgrade** (migrates the file, then opens it) and **Cancel** (leaves the file untouched).
 - **dotnet-ef 10.0.13** installed as a global tool to scaffold migrations.
 
 ## Landmines

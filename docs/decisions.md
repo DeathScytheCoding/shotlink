@@ -30,12 +30,14 @@
 
 ## D3 — Startup behavior: reopen last project or show a launcher?
 
-**Context:** "Prefer reopening the last active project, while leaving room for a project launcher later."
+**Status: DECIDED — B (revised).**
+
+**Context:** The app now opens to a blank (unsaved) project every run; it never auto-opens the last project. New projects default to a `Projects` folder under `%APPDATA%/Shotlink/`, which also serves as the default save location.
 
 - **A (recommended):** Reopen the last active project from a small app-wide recent/last store; keep a launcher available for first run / `NoProject`.
 - **B:** Always start at a launcher (`NoProject`), no auto-reopen.
 
-**Trade-off:** A matches the stated preference and feels like a conventional desktop app. B is simpler but less convenient. **Recommend A.**
+**Trade-off:** A is convenient but conflicts with the desired "start blank" behavior. B is simpler and matches the intent. **Recommend B.**
 
 ---
 
@@ -151,3 +153,27 @@
 - **B:** Keep absolute-only; report moved clips as missing with no re-point.
 
 **Trade-off:** A improves portability with a small, additive change. B is simpler but less useful. **Recommend A**.
+
+---
+
+## D14 — App update warns users who need to migrate their project file?
+
+**Context:** Each `.shotlink` project is its own SQLite file carrying EF Core migration history (D6=A). When the app updates and the schema evolves, a project created by an older app version may need to be migrated before it can open. The user wants a **modal** that warns such users rather than silently opening or failing.
+
+- **A (recommended):** On open, detect a schema-version mismatch between the app and the project file and surface a **modal warning** with an explicit upgrade option. Do not perform the migration without an explicit user action.
+- **B:** Migrate silently on open with no warning.
+
+**Trade-off:** A is transparent and lets the user choose when to run a (potentially lossy or long) migration; it matches the "warn, don't surprise" expectation for app updates. B is smoother for well-behaved files but hides the fact that the file changed and can strand the user if a migration fails. **Recommend A**.
+
+### Modal content (explicit)
+- **Body text:** tell the user the project was created by an older version and must be upgraded before it can open, and that upgrading is irreversible in the sense that the file will no longer open in older ShotLink versions. Suggested wording:
+
+  > "This project file is from an older version and will need to be upgraded. By doing this you will not be able to open this project file in older versions of ShotLink."
+- **Two buttons only:**
+  - **Upgrade** (primary): migrates the project file the user is trying to open, then proceeds to open it. This is the only action that mutates the file.
+  - **Cancel**: closes the modal and does nothing — the project is left unopened and the file is left untouched.
+
+### Notes for later phases
+- Detection belongs in the open path (`ProjectService.OpenAsync` / `IProjectSession`): compare the project's stored manifest format version (or the DB's applied-migration marker) against the app's expected version and expose an `NeedsMigration` flag.
+- The modal itself is Desktop-only (Phase 5/6): `ProjectBarViewModel` exposes a command/handler that the Desktop layer hosts as a modal; Core stays dialog-free.
+- The **Upgrade** button maps to the on-demand per-file migration (the operation deferred in D5); **Cancel** simply abandons the open attempt. D14 covers *warning* and the choose-to-migrate UX; the actual migration command is implemented when the per-file migration path is built.
