@@ -4,9 +4,12 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Shotlink.Core.Projects;
 using Shotlink.Core.ViewModels;
+using Shotlink.Desktop.Views.Dialogs;
 using System;
 using System.ComponentModel;
+using System.Threading.Tasks;
 
 namespace Shotlink.Desktop;
 
@@ -20,6 +23,22 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+    }
+
+    /// <summary>
+    /// Wires the Core ProjectBarViewModel's project commands to the Desktop dialogs. Called by
+    /// <see cref="App"/> after the window's <see cref="DataContext"/> is assigned. The Core view model
+    /// owns all command logic and reporting; this only supplies the dialog entry points.
+    /// </summary>
+    public void WireProjectDialogs(IDesktopProjectDialogService dialogService)
+    {
+        var vm = DataContext as MainWindowViewModel;
+        if (vm?.ProjectBar is null)
+            return;
+
+        vm.ProjectBar.NewProjectHandler = () => dialogService.ShowNewProjectDialogAsync(this);
+        vm.ProjectBar.OpenProjectHandler = () => dialogService.ShowOpenProjectDialogAsync(this);
+        vm.ProjectBar.SaveAsProjectHandler = () => dialogService.ShowSaveAsDialogAsync(this);
     }
 
     /// <summary>

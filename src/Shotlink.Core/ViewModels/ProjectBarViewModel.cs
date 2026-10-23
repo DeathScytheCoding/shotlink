@@ -131,7 +131,8 @@ public partial class ProjectBarViewModel : BaseViewModel
     public bool CanNewProject() => NewProjectHandler is not null;
 
     /// <summary>
-    /// Opens the New Project dialog (Desktop) and opens the resulting project.
+    /// Opens the New Project dialog (Desktop), creates the project at the chosen location, and opens
+    /// the resulting project.
     /// </summary>
     [RelayCommand(CanExecute = nameof(CanNewProject))]
     public async Task NewProject()
@@ -146,7 +147,37 @@ public partial class ProjectBarViewModel : BaseViewModel
         if (string.IsNullOrWhiteSpace(path))
             return;
 
-        await OpenProjectInternal(path);
+        // The New dialog returns a .shotlink destination path (which does not exist yet); derive
+        // the name and directory so CreateAsync can create the store at that location.
+        var directory = Path.GetDirectoryName(path);
+        var name = Path.GetFileNameWithoutExtension(path);
+
+        IsBusy = true;
+        try
+        {
+            var result = await _projectService.CreateAsync(name, directory);
+            if (!result.Success)
+            {
+                ShowTransientStatus(result.Message ?? "Could not create the project.");
+                return;
+            }
+
+            // OpenAsync validates the freshly created store before making it the active project.
+            var createdPath = result.Session?.ProjectPath;
+            if (string.IsNullOrWhiteSpace(createdPath))
+                return;
+
+            await OpenProjectInternal(createdPath);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Create command failed for {Path}.", path);
+            ShowTransientStatus("Error creating project.");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
     /// <summary>

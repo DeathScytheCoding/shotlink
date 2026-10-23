@@ -1,0 +1,110 @@
+using System;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
+using Microsoft.Extensions.Logging;
+using Shotlink.Core.Projects;
+using Shotlink.Desktop.Views.Dialogs;
+
+namespace Shotlink.Desktop;
+
+/// <summary>
+/// Desktop-side orchestration of the Project menu dialogs. The Core project view model
+/// (<see cref="ProjectBarViewModel"/>) owns all command logic and reporting; it only needs the
+/// DialogService to surface the right dialog and return the user's choice. This service is
+/// registered as a singleton and wires each dialog's buttons to its <see cref="Result"/> without
+/// touching the project lifecycle.
+/// </summary>
+public sealed class DesktopProjectDialogService : IDesktopProjectDialogService
+{
+    private readonly ILogger<DesktopProjectDialogService> _logger;
+    private readonly IRecentProjectStore _recentStore;
+
+    /// <summary>
+    /// The pending New Project dialog (set when the New command opens it, cleared on completion).
+    /// </summary>
+    public Window? Dialog { get; private set; }
+
+    /// <summary>
+    /// The pending Save-As dialog (set when the Save-As command opens it, cleared on completion).
+    /// </summary>
+    public Window? SaveAsDialog { get; private set; }
+
+    public DesktopProjectDialogService(
+        ILogger<DesktopProjectDialogService> logger,
+        IRecentProjectStore recentStore)
+    {
+        _logger = logger;
+        _recentStore = recentStore;
+    }
+
+    /// <summary>
+    /// Opens the New Project dialog and returns the absolute <c>.shotlink</c> destination, or
+    /// <c>null</c> when the user cancels.
+    /// </summary>
+    public async Task<string?> ShowNewProjectDialogAsync(Window owner)
+    {
+        var dialog = new NewProjectDialog();
+        Dialog = dialog;
+
+        try
+        {
+            var path = await dialog.ShowDialog<string?>(owner);
+            return path;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to open the New Project dialog.");
+            return null;
+        }
+        finally
+        {
+            Dialog = null;
+        }
+    }
+
+    /// <summary>
+    /// Opens the Open Project dialog and returns the chosen project path, or <c>null</c> when the
+    /// user cancels.
+    /// </summary>
+    public async Task<string?> ShowOpenProjectDialogAsync(Window owner)
+    {
+        var dialog = new OpenProjectDialog(_recentStore);
+        try
+        {
+            return await dialog.ShowDialog<string?>(owner);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to open the Open Project dialog.");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Opens the Save-As dialog and returns the destination path, or <c>null</c> when the user
+    /// cancels.
+    /// </summary>
+    public async Task<string?> ShowSaveAsDialogAsync(Window owner)
+    {
+        var dialog = new SaveAsDialog();
+        SaveAsDialog = dialog;
+
+        try
+        {
+            var path = await dialog.ShowDialog<string?>(owner);
+            return path;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to open the Save-As dialog.");
+            return null;
+        }
+        finally
+        {
+            SaveAsDialog = null;
+        }
+    }
+}

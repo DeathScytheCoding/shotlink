@@ -39,6 +39,11 @@ public partial class App : Application
         var services = new ServiceCollection();
         services.AddLogging(builder => builder.AddDebug().AddFileLogger(logFilePath));
         services.AddShotlinkCore();
+
+        // Register the Desktop project dialog service after the core services so the Core view
+        // models can be resolved first.
+        services.AddSingleton<IDesktopProjectDialogService, DesktopProjectDialogService>();
+
         Services = services.BuildServiceProvider();
 
         var logger = Services.GetRequiredService<ILogger<App>>();
@@ -88,6 +93,9 @@ public partial class App : Application
                     Services.GetRequiredService<ILogger<FolderBrowserViewModel>>(),
                     Services.GetRequiredService<ILogger<ProjectBarViewModel>>());
                 mainWindow.DataContext = vm;
+                // Wire the Core project commands to the Desktop dialogs (New/Open/Save-As).
+                mainWindow.WireProjectDialogs(
+                    Services.GetRequiredService<IDesktopProjectDialogService>());
                 // Wire up the Desktop-side transient status bar auto-clear (10 seconds).
                 mainWindow.StartStatusBarAutoClear(vm);
                 // Load the persisted shots at startup so the list is populated immediately

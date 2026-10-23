@@ -154,7 +154,10 @@ Goal: New/Open/Save-As UI.
 | `src/Shotlink.Desktop/Views/Dialogs/NewProjectDialog.axaml(.cs)` | New | New project UI |
 | `src/Shotlink.Desktop/Views/Dialogs/OpenProjectDialog.axaml(.cs)` | New | Open project UI |
 | `src/Shotlink.Desktop/Views/Dialogs/SaveAsDialog.axaml(.cs)` | New | Save As UI |
-| `src/Shotlink.Desktop/MainWindow.axaml.cs` | Wire dialogs + state | Wiring |
+| `src/Shotlink.Desktop/IDesktopProjectDialogService.cs` | New | Desktop dialog service contract |
+| `src/Shotlink.Desktop/DesktopProjectDialogService.cs` | New | Dialog orchestration (New/Open/Save-As) |
+| `src/Shotlink.Core/ViewModels/ProjectBarViewModel.cs` | New flow: create then open | New command now creates the store |
+| `src/Shotlink.Desktop/App.axaml.cs` | Register service + wire dialogs | Startup wiring |
 
 ---
 

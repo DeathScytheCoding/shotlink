@@ -230,6 +230,7 @@ public sealed class ProjectBarViewModelTests
         session.ProjectPath.Returns(@"C:\footage\Fresh.shotlink");
         var projectService = Substitute.For<IProjectService>();
         projectService.ActiveProject.Returns((IProjectSession?)null);
+        projectService.CreateAsync("Fresh", @"C:\footage").Returns(IProjectResult.Ok(session, "Created."));
         projectService.OpenAsync(@"C:\footage\Fresh.shotlink").Returns(IProjectResult.Ok(session, "Opened."));
 
         var vm = new ProjectBarViewModel(projectService, NullLogger<ProjectBarViewModel>.Instance);
@@ -237,6 +238,7 @@ public sealed class ProjectBarViewModelTests
 
         vm.NewProject();
 
+        await projectService.Received(1).CreateAsync("Fresh", @"C:\footage");
         await projectService.Received(1).OpenAsync(@"C:\footage\Fresh.shotlink");
         Assert.Equal("Opened.", vm.StatusBarMessage);
     }
