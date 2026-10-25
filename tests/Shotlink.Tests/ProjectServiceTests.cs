@@ -140,6 +140,40 @@ public sealed class ProjectServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task OpenAsync_LegacyStoreFlaggedAsLegacy()
+    {
+        var path = Path.Combine(_tempDir, "Legacy.shotlink");
+        var options = NewProjectOptions(path);
+
+        // Legacy store: schema + migration history but no manifest row.
+        using var ctx = new ProductionContext(options);
+        ctx.Database.Migrate();
+        ctx.Shots.Add(new Shot { Name = "Legacy" });
+        ctx.SaveChanges();
+
+        var svc = CreateProjectService();
+        var result = await svc.OpenAsync(path);
+
+        Assert.True(result.Success);
+        Assert.True(result.IsLegacyStore);
+    }
+
+    [Fact]
+    public async Task OpenAsync_FreshStoreIsNotFlaggedAsLegacy()
+    {
+        // CreateAsync stamps a manifest with the current format version, so the store is not legacy.
+        var svc = CreateProjectService();
+        var created = await svc.CreateAsync("Fresh", _tempDir);
+        Assert.True(created.Success);
+        var path = created.Session!.ProjectPath!;
+
+        var opened = await svc.OpenAsync(path);
+
+        Assert.True(opened.Success);
+        Assert.False(opened.IsLegacyStore);
+    }
+
+    [Fact]
     public async Task OpenAsync_InvalidFileReturnsFailure()
     {
         var path = Path.Combine(_tempDir, "not-a-db.txt");

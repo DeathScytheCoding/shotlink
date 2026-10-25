@@ -7,12 +7,13 @@ namespace Shotlink.Core.Projects;
 /// </summary>
 public sealed class IProjectResult
 {
-    private IProjectResult(bool success, string? message, Exception? error, IProjectSession? session)
+    private IProjectResult(bool success, string? message, Exception? error, IProjectSession? session, bool isLegacyStore = false)
     {
         Success = success;
         Message = message;
         Error = error;
         Session = session;
+        IsLegacyStore = isLegacyStore;
     }
 
     /// <summary>
@@ -37,10 +38,24 @@ public sealed class IProjectResult
     public IProjectSession? Session { get; }
 
     /// <summary>
+    /// Gets a value indicating whether the operation produced a result for a project whose store
+    /// predates this app's migration system (a legacy store). The UI may surface a one-time
+    /// informational warning before continuing. This is advisory only — the project still opens.
+    /// </summary>
+    public bool IsLegacyStore { get; }
+
+    /// <summary>
     /// Creates a successful result with an optional session and message.
     /// </summary>
     public static IProjectResult Ok(IProjectSession? session = null, string? message = null) =>
         new(true, message, null, session);
+
+    /// <summary>
+    /// Creates a successful result that is also flagged as a legacy store, so the UI can surface the
+    /// informational D14 warning.
+    /// </summary>
+    public static IProjectResult OkLegacy(IProjectSession? session = null, string? message = null) =>
+        new(true, message, null, session, true);
 
     /// <summary>
     /// Creates a failed result with a message and optional underlying exception.

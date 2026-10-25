@@ -39,6 +39,19 @@ public partial class MainWindow : Window
         vm.ProjectBar.NewProjectHandler = () => dialogService.ShowNewProjectDialogAsync(this);
         vm.ProjectBar.OpenProjectHandler = () => dialogService.ShowOpenProjectDialogAsync(this);
         vm.ProjectBar.SaveAsProjectHandler = () => dialogService.ShowSaveAsDialogAsync(this);
+        vm.ProjectBar.ShowLegacyProjectWarning = OnLegacyProjectWarningAsync;
+    }
+
+    /// <summary>
+    /// Surfaces the D14 older-project warning before opening a legacy store. Returns <c>true</c>
+    /// when the user chooses to open anyway (the project opens), or <c>false</c> when they cancel
+    /// (the ViewModel reverts to the previous project). Runs on the UI thread.
+    /// </summary>
+    private async Task<bool> OnLegacyProjectWarningAsync(IProjectResult result)
+    {
+        var modal = new OlderProjectWarningModal();
+        var accepted = await modal.ShowDialog<bool>(this);
+        return accepted;
     }
 
     /// <summary>

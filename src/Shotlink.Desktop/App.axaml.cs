@@ -125,7 +125,7 @@ public partial class App : Application
     private static async Task ShowLauncherAsync(Window owner, MainWindowViewModel vm)
     {
         var dialogService = Services.GetRequiredService<IDesktopProjectDialogService>();
-        var launcher = new LauncherModal();
+        var launcher = new LauncherModal(Services.GetRequiredService<IRecentProjectStore>());
         launcher.NewProjectHandler = () => dialogService.ShowNewProjectDialogAsync(launcher);
         launcher.OpenProjectHandler = () => dialogService.ShowOpenProjectDialogAsync(launcher);
 

@@ -116,7 +116,35 @@ public sealed class ProjectExporter
                 $"This project was saved with format version {manifest.FormatVersion}, but this app supports up to version {ShotlinkProjectManifest.CurrentFormatVersion}.");
     }
 
-    private void StampManifest(string path, Guid projectId, string name)
+    /// <summary>
+    /// Detects whether a store's manifest declares a format version older than the one this app
+    /// writes (<see cref="ShotlinkProjectManifest.CurrentFormatVersion"/>). This is the D14 signal:
+    /// an older project that a future upgrade would make unavailable to older ShotLink versions. A
+    /// store without a manifest (never stamped) is treated as a legacy store. Returns <c>false</c>
+    /// for stores this app has already written.
+    /// </summary>
+    public bool DetectLegacyProject(string path)
+    {
+        var options = BuildOptions(path);
+        using var ctx = new ProductionContext(options);
+
+        var manifest = ctx.ProjectManifests.AsNoTracking().FirstOrDefault();
+        if (manifest is null)
+            return true;
+
+        return manifest.FormatVersion < ShotlinkProjectManifest.CurrentFormatVersion;
+    }
+
+    /// <summary>
+    /// Writes a manifest onto the store at <paramref name="path"/> (id, name, timestamps,
+    /// source-path hint, relative root). Intended for the freshly created project file in
+    /// <see cref="ProjectService.CreateAsync"/>, where stamping directly on the source avoids the
+    /// source/destination self-overlap that a same-path <see cref="CopyAndStamp"/> would cause.
+    /// </summary>
+    /// <param name="path">The <c>.shotlink</c> file to stamp.</param>
+    /// <param name="projectId">The project id to stamp on the manifest.</param>
+    /// <param name="name">The project name to stamp on the manifest.</param>
+    public void StampManifest(string path, Guid projectId, string name)
     {
         var options = BuildOptions(path);
         using var ctx = new ProductionContext(options);

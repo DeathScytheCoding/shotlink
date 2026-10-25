@@ -19,6 +19,7 @@ public sealed class ProjectService : IProjectService
 
     private IProjectSession? _activeProject;
     private bool _isSwitching;
+    private IProjectSession? _previousProject;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ProjectService"/> class.
@@ -79,7 +80,10 @@ public sealed class ProjectService : IProjectService
 
             // Stamp the project-file manifest (id, name, timestamps, source-path hint, relative
             // root) so the file is self-describing and its clips can be located after a move.
-            _exporter.CopyAndStamp(path, path, projectId, DisplayName(path));
+            // Stamp directly on the freshly created file rather than CopyAndStamp(path, path): a
+            // self-overlapping VACUUM INTO would delete the source before writing the destination,
+            // leaving an empty store with no manifest (D14 legacy detection would then misfire).
+            _exporter.StampManifest(path, projectId, DisplayName(path));
 
             var session = new ProjectSession(projectId, path, DisplayName(path), options);
             await _recentStore.AddAsync(projectId, session.Name, path);
@@ -110,6 +114,8 @@ public sealed class ProjectService : IProjectService
             var options = BuildOptions(path);
             var projectId = Guid.NewGuid();
 
+            var isLegacyStore = false;
+
             await using (var open = new ProductionContext(options))
             {
                 // MigrateAsync applies pending migrations and validates the file is a usable store.
@@ -118,14 +124,26 @@ public sealed class ProjectService : IProjectService
                 await open.SaveChangesAsync();
             }
 
+            // D14: detect a store whose manifest declares an older format version (or has no
+            // manifest yet). Flag it so the UI can show the informational warning. This is advisory
+            // only — the project still opens.
+            isLegacyStore = _exporter.DetectLegacyProject(path);
+
             // Reject files whose manifest format version this app cannot read.
             _exporter.ValidateFormatVersion(path);
 
             var session = new ProjectSession(projectId, path, DisplayName(path), options);
+
+            // Remember the previously active project so a cancelled legacy-store open can revert.
+            if (_activeProject is not null && !ReferenceEquals(_activeProject, session))
+                _previousProject = _activeProject;
+
             await _recentStore.AddAsync(projectId, session.Name, path);
             SetActive(session);
 
-            return IProjectResult.Ok(session, $"Opened project '{session.Name}'.");
+            return isLegacyStore
+                ? IProjectResult.OkLegacy(session, $"Opened project '{session.Name}'.")
+                : IProjectResult.Ok(session, $"Opened project '{session.Name}'.");
         }
         catch (Exception ex)
         {
@@ -294,6 +312,21 @@ public sealed class ProjectService : IProjectService
         _activeProject = session;
         _isSwitching = false;
         ProjectChanged?.Invoke(session);
+    }
+
+    /// <summary>
+    /// Reverts to the previously active project. Used when the user cancels opening a legacy
+    /// project after the D14 informational warning. A no-op when there is no prior project.
+    /// </summary>
+    public void RevertToPrevious()
+    {
+        if (_previousProject is null)
+            return;
+
+        _activeProject = _previousProject;
+        _isSwitching = false;
+        _previousProject = null;
+        ProjectChanged?.Invoke(_activeProject);
     }
 
     private static DbContextOptions<ProductionContext> BuildOptions(string path)

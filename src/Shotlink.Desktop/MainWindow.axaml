@@ -4,9 +4,11 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="using:Shotlink.Core.ViewModels"
         xmlns:entities="using:Shotlink.Core.Entities"
+        xmlns:projects="using:Shotlink.Core.Projects"
         xmlns:helpers="using:Shotlink.Desktop.Helpers"
         mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="600"
         x:Class="Shotlink.Desktop.MainWindow"
+        x:Name="RootWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="{Binding Title}">
 
@@ -20,6 +22,7 @@
         <helpers:FileSizeToTextConverter x:Key="FileSizeText"/>
         <helpers:InverseBooleanConverter x:Key="InverseBoolToVis"/>
         <helpers:StatusToBadgeBrushConverter x:Key="StatusBadge"/>
+        <helpers:PathExistsToBooleanConverter x:Key="PathExistsToBool"/>
                 <helpers:ScanButtonTextConverter x:Key="ScanButtonText"/>
 
                 <!-- Input gestures for menu accelerators -->
@@ -41,7 +44,26 @@
             <MenuItem Header="_File">
                 <MenuItem Header="_New Project" InputGesture="{StaticResource NewGesture}" Command="{Binding ProjectBar.NewProjectCommand}"/>
                 <MenuItem Header="_Open Project…" InputGesture="{StaticResource OpenGesture}" Command="{Binding ProjectBar.OpenProjectCommand}"/>
-                <MenuItem Header="_Open Recent" Command="{Binding ProjectBar.OpenProjectCommand}"/>
+                <MenuItem Header="_Open Recent" IsEnabled="{Binding ProjectBar.HasRecentProjects}">
+                    <MenuItem Header="No recent projects" IsEnabled="False"/>
+                    <ItemsControl x:Name="RecentProjectsList" ItemsSource="{Binding ProjectBar.RecentProjects}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Vertical"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="projects:RecentProject">
+                                <MenuItem
+                                    Header="{Binding Name}"
+                                    IsEnabled="{Binding Path, Converter={StaticResource PathExistsToBool}}"
+                                    Command="{Binding DataContext.ProjectBar.OpenRecentProjectCommand,
+                                        ElementName=RecentProjectsList}"
+                                    CommandParameter="{Binding .}"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </MenuItem>
                 <Separator/>
                 <MenuItem Header="_Save" InputGesture="{StaticResource SaveGesture}" Command="{Binding ProjectBar.SaveCommand}"/>
                 <MenuItem Header="Save Project _As…" InputGesture="{StaticResource SaveAsGesture}" Command="{Binding ProjectBar.SaveAsCommand}"/>

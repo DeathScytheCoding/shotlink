@@ -113,6 +113,14 @@ public partial class ProjectBarViewModel : BaseViewModel
     public Func<Task<string?>>? OpenRecentProjectHandler { get; set; }
 
     /// <summary>
+    /// Gets or sets the handler that surfaces the one-time informational warning shown before
+    /// opening a legacy project (a store that predates this app's migration system). The Desktop
+    /// layer hosts the modal dialog and returns <c>true</c> to proceed, or <c>false</c> to cancel
+    /// (which reverts to the previous project). Assigned by the Desktop layer.
+    /// </summary>
+    public Func<IProjectResult, Task<bool>>? ShowLegacyProjectWarning { get; set; }
+
+    /// <summary>
     /// Gets or sets the handler that opens the About dialog. Assigned by the Desktop layer.
     /// </summary>
     public Action? ShowAboutHandler { get; set; }
@@ -415,6 +423,20 @@ public partial class ProjectBarViewModel : BaseViewModel
         try
         {
             var result = await _projectService.OpenAsync(path);
+
+            // D14: For legacy stores, warn the user before continuing. If they cancel, revert to the
+            // previous project (OpenAsync already switched on success).
+            if (result.Success && result.IsLegacyStore && ShowLegacyProjectWarning is not null)
+            {
+                var proceed = await ShowLegacyProjectWarning(result);
+                if (!proceed)
+                {
+                    _projectService.RevertToPrevious();
+                    ShowTransientStatus("Open cancelled.");
+                    return;
+                }
+            }
+
             ShowTransientStatus(result.Message ?? string.Empty);
         }
         catch (Exception ex)

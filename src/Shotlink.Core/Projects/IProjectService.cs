@@ -37,6 +37,12 @@ public interface IProjectService
     Task<IProjectResult> OpenAsync(string path);
 
     /// <summary>
+    /// Reverts to the previously active project after a cancelled legacy-store open (the D14
+    /// warning path). A no-op when there is no prior project.
+    /// </summary>
+    void RevertToPrevious();
+
+    /// <summary>
     /// Closes the active project and clears recent history. Leaves the app with no project open.
     /// </summary>
     Task CloseAsync();

@@ -1,0 +1,36 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Shotlink.Desktop.Views.Dialogs.OlderProjectWarningModal"
+        Title="Opening an older project"
+        Width="520"
+        Height="360"
+        WindowStartupLocation="CenterOwner"
+        CanResize="False">
+    <DockPanel Margin="24" VerticalAlignment="Center">
+        <StackPanel DockPanel.Dock="Bottom"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right"
+                    Margin="0,12,0,0">
+            <Button x:Name="OpenAnywayButton"
+                    Content="Open Anyway"
+                    IsDefault="true"
+                    Width="120"
+                    Margin="0,0,8,0"/>
+            <Button x:Name="CancelButton"
+                    Content="Cancel"
+                    Width="120"/>
+        </StackPanel>
+        <StackPanel>
+            <TextBlock Margin="0,0,0,12"
+                       FontSize="18"
+                       FontWeight="SemiBold"
+                       TextWrapping="Wrap"
+                       Text="This project was created with an older version of Shotlink.">
+            </TextBlock>
+            <TextBlock Margin="0,0,0,0"
+                       TextWrapping="Wrap"
+                       Text="The project format has been upgraded in place. Your data is preserved, but we recommend keeping a backup before opening. Continue opening this project?">
+            </TextBlock>
+        </StackPanel>
+    </DockPanel>
+</Window>

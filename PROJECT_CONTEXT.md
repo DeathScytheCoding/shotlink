@@ -1,12 +1,12 @@
 # Project Context
 
-> Last updated: 2026-10-24 (Phases 0–6 complete)
-> Session: Phases 0–4 (Core/project foundation) + Phase 5 (Desktop dialogs) + Phase 6 (menu/toolbar)
+> Last updated: 2026-10-25 (Phases 0–7 complete)
+> Session: Phases 0–4 (Core/project foundation) + Phase 5 (Desktop dialogs) + Phase 6 (menu/toolbar) + Phase 7 (startup launcher + older-project warning)
 > Branch: main (working from `e:/Software Projects/shotlink`)
 
 ## What's In Progress
 
-Phases 0–6 are complete. Phase 7 (startup launcher and older-project warning) is the remaining work.
+Nothing outstanding. All phases 0–7 are complete.
 
 ## Current State
 
@@ -17,9 +17,9 @@ Phases 0–6 are complete. Phase 7 (startup launcher and older-project warning) 
 - [x] **Phase 4** — project bar view model (Core)
 - [x] Phase 5 — Desktop project dialogs
 - [x] Phase 6 — menu bar + toolbar
-- [ ] Phase 7 — startup launcher + older-project warning
+- [x] Phase 7 — startup launcher + older-project warning
 
-Phases 5–7 are the Desktop project UI block; it remains incomplete until Phase 7 is done.
+Phases 5–7 are the Desktop project UI block; all are complete.
 
 ### Phase 0 (DONE)
 - `tests/Shotlink.Tests/PersistenceAcrossRestartTests.cs` (2 tests): proves a `Shot`/`FileEntry`
@@ -87,6 +87,13 @@ Media path resolution anchored to the directory containing the `.shotlink` file.
   0 failed. Build: 0 warnings / 0 errors.
 - Verify: `dotnet build Shotlink.slnx` clean (0/0); `dotnet test` = 126/126.
 
+### Phase 7 (DONE) — startup launcher + older-project warning
+- Startup launcher: `App.axaml.cs` shows [`LauncherModal`](src/Shotlink.Desktop/Views/Dialogs/LauncherModal.axaml.cs) once per launch (no auto-open of the last project). The launcher reads the recent store, offers New/Open/Cancel, and on New/Open creates/opens the project and closes itself.
+- Older-project warning (D14): [`ProjectService.OpenAsync()`](src/Shotlink.Core/Projects/ProjectService.cs) calls [`ProjectExporter.DetectLegacyProject()`](src/Shotlink.Core/Projects/ProjectExporter.cs), returns `IProjectResult.OkLegacy(...)` when the store's manifest predates the current format version (or has no manifest). [`ProjectBarViewModel`](src/Shotlink.Core/ViewModels/ProjectBarViewModel.cs) surfaces [`OlderProjectWarningModal`](src/Shotlink.Desktop/Views/Dialogs/OlderProjectWarningModal.axaml) (Upgrade disabled, Cancel closes without changing the file) and reverts via `RevertToPrevious()` on cancel.
+- **Bug fixed:** `CreateAsync` previously called `CopyAndStamp(path, path, ...)` (same source/destination). The `Copy` step (`File.Delete` then `VACUUM INTO`) deleted the freshly created file before writing it back, leaving a store with migration history but 0 shots and 0 manifest rows — so `DetectLegacyProject` misfired as legacy on brand-new projects. Fixed by stamping the manifest directly on the new file via a new public [`ProjectExporter.StampManifest()`](src/Shotlink.Core/Projects/ProjectExporter.cs:147) (the prior private implementation extracted into the public method). `CreateAsync` now calls `_exporter.StampManifest(path, projectId, DisplayName(path))`.
+- Tests: [`DetectLegacyProject_*`](tests/Shotlink.Tests/ProjectExporterTests.cs) (missing-manifest = legacy, fresh store = not legacy, older format version = legacy) and [`OpenAsync_*` legacy flags](tests/Shotlink.Tests/ProjectServiceTests.cs). Full suite: 138 passed / 0 failed. Build: 0 warnings / 0 errors.
+- Migration remains later work (Upgrade stays disabled in the modal).
+
 ## Recent Decisions
 - **D3 = B:** show the launcher once on every app startup; never auto-open the last project. After
   the user opens or creates a project, the launcher closes and does not reopen during that run.
@@ -108,18 +115,19 @@ Media path resolution anchored to the directory containing the `.shotlink` file.
 - `ProductionContext` has **no parameterless ctor** (it takes `DbContextOptions<T>`), so the
   `dotnet ef` tool needs the `IDesignTimeDbContextFactory` in `ProductionContextFactory`. Don't
   remove it or scaffolding breaks.
-- `dotnet ef` is a **global tool** — `dotnet tool install -g dotnet-ef` if missing on a fresh
-  machine. `head`/`tail` are NOT available in the Windows terminal; avoid Unix utils in commands.
+- **`CopyAndStamp(path, path)` self-overlap (fixed in Phase 7):** stamping the manifest on a
+  freshly created file must not use a same-source/destination `CopyAndStamp` — `Copy` deletes the
+  destination before `VACUUM INTO` writes it, which destroyed the source and left 0 manifest rows.
+  Stamp directly on the new file with [`ProjectExporter.StampManifest()`](src/Shotlink.Core/Projects/ProjectExporter.cs:147).
 
 ## Resume Here
-Finish Phase 7 in `docs/implementation.md`: show the launcher once per app launch, populate its
-recent list, and ensure it closes after New/Open without reopening during that run. Wire the older-
-project warning modal with disabled Upgrade and working Cancel; leave migration for later. Then
-verify the default project folder behavior and update tests/docs. Phase 5 and 6 are complete.
+Nothing outstanding. Phases 0–7 are complete. Optionally consider follow-ups that were deferred:
+older-project migration/Upgrade (D14) is intentionally disabled; adding migrations, a
+source-control plan, or further desktop polish are candidates for a later phase.
 
 ## Environment & Setup
 - .NET 10, EF Core 9 (Sqlite 9.0.0), Avalonia 12.1.3, CommunityToolkit.Mvvm 8.4.2.
 - Build: `dotnet build Shotlink.slnx`. Test: `dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj`
-  (95 tests).
+  (138 tests).
 - SQLite CVE-2025-6965 patch: `SQLitePCLRaw.lib.e_sqlite3 3.50.3` native-only swap (in csproj).
 - Global tool needed for migrations: `dotnet-ef` (installed 10.0.13).

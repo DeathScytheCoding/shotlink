@@ -192,6 +192,66 @@ public sealed class ProjectExporterTests : IDisposable
     }
 
     [Fact]
+    public void DetectLegacyProject_TreatsMissingManifestAsLegacy()
+    {
+        var path = Path.Combine(_tempDir, "Legacy.shotlink");
+        var options = NewOptions(path);
+
+        // A legacy store: schema + migration history, but no manifest row (pre-migration era).
+        using var ctx = new ProductionContext(options);
+        ctx.Database.Migrate();
+        ctx.Shots.Add(new Shot { Name = "Legacy" });
+        ctx.SaveChanges();
+
+        Assert.True(NewExporter().DetectLegacyProject(path));
+    }
+
+    [Fact]
+    public async Task DetectLegacyProject_FreshStoreIsNotLegacy()
+    {
+        // CreateAsync stamps a manifest with the current format version, so the store is not legacy.
+        var svc = new ProjectService(
+            new RecentProjectStore(NullLogger<RecentProjectStore>.Instance),
+            NullLogger<ProjectService>.Instance,
+            new ProjectExporter(NullLogger<ProjectExporter>.Instance, new PathResolver()),
+            new PathResolver());
+
+        var created = await svc.CreateAsync("Fresh", _tempDir);
+        Assert.True(created.Success);
+        var path = created.Session!.ProjectPath!;
+
+        // A store stamped by this app carries the current format version and is not a legacy store.
+        Assert.False(NewExporter().DetectLegacyProject(path));
+
+        // And its manifest really does declare the current format version.
+        using var ctx2 = new ProductionContext(NewOptions(path));
+        var manifest = await ctx2.ProjectManifests.FirstAsync();
+        Assert.Equal(ShotlinkProjectManifest.CurrentFormatVersion, manifest.FormatVersion);
+    }
+
+    [Fact]
+    public void DetectLegacyProject_OlderFormatVersionIsLegacy()
+    {
+        var path = Path.Combine(_tempDir, "OldFormat.shotlink");
+        var options = NewOptions(path);
+
+        using var ctx = new ProductionContext(options);
+        ctx.Database.Migrate();
+        ctx.ProjectManifests.Add(new ShotlinkProjectManifest
+        {
+            ProjectId = Guid.NewGuid(),
+            Name = "OldFormat",
+            // A manifest from a previous format version is what the D14 flow keys off.
+            FormatVersion = 0,
+            CreatedUtc = DateTime.UtcNow,
+            UpdatedUtc = DateTime.UtcNow,
+        });
+        ctx.SaveChanges();
+
+        Assert.True(NewExporter().DetectLegacyProject(path));
+    }
+
+    [Fact]
     public void Copy_ProducesByteValidSQLiteStore()
     {
         var original = Path.Combine(_tempDir, "Original.shotlink");
