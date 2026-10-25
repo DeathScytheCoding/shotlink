@@ -1,3 +1,6 @@
+using System;
+using System.Collections.ObjectModel;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
@@ -74,6 +77,13 @@ public partial class ProjectBarViewModel : BaseViewModel
     private bool _isBusy;
 
     /// <summary>
+    /// Gets or sets a value indicating whether the recent-project submenu currently has any items to
+    /// display. Bound to the "Open Recent" menu item's IsEnabled state.
+    /// </summary>
+    [ObservableProperty]
+    private bool _hasRecentProjects;
+
+    /// <summary>
     /// Raised when the Exit command is invoked. The Desktop layer handles closing the window.
     /// </summary>
     public event Action? ExitRequested;
@@ -95,6 +105,23 @@ public partial class ProjectBarViewModel : BaseViewModel
     /// to, or <c>null</c> when cancelled. Assigned by the Desktop layer.
     /// </summary>
     public Func<Task<string?>>? SaveAsProjectHandler { get; set; }
+
+    /// <summary>
+    /// Gets or sets the handler that opens the Open Recent dialog and returns the path of the project
+    /// to open, or <c>null</c> when the user cancels. Assigned by the Desktop layer.
+    /// </summary>
+    public Func<Task<string?>>? OpenRecentProjectHandler { get; set; }
+
+    /// <summary>
+    /// Gets or sets the handler that opens the About dialog. Assigned by the Desktop layer.
+    /// </summary>
+    public Action? ShowAboutHandler { get; set; }
+
+    /// <summary>
+    /// Gets the recent-project history displayed in the "Open Recent" submenu. Populated by
+    /// <see cref="LoadRecentAsync"/>; the Desktop layer binds the submenu to this collection.
+    /// </summary>
+    public ObservableCollection<RecentProject> RecentProjects { get; } = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ProjectBarViewModel"/> class.
@@ -312,12 +339,71 @@ public partial class ProjectBarViewModel : BaseViewModel
     }
 
     /// <summary>
+    /// Whether Open Recent can run: a Desktop handler must be registered.
+    /// </summary>
+    public bool CanOpenRecent() => OpenRecentProjectHandler is not null;
+
+    /// <summary>
+    /// Loads the recent-project history into the submenu collection and updates the enabled state.
+    /// </summary>
+    public async Task LoadRecentAsync()
+    {
+        try
+        {
+            var recent = await _projectService.LoadRecentAsync();
+            RecentProjects.Clear();
+            foreach (var project in recent)
+                RecentProjects.Add(project);
+
+            HasRecentProjects = RecentProjects.Count > 0;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to load recent projects.");
+            ShowTransientStatus("Could not load recent projects.");
+        }
+    }
+
+    /// <summary>
+    /// Whether a specific recent item is openable: it must be a valid, readable project file.
+    /// </summary>
+    public bool CanOpenRecentProject(RecentProject? project)
+        => project is not null && File.Exists(project.Path);
+
+    /// <summary>
+    /// Opens the project at the given recent path and reports the outcome through the status bar.
+    /// </summary>
+    [RelayCommand]
+    public async Task OpenRecentProject(RecentProject? project)
+    {
+        if (project is null)
+            return;
+
+        if (!File.Exists(project.Path))
+        {
+            ShowTransientStatus($"Project not found: {project.Path}");
+            return;
+        }
+
+        await OpenProjectInternal(project.Path);
+    }
+
+    /// <summary>
     /// Requests application exit. The Desktop layer handles closing the window.
     /// </summary>
     [RelayCommand]
     public void Exit()
     {
         ExitRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// Shows the About dialog. The Core view model only needs the Desktop layer to host it.
+    /// </summary>
+    [RelayCommand]
+    public void ShowAbout()
+    {
+        ShowAboutHandler?.Invoke();
     }
 
     /// <summary>

@@ -1,14 +1,12 @@
 # Project Context
 
-> Last updated: 2026-10-23 (Phase 0–4 complete)
-> Session: Phase 0 (persistence diagnosis) + Phase 1 (EF Core migrations) + Phase 2 (project lifecycle) + Phase 3 (portability) + Phase 4 (project bar view model)
+> Last updated: 2026-10-24 (Phases 0–6 complete)
+> Session: Phases 0–4 (Core/project foundation) + Phase 5 (Desktop dialogs) + Phase 6 (menu/toolbar)
 > Branch: main (working from `e:/Software Projects/shotlink`)
 
 ## What's In Progress
 
-Phase 1 (EF Core migrations infrastructure) is complete. This is the foundation for the whole
-`.shotlink` project-file architecture (Phases 2–7). Next: Phase 2 — Core-only project lifecycle
-abstraction.
+Phases 0–6 are complete. Phase 7 (startup launcher and older-project warning) is the remaining work.
 
 ## Current State
 
@@ -17,16 +15,18 @@ abstraction.
 - [x] **Phase 2** — project lifecycle (Core only)
 - [x] **Phase 3** — `.shotlink` portability (media resolves relative to project file dir)
 - [x] **Phase 4** — project bar view model (Core)
-- [ ] Phase 5 — Desktop project dialogs
-- [ ] Phase 6 — menu bar + toolbar
-- [ ] Phase 7 — startup behavior + last-activity
+- [x] Phase 5 — Desktop project dialogs
+- [x] Phase 6 — menu bar + toolbar
+- [ ] Phase 7 — startup launcher + older-project warning
+
+Phases 5–7 are the Desktop project UI block; it remains incomplete until Phase 7 is done.
 
 ### Phase 0 (DONE)
 - `tests/Shotlink.Tests/PersistenceAcrossRestartTests.cs` (2 tests): proves a `Shot`/`FileEntry`
   committed by one short-lived `ProductionContext` is visible via a fresh context on the same
   temp-file DB. The failing-app concern was a **startup-load gap**, not storage loss.
-- `App.axaml.cs`: calls `ViewModel.InitializeAsync()` (fire-and-forget after
-  `StartStatusBarAutoClear`) so the shot list loads at startup.
+- Phase 0 initially wired a startup shot load. The project-session refactor now loads the chosen
+  project's shots on project change; Phase 7 still needs to finish launcher startup/recent wiring.
 - Did NOT change the DB init strategy or schema.
 
 ### Phase 1 (DONE)
@@ -88,14 +88,16 @@ Media path resolution anchored to the directory containing the `.shotlink` file.
 - Verify: `dotnet build Shotlink.slnx` clean (0/0); `dotnet test` = 126/126.
 
 ## Recent Decisions
+- **D3 = B:** show the launcher once on every app startup; never auto-open the last project. After
+  the user opens or creates a project, the launcher closes and does not reopen during that run.
+- **File menu:** Open Project opens a file picker filtered to `.shotlink`; Open Recent is a submenu
+  with individual recent projects. The startup launcher also offers recent projects and New/Open.
 - **D6 = A** (already recorded in `docs/decisions.md`): adopt EF Core migrations for project DBs;
-  baseline scaffolded from current model; `RelativePathHint` is the next migration; `EnsureCreated`
-  only for brand-new DBs/tests.
-- **D14 = A** (recorded in `docs/decisions.md`): warn users via a modal when a `.shotlink` project's
-  schema version no longer matches the running app; detect the mismatch in the open path, host the
-  modal from Desktop, and never migrate without explicit user action. The modal states the project is
-  from an older version and must be upgraded (and can't open in older versions), with exactly two
-  buttons: **Upgrade** (migrates the file, then opens it) and **Cancel** (leaves the file untouched).
+  baseline scaffolded from current model; `RelativePathHint` is the next migration; use `Migrate()`
+  for project and test databases.
+- **D14:** eventually support opening older project files. Phase 7 adds the warning modal; Upgrade
+  is visible but disabled for now, and Cancel closes without opening or changing the file. Migration
+  is later work.
 - **dotnet-ef 10.0.13** installed as a global tool to scaffold migrations.
 
 ## Landmines
@@ -110,13 +112,10 @@ Media path resolution anchored to the directory containing the `.shotlink` file.
   machine. `head`/`tail` are NOT available in the Windows terminal; avoid Unix utils in commands.
 
 ## Resume Here
-1. **Phase 2** — Core-only project lifecycle: `IProjectSession`, `IProjectService`, `ProjectService`,
-   `RecentProjectStore`. Register in `AddShotlinkCore()`. No Avalonia. Short-lived contexts per op,
-   per-op commit (D10), dirty/pending tracking, recent-history management.
-2. Then Phase 3 (`.shotlink` format + Save As via Backup API / `VACUUM INTO` — verify exact EF Core 9
-   API first; D12 = keep WAL + Backup API).
-3. Full plan in `docs/implementation.md`; decisions in `docs/decisions.md`; context in
-   `docs/running-context.md`. See `docs/current-state.md` for the verified-architecture snapshot.
+Finish Phase 7 in `docs/implementation.md`: show the launcher once per app launch, populate its
+recent list, and ensure it closes after New/Open without reopening during that run. Wire the older-
+project warning modal with disabled Upgrade and working Cancel; leave migration for later. Then
+verify the default project folder behavior and update tests/docs. Phase 5 and 6 are complete.
 
 ## Environment & Setup
 - .NET 10, EF Core 9 (Sqlite 9.0.0), Avalonia 12.1.3, CommunityToolkit.Mvvm 8.4.2.

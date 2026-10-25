@@ -11,7 +11,7 @@ This file provides guidance to agents when working with code in this repository.
 ## Database & Initialization
 
 - **Location:** `%APPDATA%/Shotlink/shotlink.db` (Windows)
-- **Initialization:** Uses `EnsureCreatedAsync()` — no established migrations pipeline
+- **Initialization:** `DatabaseService.InitializeAsync()` uses EF Core `MigrateAsync()`; project and test databases carry migration history.
 - **Pattern:** Short-lived `ProductionContext` per operation via `await using var context = new ProductionContext(_dbOptions);`
 
 ## Critical Non-Obvious Details
@@ -32,7 +32,7 @@ The status is recomputed and persisted on every state change — link clip (`Lin
 - `FileEntry → ShotClip`: Uses **Restrict** (not cascade) — deleting a file preserves its linked clips
 
 ### Test Database Helper
-Tests use `TestDatabase` helper with `Pooling=False` to avoid Windows file-lock issues when the temp database is deleted. Pattern: `using var db = new TestDatabase();`
+Tests use `TestDatabase` helper with `Pooling=False` and `Migrate()` to keep migration history and avoid Windows file-lock issues when the temp database is deleted. Pattern: `using var db = new TestDatabase();`
 
 ## Service Registration
 
@@ -44,6 +44,7 @@ services.AddShotlinkCore();
 Registers:
 - `DbContextOptions<ProductionContext>` as singleton (stable, immutable config)
 - `IFileScannerService` as singleton (stateless, thread-safe)
+- `IRecentProjectStore` and `IProjectService` as singletons
 
 ## FFprobe Path Resolution
 

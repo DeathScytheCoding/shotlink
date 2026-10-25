@@ -1,0 +1,98 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:helpers="using:Shotlink.Desktop.Helpers"
+        xmlns:local="using:Shotlink.Desktop.Views.Dialogs"
+        mc:Ignorable="d" d:DesignWidth="520" d:DesignHeight="640"
+        x:Class="Shotlink.Desktop.Views.Dialogs.LauncherModal"
+        x:DataType="local:LauncherModal"
+        Title="ShotLink"
+        CanResize="False"
+        SizeToContent="WidthAndHeight"
+        MinWidth="480"
+        MaxWidth="640"
+        WindowStartupLocation="CenterOwner">
+
+    <Window.Resources>
+        <helpers:InverseBooleanConverter x:Key="InverseBoolToVis"/>
+    </Window.Resources>
+
+    <Grid Margin="40,32,40,28" RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" VerticalAlignment="Center">
+        <!-- Header -->
+        <StackPanel Grid.Row="0" Spacing="6" HorizontalAlignment="Center">
+            <TextBlock Text="ShotLink"
+                       FontSize="34"
+                       FontWeight="Bold"
+                       HorizontalAlignment="Center"/>
+            <TextBlock Text="Your film editor's shot tracker"
+                       FontSize="14"
+                       Foreground="{DynamicResource SystemControlThumbBrushMediumForegroundBrush}"
+                       HorizontalAlignment="Center"/>
+        </StackPanel>
+
+        <!-- Divider -->
+        <Border Grid.Row="1"
+                Margin="0,18,0,0"
+                Height="1"
+                Background="{DynamicResource SystemControlBorderLowOpacityBrush}"/>
+
+        <!-- Recent Projects -->
+        <StackPanel Grid.Row="2" Spacing="8">
+            <TextBlock Text="Recent Projects"
+                       FontSize="13"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource SystemControlBrushMediumForegroundBrush}"/>
+            <Border x:Name="EmptyState"
+                    Padding="16,22"
+                    CornerRadius="6"
+                    BorderThickness="1"
+                    BorderBrush="{DynamicResource SystemControlBorderLowOpacityBrush}"
+                    Background="{DynamicResource SystemControlBackgroundAltAcrylicNormalBrush}">
+                <TextBlock Text="No projects have been opened yet. Choose “New Project” to get started."
+                           Foreground="{DynamicResource SystemControlBrushMediumForegroundBrush}"
+                           TextWrapping="Wrap"
+                           FontSize="13"/>
+            </Border>
+            <ListBox x:Name="RecentList"
+                     ItemsSource="{Binding RecentProjects}"
+                     IsVisible="{Binding HasRecentProjects}"
+                     SelectionChanged="OnRecentSelected"
+                     BorderThickness="1"
+                     BorderBrush="{DynamicResource SystemControlBorderLowOpacityBrush}"
+                     CornerRadius="6"
+                     MaxHeight="280"/>
+        </StackPanel>
+
+        <!-- Error message -->
+        <TextBlock x:Name="ErrorMessage"
+                   Grid.Row="3"
+                   Margin="0,8,0,0"
+                   Foreground="{DynamicResource SystemControlErrorTextColorPrimaryBrush}"
+                   IsVisible="False"
+                   TextWrapping="Wrap"
+                   FontSize="13"/>
+
+        <!-- Actions -->
+        <StackPanel Grid.Row="4" Margin="0,16,0,0">
+            <Button x:Name="NewProjectBtn"
+                    Content="New Project"
+                    Padding="12,10"
+                    CornerRadius="6"
+                    Margin="0,0,0,8"
+                    Click="OnNewProjectClicked"/>
+            <Button x:Name="OpenProjectBtn"
+                    Content="Open Project…"
+                    Padding="12,10"
+                    CornerRadius="6"
+                    Margin="0,0,0,8"
+                    Click="OnOpenProjectClicked"/>
+            <Button x:Name="CancelBtn"
+                    Content="Close"
+                    Padding="12,10"
+                    CornerRadius="6"
+                    IsCancel="True"
+                    Click="OnCancelClicked"/>
+        </StackPanel>
+    </Grid>
+</Window>

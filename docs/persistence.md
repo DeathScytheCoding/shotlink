@@ -1,6 +1,6 @@
 # Persistence Architecture & Project Model
 
-> Phase: Planning only. No source, config, DB, or tests are modified.
+> Architecture reference. See `current-state.md` and `running-context.md` for implementation status.
 > See `running-context.md` for a live working note and doc index.
 > Related: `current-state.md` (findings), `project-model.md` (data model & file format), `decisions.md` (open choices).
 
@@ -56,12 +56,11 @@ Owns the active-project identity, lifecycle, and persistence coordination. Lives
 - `bool IsDirty` / pending-op tracking
 - `bool IsUnsaved` (new, not yet saved to a path)
 
-### 2.3 Startup behavior (initial decision needed)
+### 2.3 Startup behavior (D3 decided)
 
-Two viable options; see **Decision D (startup)** in `decisions.md`:
+Startup behavior is settled by **D3** in `decisions.md`:
 
-- **Option A (recommended default):** reopen the last active project from a small, app-wide recent-project list. Leaves room for a project launcher later.
-- **Option B:** start at `NoProject` and show a launcher/splash on first run.
+- Show the launcher on every startup with the app-wide recent-project list. The user chooses what to open; never auto-open the last project. Closing the launcher leaves the app in `NoProject`.
 
 ### 2.4 Automatic persistence
 
@@ -139,7 +138,7 @@ Recommended default: a `.shotlink` file that is **a SQLite database at rest** pl
 
 ### 5.3 `EnsureCreated` vs migrations
 
-- `EnsureCreated()` **bypasses migrations** and creates schema directly; it **cannot** be combined with later `Migrate()`. If the project format requires a schema change, migrations (or a one-time conversion) are needed. Do **not** silently switch to migrations without a plan for existing DBs — see `decisions.md` **Decision (migration)**.
+- `EnsureCreated()` **bypasses migrations** and creates schema directly; it **cannot** be combined with later `Migrate()`. D6 selected migrations; `Migrate()` is used for project databases and the test database helper.
 
 ---
 
@@ -171,7 +170,7 @@ Recommended default: a `.shotlink` file that is **a SQLite database at rest** pl
 The migration *infrastructure* is in scope (Phase 1); the *conversion wizard* is not.
 
 - Adopt **EF Core migrations** for project DBs created through the pipeline. The current baseline schema (`Shot`, `FileEntry`, `ShotClip`) is scaffolded as the **first** migration so new `.shotlink` files carry `__EFMigrationsHistory`; `RelativePathHint` is added as the next migration.
-- `EnsureCreated()` is used **only** for brand-new DBs created outside the pipeline and for the test `TestDatabase` helper.
+- `Migrate()` is used for project databases and the test `TestDatabase` helper; do not use `EnsureCreated()` in those paths.
 - Because each project is its own SQLite file, `Migrate()` runs on open (per-DB) — not on a shared context. This is what makes a `.shotlink` file migrateable in the future without data loss.
 
 ---

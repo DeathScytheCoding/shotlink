@@ -301,9 +301,9 @@ public class ShotListViewModelTests
         // Arrange
         var brokenVm = new ShotListViewModel(GetInvalidOptions(), NullLogger<ShotListViewModel>.Instance);
 
-        // Act: opening the context throws on the broken in-memory path.
+        // Act: the in-memory store has no schema, so the query fails after context creation.
         Assert.False(brokenVm.IsLoading);
-        await brokenVm.LoadShotsAsync();
+        await Assert.ThrowsAsync<Exception>(() => brokenVm.LoadShotsAsync());
 
         // Assert: even on failure, the guard resets IsLoading in the finally block.
         Assert.False(brokenVm.IsLoading);

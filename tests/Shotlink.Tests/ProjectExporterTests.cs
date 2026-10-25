@@ -19,12 +19,14 @@ public sealed class ProjectExporterTests : IDisposable
 
     public ProjectExporterTests()
     {
-        _tempDir = Directory.CreateTempSubdirectory().FullName;
+        _tempDir = Path.Combine(Environment.CurrentDirectory, ".test-temp", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_tempDir);
     }
 
     public void Dispose()
     {
         try { Directory.Delete(_tempDir, recursive: true); } catch { }
+        try { Directory.Delete(Path.GetDirectoryName(_tempDir)!); } catch { }
     }
 
     private static DbContextOptions<ProductionContext> NewOptions(string path) =>
@@ -50,7 +52,7 @@ public sealed class ProjectExporterTests : IDisposable
         var projectId = Guid.NewGuid();
         ctx.FileEntries.Add(new FileEntry { Id = Guid.NewGuid(), FilePath = mediaPath });
         ctx.Shots.Add(new Shot { Id = projectId, Name = "Seed" });
-        ctx.SaveChangesAsync();
+        ctx.SaveChanges();
 
         return (projectId, mediaPath);
     }
@@ -86,11 +88,13 @@ public sealed class ProjectExporterTests : IDisposable
 
         var original = Path.Combine(projectRoot, "Original.shotlink");
         var options = NewOptions(original);
-        using var ctx = new ProductionContext(options);
-        ctx.Database.Migrate();
-        ctx.FileEntries.Add(new FileEntry { Id = Guid.NewGuid(), FilePath = mediaPath });
-        ctx.Shots.Add(new Shot { Id = Guid.NewGuid(), Name = "Seed" });
-        ctx.SaveChangesAsync();
+        using (var ctx = new ProductionContext(options))
+        {
+            ctx.Database.Migrate();
+            ctx.FileEntries.Add(new FileEntry { Id = Guid.NewGuid(), FilePath = mediaPath });
+            ctx.Shots.Add(new Shot { Id = Guid.NewGuid(), Name = "Seed" });
+            await ctx.SaveChangesAsync();
+        }
 
         // Move the entire project (including the media folder) to a new root.
         var movedRoot = Path.Combine(_tempDir, "moved", "project");
@@ -166,7 +170,7 @@ public sealed class ProjectExporterTests : IDisposable
             CreatedUtc = DateTime.UtcNow,
             UpdatedUtc = DateTime.UtcNow,
         });
-        ctx.SaveChangesAsync();
+        ctx.SaveChanges();
 
         Assert.Throws<InvalidDataException>(() => NewExporter().ValidateFormatVersion(path));
     }
@@ -181,7 +185,7 @@ public sealed class ProjectExporterTests : IDisposable
         using var ctx = new ProductionContext(options);
         ctx.Database.Migrate();
         ctx.Shots.Add(new Shot { Name = "Legacy" });
-        ctx.SaveChangesAsync();
+        ctx.SaveChanges();
 
         // Must not throw: the absence of a manifest is a valid (legacy) store.
         NewExporter().ValidateFormatVersion(path);
@@ -209,7 +213,7 @@ public sealed class ProjectExporterTests : IDisposable
 /// <summary>
 /// Tests for the relative-hint resolution order used by <see cref="PathResolver"/>.
 /// </summary>
-public sealed class PathResolverTests
+public sealed class PathResolverTests : IDisposable
 {
     private readonly string _tempDir;
 
@@ -226,7 +230,7 @@ public sealed class PathResolverTests
     private static PathResolver MakeResolver() => new();
 
     private static FileEntry Entry(string? relativeHint = null, string? absolute = null) =>
-        new() { RelativePathHint = relativeHint, FilePath = absolute };
+        new() { RelativePathHint = relativeHint, FilePath = absolute ?? string.Empty };
 
     [Fact]
     public void Resolve_PrefersRelativeHintOverAbsolutePath()

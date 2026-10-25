@@ -93,6 +93,33 @@ public partial class MainWindowViewModel : BaseViewModel
     private bool _canEditShot;
 
     /// <summary>
+    /// Gets or sets the application version string, shown in the Help menu.
+    /// </summary>
+    [ObservableProperty]
+    private string _version = "1.0.0";
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the media-files pane is visible. Bound to the
+    /// "Show Media Files" View-menu toggle and used by the Reset Layout command.
+    /// </summary>
+    [ObservableProperty]
+    private bool _showMediaFiles = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the shots pane is visible. Bound to the "Show Shots"
+    /// View-menu toggle and used by the Reset Layout command.
+    /// </summary>
+    [ObservableProperty]
+    private bool _showShots = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the recent-project submenu currently has any items to
+    /// display. Bound to the "Open Recent" menu item's IsEnabled state.
+    /// </summary>
+    [ObservableProperty]
+    private bool _hasRecentProjects;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="MainWindowViewModel"/> class.
     /// </summary>
     public MainWindowViewModel(
@@ -115,7 +142,11 @@ public partial class MainWindowViewModel : BaseViewModel
         // Keep the shot list pointed at the active project's store and refresh the title.
         _projectService.ProjectChanged += OnProjectChanged;
         _projectService.DirtyChanged += OnDirtyChanged;
-        OnProjectChanged(_projectService.ActiveProject);
+        // Substitutes and partially configured hosts may expose a placeholder session whose
+        // options are not initialized. A real session is only valid once its store options exist.
+        var activeProject = _projectService.ActiveProject;
+        if (activeProject?.Options is not null)
+            OnProjectChanged(activeProject);
 
         // Funnel child status messages into the single transient bottom-center status bar.
         ShotList.StatusChanged += ShowTransientStatus;
@@ -124,6 +155,27 @@ public partial class MainWindowViewModel : BaseViewModel
         // Refresh the Link Clip enabled state whenever either panel selection changes.
         ShotList.PropertyChanged += OnPanelSelectionChanged;
         FolderBrowser.PropertyChanged += OnPanelSelectionChanged;
+    }
+
+    /// <summary>
+    /// Re-points the shot list at the active project's store and loads its shots. Called whenever
+    /// the active project changes (including when it becomes <c>null</c>) so the shot list always
+    /// reflects the current <c>.shotlink</c> file. When no project is open, the shot list is
+    /// cleared rather than loading the production database's seed data.
+    /// </summary>
+    public async Task SetProjectSessionAsync(IProjectSession? session)
+    {
+        if (session is null)
+        {
+            ShotList.ClearShots();
+            return;
+        }
+
+        if (session.Options is null)
+            return;
+
+        ShotList.DbOptions = session.Options;
+        await ShotList.LoadShotsAsync();
     }
 
     private void OnDirtyChanged()
@@ -145,12 +197,19 @@ public partial class MainWindowViewModel : BaseViewModel
         await ShotList.LoadShotsAsync();
     }
 
-    private void OnProjectChanged(IProjectSession? session)
+    private async void OnProjectChanged(IProjectSession? session)
     {
         ActiveProjectName = session?.Name ?? string.Empty;
         Title = ActiveProjectName.Length > 0 ? $"ShotLink — {ActiveProjectName}" : "ShotLink";
         ProjectRoot = session?.ProjectRoot;
+
+        await SetProjectSessionAsync(session);
     }
+
+    /// <summary>
+    /// The application version string, shown in the About dialog and Help menu.
+    /// </summary>
+    public string GetVersion() => Version;
 
     /// <summary>
     /// Links the currently selected media file (clip) to the currently selected shot.
@@ -201,7 +260,82 @@ public partial class MainWindowViewModel : BaseViewModel
              ShowTransientStatus("Please enter a folder path.");
              return;
          }
- 
+
          _ = FolderBrowser.ScanFolderWithHintAsync(path, ProjectRoot);
+     }
+
+     /// <summary>
+     /// Whether the toolbar scan button can run: a folder path must be provided.
+     /// </summary>
+     public bool CanScan(string? path) => !string.IsNullOrWhiteSpace(path);
+ 
+     /// <summary>
+     /// Loads the recent-project history into the project bar's submenu. Called once after the
+     /// window's project commands are wired up.
+     /// </summary>
+     public async Task LoadRecentAsync()
+     {
+         await ProjectBar.LoadRecentAsync();
+     }
+ 
+     /// <summary>
+     /// Deletes the currently selected shot. Maps to the Edit menu's "Delete Shot" command.
+     /// </summary>
+     [RelayCommand]
+     public async Task DeleteShotAsync()
+     {
+         var shot = ShotList.SelectedShot;
+         if (shot is null) return;
+ 
+         await ShotList.DeleteShotAsync(shot.ShotId);
+     }
+ 
+     /// <summary>
+     /// Unlinks the first clip linked to the currently selected shot. Maps to the Edit menu's
+     /// "Unlink Clip" command.
+     /// </summary>
+     [RelayCommand]
+     public async Task UnlinkClipAsync()
+     {
+         var shot = ShotList.SelectedShot;
+         if (shot is null || shot.LinkedClips.Count == 0) return;
+ 
+         var clip = shot.LinkedClips[0];
+         await ShotList.UnlinkClipFromShotAsync(shot.ShotId, clip.ClipId);
+     }
+ 
+     /// <summary>
+     /// Selects all items in whichever pane currently has focus. No-op when neither pane has items.
+     /// </summary>
+     [RelayCommand]
+     public void SelectAll()
+     {
+         // With compiled bindings there is no direct way to target the focused pane's selection from
+         // the view model; the Desktop code-behind forwards the Select All shortcut to whichever pane
+         // currently has keyboard focus. This Core command exists so the menu item binds to a command.
+         ShowTransientStatus("Focus a list to select all.");
+     }
+ 
+     /// <summary>
+     /// Toggles the media-files pane. Maps to the View menu's "Show Media Files" toggle.
+     /// </summary>
+     [RelayCommand]
+     public void ToggleShowMediaFiles() => ShowMediaFiles = !ShowMediaFiles;
+ 
+     /// <summary>
+     /// Toggles the shots pane. Maps to the View menu's "Show Shots" toggle.
+     /// </summary>
+     [RelayCommand]
+     public void ToggleShowShots() => ShowShots = !ShowShots;
+ 
+     /// <summary>
+     /// Resets both panes to their default (visible) layout. Maps to the View menu's "Reset Layout"
+     /// command.
+     /// </summary>
+     [RelayCommand]
+     public void ResetLayout()
+     {
+         ShowMediaFiles = true;
+         ShowShots = true;
      }
  }

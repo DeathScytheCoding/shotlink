@@ -90,7 +90,7 @@ public sealed class ProjectBarViewModelTests
         var vm = new ProjectBarViewModel(projectService, NullLogger<ProjectBarViewModel>.Instance);
         Assert.True(vm.SaveCommand.CanExecute(null));
 
-        vm.Save();
+        await vm.Save();
 
         await projectService.Received(1).SaveAsync();
         Assert.Equal("Saved project.", vm.StatusBarMessage);
@@ -117,7 +117,7 @@ public sealed class ProjectBarViewModelTests
     }
 
     [Fact]
-    public void SaveAsCommand_ReportsError_WhenHandlerThrows()
+    public async Task SaveAsCommand_ReportsError_WhenHandlerThrows()
     {
         var session = Substitute.For<IProjectSession>();
         session.Name.Returns("Hero Cut");
@@ -129,14 +129,14 @@ public sealed class ProjectBarViewModelTests
         var vm = new ProjectBarViewModel(projectService, NullLogger<ProjectBarViewModel>.Instance);
         vm.SaveAsProjectHandler = () => throw new InvalidOperationException("boom");
 
-        vm.SaveAs();
+        await vm.SaveAs();
 
-        projectService.DidNotReceive().SaveAsAsync(Arg.Any<string>());
+        await projectService.DidNotReceive().SaveAsAsync(Arg.Any<string>());
         Assert.Contains("Error saving project", vm.StatusBarMessage);
     }
 
     [Fact]
-    public void SaveAsCommand_ReportsFailure_WhenNoHandlerRegistered()
+    public async Task SaveAsCommand_ReportsFailure_WhenNoHandlerRegistered()
     {
         var session = Substitute.For<IProjectSession>();
         session.Name.Returns("Hero Cut");
@@ -147,9 +147,9 @@ public sealed class ProjectBarViewModelTests
 
         var vm = new ProjectBarViewModel(projectService, NullLogger<ProjectBarViewModel>.Instance);
 
-        vm.SaveAs();
+        await vm.SaveAs();
 
-        projectService.DidNotReceive().SaveAsAsync(Arg.Any<string>());
+        await projectService.DidNotReceive().SaveAsAsync(Arg.Any<string>());
         Assert.Contains("not available", vm.StatusBarMessage);
     }
 
@@ -174,7 +174,7 @@ public sealed class ProjectBarViewModelTests
         var vm = new ProjectBarViewModel(projectService, NullLogger<ProjectBarViewModel>.Instance);
         Assert.True(vm.CloseProjectCommand.CanExecute(null));
 
-        vm.CloseProject();
+        await vm.CloseProject();
 
         await projectService.Received(1).CloseAsync();
     }
@@ -201,7 +201,7 @@ public sealed class ProjectBarViewModelTests
 
         var vm = new ProjectBarViewModel(projectService, NullLogger<ProjectBarViewModel>.Instance);
 
-        vm.Reload();
+        await vm.Reload();
 
         await projectService.Received(1).OpenAsync(@"C:\footage\Hero Cut.shotlink");
         Assert.Equal("Reloaded.", vm.StatusBarMessage);
@@ -236,7 +236,7 @@ public sealed class ProjectBarViewModelTests
         var vm = new ProjectBarViewModel(projectService, NullLogger<ProjectBarViewModel>.Instance);
         vm.NewProjectHandler = () => Task.FromResult<string?>(@"C:\footage\Fresh.shotlink");
 
-        vm.NewProject();
+        await vm.NewProject();
 
         await projectService.Received(1).CreateAsync("Fresh", @"C:\footage");
         await projectService.Received(1).OpenAsync(@"C:\footage\Fresh.shotlink");
@@ -244,17 +244,17 @@ public sealed class ProjectBarViewModelTests
     }
 
     [Fact]
-    public void NewProjectCommand_ReportsFailure_WhenNoHandlerRegistered()
+    public async Task NewProjectCommand_ReportsFailure_WhenNoHandlerRegistered()
     {
         var (vm, _) = CreateViewModel();
 
-        vm.NewProject();
+        await vm.NewProject();
 
         Assert.Contains("not available", vm.StatusBarMessage);
     }
 
     [Fact]
-    public void NewProjectCommand_ReturnsQuietly_WhenHandlerReturnsNull()
+    public async Task NewProjectCommand_ReturnsQuietly_WhenHandlerReturnsNull()
     {
         var projectService = Substitute.For<IProjectService>();
         projectService.ActiveProject.Returns((IProjectSession?)null);
@@ -262,8 +262,39 @@ public sealed class ProjectBarViewModelTests
         var vm = new ProjectBarViewModel(projectService, NullLogger<ProjectBarViewModel>.Instance);
         vm.NewProjectHandler = () => Task.FromResult<string?>(null);
 
-        vm.NewProject();
+        await vm.NewProject();
 
-        projectService.DidNotReceive().OpenAsync(Arg.Any<string>());
+        await projectService.DidNotReceive().OpenAsync(Arg.Any<string>());
+    }
+
+    [Fact]
+    public void ShowAbout_CallsHandler()
+    {
+        var (vm, _) = CreateViewModel();
+
+        var called = false;
+        vm.ShowAboutHandler = () => { called = true; };
+
+        vm.ShowAbout();
+
+        Assert.True(called);
+    }
+
+    [Fact]
+    public async Task LoadRecentAsync_PopulatesSubmenu()
+    {
+        var projectService = Substitute.For<IProjectService>();
+        projectService.LoadRecentAsync().Returns(new[]
+        {
+            new RecentProject(Guid.NewGuid(), "Recent One", @"C:\recent\One.shotlink", DateTime.UtcNow),
+        });
+
+        var vm = new ProjectBarViewModel(projectService, NullLogger<ProjectBarViewModel>.Instance);
+
+        await vm.LoadRecentAsync();
+
+        Assert.True(vm.HasRecentProjects);
+        Assert.Single(vm.RecentProjects);
+        Assert.Equal(@"C:\recent\One.shotlink", vm.RecentProjects[0].Path);
     }
 }

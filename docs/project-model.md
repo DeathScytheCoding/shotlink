@@ -1,6 +1,6 @@
 # Project Data Model & Migration Strategy
 
-> Phase: Planning only. No source, config, DB, or tests are modified.
+> Architecture reference. See `current-state.md` and `running-context.md` for implementation status.
 > See `running-context.md` for a live working note and doc index.
 > Related: `persistence.md` (lifecycle, Save As, SQLite correctness), `decisions.md` (open choices).
 

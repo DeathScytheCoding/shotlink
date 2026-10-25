@@ -188,7 +188,7 @@ public sealed class ProjectExporter
             }
         }
  
-        ctx.SaveChangesAsync();
+        ctx.SaveChanges();
     }
 
     /// <summary>

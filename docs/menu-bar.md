@@ -1,6 +1,6 @@
 # Menu Bar, Toolbar & Command Architecture
 
-> Phase: Planning only. No source, config, DB, or tests are modified.
+> Status: Phase 6 menu and toolbar implementation is complete; Phase 7 startup behavior remains.
 > See `running-context.md` for a live working note and doc index.
 > Related: `implementation.md` (phases, file list), `decisions.md` (open choices).
 
@@ -23,8 +23,8 @@ Legend: `⌘`/`Ctrl` shown as shortcuts; `[ ]` = enabled condition; `Toggle` = c
 
 ### File
 - **New Project** — `Ctrl+N` — enabled: always (safe; creates unsaved project)
-- **Open Project…** — `Ctrl+O` — enabled: always
-- **Open Recent** (submenu) — enabled: always; items enabled when a recent entry is valid
+- **Open Project…** — `Ctrl+O` — enabled: always; opens a file picker filtered to `.shotlink` files
+- **Open Recent** (submenu) — enabled: always; one item per recent project, enabled when its file is valid
 - —
 - **Save** — `Ctrl+S` — enabled: when a project is open and dirty
 - **Save Project As…** — `Ctrl+Shift+S` — enabled: when a project is open
@@ -34,9 +34,6 @@ Legend: `⌘`/`Ctrl` shown as shortcuts; `[ ]` = enabled condition; `Toggle` = c
 - **Exit** — enabled: always (closes app; prompts to save if dirty)
 
 ### Edit
-- **Undo** — `Ctrl+Z` — enabled: only if/when an undo system exists; otherwise **omit** (see §5)
-- **Redo** — `Ctrl+Y` — enabled: only if/when an undo system exists; otherwise **omit**
-- —
 - **Delete Shot** — `Del` — enabled: when a shot is selected
 - **Unlink Clip** — enabled: when a clip is linked to the selected shot (maps to existing per-clip unlink)
 - —
@@ -54,12 +51,12 @@ Legend: `⌘`/`Ctrl` shown as shortcuts; `[ ]` = enabled condition; `Toggle` = c
 ### Help
 - **About Shotlink** — enabled: always
 - **Version: {version}** — enabled: always (informational)
-- **Documentation** — enabled: always — link to verified resource if one exists; **do not invent URLs** (see §3)
 
 ### 2.4 Startup Behavior
 
-- **First run (no last project recorded):** the window opens **blank** — no project is open. The user must choose **File → New Project** and pick where to store the project. No default/seeded project is shown on first run.
-- **Every subsequent run:** the **last project** is opened automatically from the recent/last store (`RecentProjectStore`). If that project is missing or invalid, fall back to the blank "create a project" state and surface a friendly notice (do not crash).
+- **Every app startup:** show the launcher once with no project open. The user can choose a recent project, open another project, create a new project, or close the launcher and continue with no project. Never auto-open the last project. After New/Open succeeds, the launcher closes and does not appear again during that app run; use the File menu to switch projects.
+- **File → Open Project…** opens a file picker limited to `.shotlink` files.
+- **File → Open Recent** is a dropdown submenu containing one item per recent project; selecting an item opens that project.
 - A project is required before scanning (D11=A); Scan is disabled / prompts "open a project first" otherwise.
 
 ---
@@ -70,7 +67,7 @@ Legend: `⌘`/`Ctrl` shown as shortcuts; `[ ]` = enabled condition; `Toggle` = c
 - Verified resources that may be suitable:
   - Avalonia docs: https://docs.avaloniaui.net/
   - .NET docs: https://dotnet.microsoft.com/
-- Ask the user which links (if any) to include. Default: About + Version only; add a Documentation link only after the user confirms a real URL.
+- D9 is settled: include About and Version only. Do not add a Documentation link.
 
 ---
 

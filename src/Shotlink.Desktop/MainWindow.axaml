@@ -21,9 +21,79 @@
         <helpers:InverseBooleanConverter x:Key="InverseBoolToVis"/>
         <helpers:StatusToBadgeBrushConverter x:Key="StatusBadge"/>
                 <helpers:ScanButtonTextConverter x:Key="ScanButtonText"/>
+
+                <!-- Input gestures for menu accelerators -->
+                <KeyGesture x:Key="NewGesture">Ctrl+N</KeyGesture>
+                <KeyGesture x:Key="OpenGesture">Ctrl+O</KeyGesture>
+                <KeyGesture x:Key="SaveGesture">Ctrl+S</KeyGesture>
+                <KeyGesture x:Key="SaveAsGesture">Ctrl+Shift+S</KeyGesture>
+                <KeyGesture x:Key="CloseGesture">Ctrl+W</KeyGesture>
+                <KeyGesture x:Key="DeleteShotGesture">Delete</KeyGesture>
+                <KeyGesture x:Key="SelectAllGesture">Ctrl+A</KeyGesture>
             </Window.Resources>
 
-    <Grid RowDefinitions="*, Auto">
+    <DockPanel>
+        <!-- Menu bar -->
+        <Menu DockPanel.Dock="Top"
+              Background="{DynamicResource SystemControlBackgroundAcrylicNormalForegroundBrush}">
+
+            <!-- File -->
+            <MenuItem Header="_File">
+                <MenuItem Header="_New Project" InputGesture="{StaticResource NewGesture}" Command="{Binding ProjectBar.NewProjectCommand}"/>
+                <MenuItem Header="_Open Project…" InputGesture="{StaticResource OpenGesture}" Command="{Binding ProjectBar.OpenProjectCommand}"/>
+                <MenuItem Header="_Open Recent" Command="{Binding ProjectBar.OpenProjectCommand}"/>
+                <Separator/>
+                <MenuItem Header="_Save" InputGesture="{StaticResource SaveGesture}" Command="{Binding ProjectBar.SaveCommand}"/>
+                <MenuItem Header="Save Project _As…" InputGesture="{StaticResource SaveAsGesture}" Command="{Binding ProjectBar.SaveAsCommand}"/>
+                <Separator/>
+                <MenuItem Header="_Close Project" InputGesture="{StaticResource CloseGesture}" Command="{Binding ProjectBar.CloseProjectCommand}"/>
+                <Separator/>
+                <MenuItem Header="E_xit" Command="{Binding ProjectBar.ExitCommand}"/>
+            </MenuItem>
+
+            <!-- Edit -->
+            <MenuItem Header="_Edit">
+                <MenuItem Header="_Delete Shot" InputGesture="{StaticResource DeleteShotGesture}" Command="{Binding DeleteShotCommand}"/>
+                <MenuItem Header="Unlink _Clip" Command="{Binding UnlinkClipCommand}"/>
+                <Separator/>
+                <MenuItem Header="Select _All" InputGesture="{StaticResource SelectAllGesture}" Command="{Binding SelectAllCommand}"/>
+            </MenuItem>
+
+            <!-- View -->
+            <MenuItem Header="_View">
+                <MenuItem Header="_Show Media Files"
+                          ToggleType="CheckBox"
+                          IsChecked="{Binding ShowMediaFiles}"
+                          Command="{Binding ToggleShowMediaFilesCommand}"/>
+                <MenuItem Header="Show _Shots"
+                          ToggleType="CheckBox"
+                          IsChecked="{Binding ShowShots}"
+                          Command="{Binding ToggleShowShotsCommand}"/>
+                <MenuItem Header="_Reset Layout" Command="{Binding ResetLayoutCommand}"/>
+            </MenuItem>
+
+            <!-- Help -->
+            <MenuItem Header="_Help">
+                <MenuItem Header="_About Shotlink" Command="{Binding ProjectBar.ShowAboutCommand}"/>
+            </MenuItem>
+        </Menu>
+
+        <!-- Toolbar: high-frequency buttons -->
+        <Border DockPanel.Dock="Top"
+                Margin="8,0,8,4"
+                CornerRadius="4"
+                BorderThickness="0,0,0,1"
+                BorderBrush="{DynamicResource SystemControlBorderBrush}">
+            <StackPanel Orientation="Horizontal" Spacing="4" Margin="4">
+                <Button Content="_New" ToolTip.Tip="New Project (Ctrl+N)" Command="{Binding ProjectBar.NewProjectCommand}"/>
+                <Button Content="_Open" ToolTip.Tip="Open Project (Ctrl+O)" Command="{Binding ProjectBar.OpenProjectCommand}"/>
+                <Button Content="_Save" ToolTip.Tip="Save Project (Ctrl+S)" IsEnabled="{Binding ProjectBar.IsDirty}" Command="{Binding ProjectBar.SaveCommand}"/>
+                <Separator/>
+                <Button Content="_Scan" ToolTip.Tip="Scan the media folder" Command="{Binding ToggleScanCommand}" CommandParameter="{Binding FolderBrowser.FolderPathInput}"/>
+            </StackPanel>
+        </Border>
+
+        <Grid RowDefinitions="*, Auto">
         <!-- Main content: file list | link button | shot list -->
         <Grid Grid.Row="0" ColumnDefinitions="*, Auto, *">
 
@@ -208,4 +278,5 @@
                        Padding="8" />
         </Border>
     </Grid>
+    </DockPanel>
 </Window>

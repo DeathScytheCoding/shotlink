@@ -19,10 +19,12 @@ public class MainWindowViewModelTests
 {
     private static MainWindowViewModel CreateViewModel(DbContextOptions<ProductionContext> options)
     {
+        var projectService = Substitute.For<IProjectService>();
+        projectService.ActiveProject.Returns((IProjectSession?)null);
         return new MainWindowViewModel(
             options,
             Substitute.For<IFileScannerService>(),
-            Substitute.For<IProjectService>(),
+            projectService,
             NullLogger<MainWindowViewModel>.Instance,
             NullLogger<ShotListViewModel>.Instance,
             NullLogger<FolderBrowserViewModel>.Instance,
@@ -130,6 +132,8 @@ public class MainWindowViewModelTests
         // Arrange: a stub scanner that reports one discovered file.
         using var db = new TestDatabase();
         var scanner = Substitute.For<IFileScannerService>();
+        var projectService = Substitute.For<IProjectService>();
+        projectService.ActiveProject.Returns((IProjectSession?)null);
         var entry = new FileEntry { FileName = "a.mp4" };
         scanner.ScanFolderAsync("/some/path", Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<FileEntry>>(new[] { entry }));
@@ -137,7 +141,7 @@ public class MainWindowViewModelTests
         var vm = new MainWindowViewModel(
             db.Options,
             scanner,
-            Substitute.For<IProjectService>(),
+            projectService,
             NullLogger<MainWindowViewModel>.Instance,
             NullLogger<ShotListViewModel>.Instance,
             NullLogger<FolderBrowserViewModel>.Instance,
@@ -163,5 +167,88 @@ public class MainWindowViewModelTests
 
         // Assert: the single bar carries the child's "No shots yet." message.
         Assert.Equal("No shots yet.", vm.StatusBarMessage);
+    }
+
+    [Fact]
+    public async Task DeleteShot_RemovesShot_FromShotList_AndDatabase()
+    {
+        // Arrange: seed two shots.
+        using var db = new TestDatabase();
+        Guid shotId;
+        await using (var context = new ProductionContext(db.Options))
+        {
+            context.Shots.Add(new Shot { Name = "Hero Shot" });
+            context.Shots.Add(new Shot { Name = "Backup Shot" });
+            await context.SaveChangesAsync();
+            shotId = context.Shots.First(s => s.Name == "Hero Shot").Id;
+        }
+
+        var vm = CreateViewModel(db.Options);
+        await vm.InitializeAsync();
+        var hero = Assert.Single(vm.ShotList.Shots, s => s.ShotId == shotId);
+        vm.ShotList.SelectedShot = hero;
+
+        // Act: Delete Shot from the Edit menu.
+        await vm.DeleteShotCommand.ExecuteAsync(null);
+
+        // Assert: the shot is gone from the panel and the database.
+        Assert.Null(vm.ShotList.Shots.FirstOrDefault(s => s.ShotId == shotId));
+        Assert.Equal("Deleted shot 'Hero Shot'.", vm.StatusBarMessage);
+        await using (var verify = new ProductionContext(db.Options))
+        {
+            Assert.Equal(1, await verify.Shots.CountAsync());
+        }
+    }
+
+    [Fact]
+    public async Task DeleteShotCommand_NoOp_WhenNoShotSelected()
+    {
+        // Arrange
+        using var db = new TestDatabase();
+        var vm = CreateViewModel(db.Options);
+        await vm.InitializeAsync();
+
+        // Act: no shot selected.
+        await vm.DeleteShotCommand.ExecuteAsync(null);
+
+        // Assert: nothing reported, nothing deleted.
+        Assert.Equal("No shots yet.", vm.StatusBarMessage);
+        await using var context = new ProductionContext(db.Options);
+        Assert.Equal(0, await context.Shots.CountAsync());
+    }
+
+    [Fact]
+    public void ToggleShowMediaFiles_TogglesFlag()
+    {
+        var vm = CreateViewModel(new TestDatabase().Options);
+
+        Assert.True(vm.ShowMediaFiles);
+        vm.ToggleShowMediaFilesCommand.Execute(null);
+        Assert.False(vm.ShowMediaFiles);
+    }
+
+    [Fact]
+    public void ToggleShowShots_TogglesFlag()
+    {
+        var vm = CreateViewModel(new TestDatabase().Options);
+
+        Assert.True(vm.ShowShots);
+        vm.ToggleShowShotsCommand.Execute(null);
+        Assert.False(vm.ShowShots);
+    }
+
+    [Fact]
+    public void ResetLayout_SetsBothPanesVisible()
+    {
+        var vm = CreateViewModel(new TestDatabase().Options);
+        vm.ToggleShowMediaFilesCommand.Execute(null);
+        vm.ToggleShowShotsCommand.Execute(null);
+        Assert.False(vm.ShowMediaFiles);
+        Assert.False(vm.ShowShots);
+
+        vm.ResetLayout();
+
+        Assert.True(vm.ShowMediaFiles);
+        Assert.True(vm.ShowShots);
     }
 }

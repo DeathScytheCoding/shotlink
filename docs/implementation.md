@@ -1,6 +1,6 @@
 # Implementation Phases, File Changes, Testing, Risks
 
-> Phase: Planning only. No source, config, DB, or tests are modified.
+> Status: Phases 0–6 are complete; Phase 7 is the remaining implementation work.
 > See `running-context.md` for a live working note and doc index.
 > Related: `menu-bar.md`, `persistence.md`, `project-model.md`, `decisions.md`.
 
@@ -37,7 +37,7 @@ Goal: fix the high-priority "data not retained across restarts" defect **without
 
 ### Steps
 1. **Scaffold the `Migrations/` folder** for `ProductionContext` from the current model (all entities: `Shot`, `FileEntry`, `ShotClip`).
-2. **Configure the DbContext to run migrations** wherever a project DB is opened/created: call `context.Database.Migrate()` on open. Keep `EnsureCreated()` **only** for brand-new DBs created outside the pipeline and for the test `TestDatabase` helper (temp files, no persistence needed).
+2. **Configure the DbContext to run migrations** wherever a project DB is opened/created: call `context.Database.Migrate()` on open and for `TestDatabase`. Do not use `EnsureCreated()` for either.
 3. **Add a migration for `RelativePathHint`** now (nullable `FileEntry.RelativePathHint`) so it lands in the same history as the scaffolded baseline. Do this in Phase 3.
 4. **Verify:** a project DB opened via the pipeline shows `__EFMigrationsHistory` rows and `context.Database.CanMigrate()` is meaningful.
 
@@ -50,8 +50,8 @@ Goal: fix the high-priority "data not retained across restarts" defect **without
 | File | Change | Why |
 | --- | --- | --- |
 | `src/Shotlink.Core/Migrations/*.cs` | New | Scaffolded migration history |
-| `src/Shotlink.Core/Database/DatabaseService.cs` | Add `Migrate()` on open; keep `EnsureCreated` for brand-new DBs/tests | Apply history per project DB |
-| `tests/.../TestDatabase.cs` | Keep `EnsureCreated` (temp, ephemeral) | No migration needed for temp DBs |
+| `src/Shotlink.Core/Database/DatabaseService.cs` | Use `Migrate()` for initialization | Apply history per project DB |
+| `tests/.../TestDatabase.cs` | Use `Migrate()` so test DBs carry migration history | `EnsureCreated()` cannot be combined with `Migrate()` |
 
 > This is the foundational phase: no project service or UI exists yet, but it changes how project DBs are created and makes every later phase's schema safe to evolve.
 
@@ -95,7 +95,7 @@ Goal: `.shotlink` file format, path portability, safe copy.
 2. Add `RelativePathHint` column to `FileEntry` (migration/convert — see `decisions.md` migration decision).
 3. Implement path resolution (relative hint → absolute fallback → missing/re-point).
 4. Implement Save As via the **Backup API / `VACUUM INTO`** (verify exact EF Core 9 API surface first). Copy to a fresh target; switch session to it.
-5. Validate format version on open; reject incompatible versions.
+5. Validate format version on open; reject unsupported future versions and route older project versions to the D14 warning flow.
 
 ### Acceptance
 - Save As produces an independent `.shotlink`; editing it does not affect the original.
@@ -140,22 +140,22 @@ Goal: New/Open/Save-As UI.
 
 ### Steps
 1. `NewProjectDialog` (modal): name + location picker.
-2. `OpenProjectDialog` (modal): browse + recent list.
+2. **Open Project** file picker: browse for and select one `.shotlink` file. Recent projects are accessed separately from File → Open Recent and from the startup launcher.
 3. `SaveAsDialog` (modal): location picker.
-4. Wire dialogs to `ProjectBarViewModel` commands in `MainWindow.axaml.cs`.
+4. Wire New/Open/Save-As through `DesktopProjectDialogService` to `ProjectBarViewModel` commands.
 5. Handle loading/switching UI state (loading indicator, disabled project commands).
 
 ### Acceptance
-- Dialogs open; cancel leaves state unchanged; failures reported.
+- New/Save-As dialogs and the Open Project picker work; cancel leaves state unchanged; failures are reported.
+- Open Project only allows `.shotlink` selections.
 
 ### File changes (Phase 5)
 | File | Change | Why |
 | --- | --- | --- |
 | `src/Shotlink.Desktop/Views/Dialogs/NewProjectDialog.axaml(.cs)` | New | New project UI |
-| `src/Shotlink.Desktop/Views/Dialogs/OpenProjectDialog.axaml(.cs)` | New | Open project UI |
 | `src/Shotlink.Desktop/Views/Dialogs/SaveAsDialog.axaml(.cs)` | New | Save As UI |
 | `src/Shotlink.Desktop/IDesktopProjectDialogService.cs` | New | Desktop dialog service contract |
-| `src/Shotlink.Desktop/DesktopProjectDialogService.cs` | New | Dialog orchestration (New/Open/Save-As) |
+| `src/Shotlink.Desktop/DesktopProjectDialogService.cs` | New; orchestrate New/Open/Save-As, with Open filtered to `.shotlink` | Dialog orchestration |
 | `src/Shotlink.Core/ViewModels/ProjectBarViewModel.cs` | New flow: create then open | New command now creates the store |
 | `src/Shotlink.Desktop/App.axaml.cs` | Register service + wire dialogs | Startup wiring |
 
@@ -166,8 +166,8 @@ Goal: New/Open/Save-As UI.
 Goal: the visible menu bar and toolbar.
 
 ### Steps
-1. Add `<Menu DockPanel.Dock="Top">` to `MainWindow.axaml` with File/Edit/View/Help (and Project if chosen) per `menu-bar.md`.
-2. Add a `<ToolBar>` below the menu with high-frequency buttons.
+1. Add `<Menu DockPanel.Dock="Top">` to `MainWindow.axaml` with File/Edit/View/Help per `menu-bar.md`. File contains Open Project (file picker) and Open Recent (a submenu with one item per recent project).
+2. Add a toolbar below the menu with high-frequency buttons.
 3. Bind all menu/toolbar items to the Core commands (shared implementation).
 4. Add `InputGesture`, `Separator`, `ToggleType` for View toggles.
 5. **Verify every `x:DataType`** (compiled bindings on).
@@ -175,7 +175,7 @@ Goal: the visible menu bar and toolbar.
 ### Acceptance
 - Every menu/submenu opens and shows expected commands.
 - Menu + toolbar share implementation; shortcuts work and don't conflict.
-- Disabled states correct; no project → project commands disabled.
+- Disabled states correct; project-dependent commands are disabled with no project.
 - Build clean.
 
 ### File changes (Phase 6)
@@ -186,37 +186,35 @@ Goal: the visible menu bar and toolbar.
 
 ---
 
-## Phase 7 — Startup behavior & last-activity (Desktop)
+## Phase 7 — Startup launcher & older-project warning (Desktop)
 
-> **Schema-migration warning (D14):** When the app updates and a project file's schema version no longer matches the running app, surface a **modal** warning the user that the project needs migration. Detect the mismatch in the open path (`ProjectService.OpenAsync` / `IProjectSession.NeedsMigration`) and host the modal from the Desktop layer; Core stays dialog-free. Do not migrate without explicit user action. The actual per-file migration remains the on-demand operation deferred in D5.
+> **Older-project warning (D14):** When a user tries to open an older project, show a Desktop modal explaining that upgrading makes the file unavailable to older ShotLink versions. For these phases, show **Upgrade** disabled; wire **Cancel** to close the modal and leave the file unchanged and unopened. Implement the upgrade/migration operation later. Core stays dialog-free.
 >
-> **Modal specifics:** the modal body says something like, "This project file is from an older version and will need to be upgraded. By doing this you will not be able to open this project file in older versions of ShotLink." It has exactly **two buttons**:
-> - **Upgrade** (primary) — migrates the project file the user is trying to open, then proceeds to open it. This is the only action that mutates the file.
-> - **Cancel** — closes the modal and does nothing; the project is left unopened and the file is left untouched.
+> **Modal specifics:** exactly two buttons. **Upgrade** is visible but disabled for now. **Cancel** closes the modal; the project remains unopened and untouched.
 
-Goal: open to a blank (unsaved) project on startup; the app never auto-opens the last project.
+Goal: show the project launcher on every startup. Never auto-open the last project; let the user choose a recent project, open another project, create a project, or continue with no project open.
 
 ### Steps
-1. On startup, leave no project open — the UI starts at the "create a project" state.
+1. At each app startup, leave no project open and show the launcher once. Populate its recent-project list from `IRecentProjectStore`; enable New/Open actions after their handlers are wired. A successful New/Open closes the launcher and activates the project. The launcher does not reopen during that run; File menu commands handle subsequent project changes. Closing the launcher continues to the main window with no project open.
 2. Create a `Projects` folder under `%APPDATA%/Shotlink/` (`%APPDATA%/Shotlink/Projects`) to host default projects and serve as the default save location for new/Save-As projects. Figure out the exact path resolution (reuse the app-data location the app already uses for its database/logs).
 3. Wire the default save location into the Save/Save-As flow so new projects land in `Projects` by default.
 
 ### Acceptance
-- App starts with no project open every run (no last-project auto-reopen).
+- App shows the launcher once on every startup; recent projects are selectable and no project auto-opens. After New/Open, the launcher stays closed for that run.
+- File → Open Project filters to `.shotlink`; File → Open Recent exposes individual recent projects in a submenu.
+- The D14 older-project modal warns about backward incompatibility; Upgrade is disabled and Cancel closes without opening or changing the file.
 - New/Save-As projects default to the `Projects` folder under `%APPDATA%/Shotlink/`.
 - Users still create a project by choosing New/Open; no first-run conversion wizard.
 
-> **Deferred (not in scope now):** on-demand migration of an individual `.shotlink` file to a newer schema version. Defer until old data actually needs migrating; the migration infra (Phase 1) will make this possible without data loss.
+> **Deferred:** the operation behind Upgrade (migrating an individual `.shotlink` file). Keep Upgrade disabled until that operation is implemented.
 
 ---
 
 ## File-Level Change List (consolidated)
 
 **New Core files:** `IProjectSession`, `IProjectService`, `ProjectService`, `RecentProjectStore`, `ProjectExporter`, `PathResolver`, `ShotlinkProjectManifest` entity, EF Core `Migrations/` scaffold (Phase 1).
-**New Desktop files:** `NewProjectDialog`, `OpenProjectDialog`, `SaveAsDialog`, test file `PersistenceAcrossRestartTests`.
-**Modified:** `ServiceCollectionExtensions` (DI), `MainWindowViewModel` (compose ProjectBarViewModel), `App.axaml.cs` (startup load), `DatabaseService` (run `Migrate()` on open), `ProductionContext` + `FileEntry` (manifest + relative hint), `MainWindow.axaml` (Menu + Toolbar), tests/docs.
-
-> **Deferred (not in scope):** on-demand migration of an individual `.shotlink` file to a newer schema version. Defer until old data actually needs migrating; the Phase 1 migration infra makes it possible without data loss.
+**New Desktop files:** `NewProjectDialog`, `SaveAsDialog`, startup launcher and older-project warning modals (Phase 7); test file `PersistenceAcrossRestartTests`.
+**Modified:** `DesktopProjectDialogService` (filter Open Project picker to `.shotlink`), `ServiceCollectionExtensions` (DI), `MainWindowViewModel` (compose ProjectBarViewModel), `App.axaml.cs` (startup launcher), `DatabaseService` (run `Migrate()` on open), `ProductionContext` + `FileEntry` (manifest + relative hint), `MainWindow.axaml` (Menu + Toolbar), tests/docs.
 
 ---
 
@@ -227,7 +225,7 @@ Goal: open to a blank (unsaved) project on startup; the app never auto-opens the
 - **Migration infra (Phase 1):** a project DB created through the pipeline carries `__EFMigrationsHistory` (not `EnsureCreated`); `Migrate()` applies cleanly.
 - **Project lifecycle**: create/open/close/reopen; switch projects (no data leakage); save-as independence (edit both projects independently).
 - **Save As SQLite consistency**: no corruption after copy; original unchanged.
-- **Invalid/corrupt/incompatible project files**: rejected gracefully.
+- **Invalid/corrupt/future-version project files**: rejected gracefully; older-version projects show the D14 warning modal.
 - **Missing/moved media**: reported; re-point works.
 - **Failed writes/inaccessible locations**: reported; previous state preserved.
 - **Recent history**: add/validate/skip invalid entries.
@@ -250,7 +248,7 @@ Goal: open to a blank (unsaved) project on startup; the app never auto-opens the
 | WAL/journal copy safety | Verify actual mode; use Backup API or full three-file handling |
 | Connection lifetime | Short-lived contexts; no sharing across ops/tasks |
 | Path portability | Relative hints + resolution + missing/re-point reporting |
-| Migrations vs `EnsureCreated` | Adopt EF Core migrations for project DBs (Phase 1); scaffold baseline so new `.shotlink` files are future-migratable; `EnsureCreated` only for brand-new DBs/tests |
+| Migrations vs `EnsureCreated` | Adopt EF Core migrations for project DBs and tests (Phase 1); scaffold baseline so new `.shotlink` files are future-migratable |
 | Migration history not captured | Scaffold baseline migration from current model; add `RelativePathHint` as next migration; `Migrate()` per open project DB |
 | UI state during switch | Keep old project loadable until new loads; disable project commands mid-op |
 | Compiled bindings break build | Verify every new `x:DataType`; build after Phase 6 |
@@ -267,5 +265,5 @@ Goal: open to a blank (unsaved) project on startup; the app never auto-opens the
 - Save As creates an independent copy; original unchanged; no corruption.
 - Menu/toolbar share commands; shortcuts work; states correct.
 - Existing clip/shot workflows still function.
-- First run → blank screen; last project auto-reopens.
+- Every run → launcher; user chooses a recent project, opens/creates a project, or continues with none open. No last-project auto-open.
 - Build clean; tests pass.

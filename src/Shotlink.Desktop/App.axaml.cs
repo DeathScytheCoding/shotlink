@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -15,6 +16,7 @@ using Shotlink.Core.Logging;
 using Shotlink.Core.Projects;
 using Shotlink.Core.Services;
 using Shotlink.Core.ViewModels;
+using Shotlink.Desktop.Views.Dialogs;
 
 namespace Shotlink.Desktop;
 
@@ -96,17 +98,92 @@ public partial class App : Application
                 // Wire the Core project commands to the Desktop dialogs (New/Open/Save-As).
                 mainWindow.WireProjectDialogs(
                     Services.GetRequiredService<IDesktopProjectDialogService>());
+                // Wire the Core Show About command to the Desktop About dialog.
+                vm.ProjectBar.ShowAboutHandler = () =>
+                    new Views.Dialogs.AboutDialog().ShowDialog(mainWindow);
                 // Wire up the Desktop-side transient status bar auto-clear (10 seconds).
                 mainWindow.StartStatusBarAutoClear(vm);
-                // Load the persisted shots at startup so the list is populated immediately
-                // after the window is shown, addressing the "data not retained across
-                // restarts" UX gap. Any failure is surfaced through the shot list's status bar.
-                _ = vm.InitializeAsync();
+
+                // Show the launcher modal. No project is loaded at startup: the launcher always
+                // appears first and only opens a project once the user chooses New/Open. Once a
+                // project is chosen it is made the active session, which triggers
+                // SetProjectSessionAsync to repoint the shot list and load its shots.
+                ShowLauncherAsync(mainWindow, vm).GetAwaiter().GetResult();
                 desktop.MainWindow = mainWindow;
             }
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>
+    /// Shows the launcher modal on the given window. The launcher returns a <see cref="LauncherResult"/>
+    /// describing whether the user wants to create a new project, open an existing one, or cancel.
+    /// On create, the project is created and made active; on open, it is opened and made active; on
+    /// cancel the app simply shows the main window with no project loaded.
+    /// </summary>
+    private static async Task ShowLauncherAsync(Window owner, MainWindowViewModel vm)
+    {
+        var dialogService = Services.GetRequiredService<IDesktopProjectDialogService>();
+        var launcher = new LauncherModal();
+        launcher.NewProjectHandler = () => dialogService.ShowNewProjectDialogAsync(launcher);
+        launcher.OpenProjectHandler = () => dialogService.ShowOpenProjectDialogAsync(launcher);
+
+        LauncherResult result;
+        try
+        {
+            result = await launcher.ShowDialog<LauncherResult>(owner);
+        }
+        catch (Exception ex)
+        {
+            var logger = Services.GetRequiredService<ILogger<App>>();
+            logger.LogError(ex, "Failed to show the launcher modal.");
+            return;
+        }
+
+        var projectService = Services.GetRequiredService<IProjectService>();
+
+        switch (result.Action)
+        {
+            case LauncherResult.LauncherAction.Create:
+                if (string.IsNullOrWhiteSpace(result.Path))
+                    break;
+
+                var directory = Path.GetDirectoryName(result.Path);
+                var name = Path.GetFileNameWithoutExtension(result.Path);
+                var created = await projectService.CreateAsync(name, directory);
+                if (!created.Success)
+                {
+                    vm.ShowTransientStatus(created.Message ?? "Could not create the project.");
+                    return;
+                }
+
+                // CreateAsync fires ProjectChanged, which repoints the shot list via
+                // SetProjectSessionAsync.
+                vm.ShowTransientStatus(created.Message ?? "Project created.");
+                break;
+
+            case LauncherResult.LauncherAction.Open:
+                if (string.IsNullOrWhiteSpace(result.Path))
+                    break;
+
+                var opened = await projectService.OpenAsync(result.Path);
+                if (!opened.Success)
+                {
+                    vm.ShowTransientStatus(opened.Message ?? "Could not open the project.");
+                    return;
+                }
+
+                // OpenAsync fires ProjectChanged, which repoints the shot list via
+                // SetProjectSessionAsync.
+                vm.ShowTransientStatus(opened.Message ?? "Project opened.");
+                break;
+
+            case LauncherResult.LauncherAction.Cancel:
+            default:
+                // No project loaded; the main window is simply shown empty.
+                break;
+        }
     }
 
     private static Window CreateDatabaseInitializationErrorWindow(Exception exception)
