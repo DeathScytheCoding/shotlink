@@ -12,7 +12,7 @@ Phases 0–6 are complete. Phase 7 (startup launcher and older-project warning) 
 - The launcher offers recent projects and New/Open. Closing it continues with no project open.
 - Under File, **Open Project** opens a file picker filtered to `.shotlink` files. **Open Recent** is a submenu with one item per recent project. These remain available after the startup launcher closes.
 - Scanning requires an open project (D11).
-- For an older project, show the D14 warning that upgrading prevents opening it in older ShotLink versions. For now show Upgrade disabled; wire Cancel to close the modal without opening or changing the file. Implement migration later.
+- For an older project, show the D14 warning that upgrading prevents opening it in older ShotLink versions. Confirming Upgrade runs `ProjectService.UpgradeAsync()`, which migrates the file in place while the project stays open; Cancel reverts to the previous project.
 - Preserve per-operation commits, EF Core migrations for project files, and Save As through SQLite's backup-safe copy path. Do not reintroduce `EnsureCreated()` for project databases or the test database.
 
 ## Resume here

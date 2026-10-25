@@ -87,12 +87,6 @@
                     CornerRadius="6"
                     Margin="0,0,0,8"
                     Click="OnOpenProjectClicked"/>
-            <Button x:Name="CancelBtn"
-                    Content="Close"
-                    Padding="12,10"
-                    CornerRadius="6"
-                    IsCancel="True"
-                    Click="OnCancelClicked"/>
         </StackPanel>
     </Grid>
 </Window>

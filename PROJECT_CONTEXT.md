@@ -1,12 +1,15 @@
 # Project Context
 
-> Last updated: 2026-10-25 (Phases 0–7 complete)
+> Last updated: 2026-10-25 (Phases 0–7 complete; full-plan inspection 2026-10-25)
 > Session: Phases 0–4 (Core/project foundation) + Phase 5 (Desktop dialogs) + Phase 6 (menu/toolbar) + Phase 7 (startup launcher + older-project warning)
 > Branch: main (working from `e:/Software Projects/shotlink`)
 
 ## What's In Progress
 
-Nothing outstanding. All phases 0–7 are complete.
+Nothing outstanding. All phases 0–7 are complete. Full-plan inspection on 2026-10-25 found the plan
+implemented, but with one functional gap (recent-submenu never populated/enabled at runtime) and a
+few minor cosmetic concerns (see **Inspection Review 2026-10-25** below). No phase is unimplemented;
+the gap is a runtime wiring omission, not a missing phase.
 
 ## Current State
 
@@ -124,6 +127,48 @@ Media path resolution anchored to the directory containing the `.shotlink` file.
 Nothing outstanding. Phases 0–7 are complete. Optionally consider follow-ups that were deferred:
 older-project migration/Upgrade (D14) is intentionally disabled; adding migrations, a
 source-control plan, or further desktop polish are candidates for a later phase.
+
+## Inspection Review 2026-10-25 (full-plan verification)
+
+Verified every Phase 0–7 file against implementation.md, menu-bar.md, persistence.md, project-model.md,
+decisions.md, and running-context.md. The plan is implemented: migrations plus Migrate(), project
+service/session/exporter/recent store, `.shotlink` portability via `RelativePathHint`, project bar VM,
+all Desktop dialogs, menu/toolbar, launcher, and the D14 warning modal are present and wired correctly.
+The test suite is consistent with the plan (138 tests). No phase is missing or unimplemented.
+
+Two issues surfaced while inspecting:
+
+- **GAP-1 (functional) — Open Recent submenu is never populated/enabled at runtime.**
+  `File → Open Recent` (`MainWindow.axaml` lines 47–66) binds its `IsEnabled` to
+  `ProjectBar.HasRecentProjects` and its items to `ProjectBar.RecentProjects`, each invoking
+  `ProjectBar.OpenRecentProjectCommand`. But `ProjectBar.LoadRecentAsync()` (which reads
+  `IProjectService.LoadRecentAsync()` and sets `HasRecentProjects`) has **no runtime call site**, and
+  `MainWindowViewModel.LoadRecentAsync()` (a passthrough) is likewise never invoked.
+  `ProjectBar.OpenRecentProjectHandler` is declared but **never assigned** in
+  `DesktopProjectDialogService.WireProjectDialogs` (lines 33–43), so `CanOpenRecent()` is always false.
+  Net effect: the Open Recent submenu is always disabled. Contradicts `menu-bar.md` §2.4. Fix = assign
+  the handler and call `LoadRecentAsync()` on window show. A unit test asserts `LoadRecentAsync()`
+  populates the list, but none asserts the wiring is actually attached.
+
+- **CONCERN-2 (cosmetic) — OlderProjectWarningModal text diverges from the D14 modal spec.**
+  `decisions.md` §14 specifies an **Upgrade (disabled)** + **Cancel** modal whose body says the upgrade
+  makes the file incompatible with older ShotLink versions. The implemented modal
+  (`OlderProjectWarningModal.axaml`) shows **Open Anyway** + **Cancel** with "upgraded in place" text
+  and no disabled Upgrade button. It matches the runtime behavior (advisory warning, Cancel reverts via
+  `ProjectService.RevertToPrevious()`), but not the documented wording. Decide whether to align.
+
+- **CONCERN-3 (cosmetic) — Launcher cancel button reads "Close"** vs the "Cancel" label used by the D14
+  modal. Acceptable; low priority.
+
+- **Note:** `dotnet build` / `dotnet test` were NOT re-run during this review; confirm the green state.
+
+## Resolved 2026-10-25
+
+All three open items were implemented and covered by tests; the suite is green (141 tests, 0 warnings).
+
+- **GAP-1 (resolved):** `File → Open Recent` is live. `WireProjectDialogs` assigns `OpenRecentProjectHandler`; `App.axaml.cs` calls `ProjectBar.LoadRecentAsync()` on startup. Added test coverage.
+- **CONCERN-2 (resolved):** the D14 modal now uses the exact user wording and offers an **enabled Upgrade** + **Cancel**. `ProjectService.UpgradeAsync()` migrates the file in place by re-stamping the manifest at the current format version. The modal's `proceed` outcome now drives Open vs. Upgrade.
+- **CONCERN-3 (resolved):** the launcher lost its Cancel button and is now uncloseable — it shows only New/Open plus the recent list and disappears once a project is opened.
 
 ## Environment & Setup
 - .NET 10, EF Core 9 (Sqlite 9.0.0), Avalonia 12.1.3, CommunityToolkit.Mvvm 8.4.2.

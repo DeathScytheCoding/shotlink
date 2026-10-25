@@ -5,19 +5,20 @@ namespace Shotlink.Desktop.Views.Dialogs;
 
 /// <summary>
 /// Modal shown before opening a project whose store predates this app's migration system (a
-/// legacy project). It is advisory only: the user can still open the project or cancel. Returns
-/// <c>true</c> when the user chooses to open it, <c>false</c> when they cancel.
+/// legacy project). It warns that upgrading makes the file unavailable to older ShotLink versions.
+/// Returning <c>true</c> upgrades the store in place (the project stays open); <c>false</c> cancels
+/// and reverts to the previous project.
 /// </summary>
 public partial class OlderProjectWarningModal : Window
 {
     public OlderProjectWarningModal()
     {
         InitializeComponent();
-        OpenAnywayButton.Click += OnOpenAnywayClicked;
+        UpgradeButton.Click += OnUpgradeClicked;
         CancelButton.Click += OnCancelClicked;
     }
 
-    private void OnOpenAnywayClicked(object? sender, RoutedEventArgs e)
+    private void OnUpgradeClicked(object? sender, RoutedEventArgs e)
     {
         Close(true);
     }

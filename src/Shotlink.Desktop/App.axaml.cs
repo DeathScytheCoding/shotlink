@@ -101,6 +101,11 @@ public partial class App : Application
                 // Wire the Core Show About command to the Desktop About dialog.
                 vm.ProjectBar.ShowAboutHandler = () =>
                     new Views.Dialogs.AboutDialog().ShowDialog(mainWindow);
+                // Populate the File -> Open Recent submenu once (reads recent projects and
+                // enables the menu when there are any). Fire-and-forget; the view model updates
+                // the bound submenu after it finishes.
+                _ = vm.ProjectBar.LoadRecentAsync();
+
                 // Wire up the Desktop-side transient status bar auto-clear (10 seconds).
                 mainWindow.StartStatusBarAutoClear(vm);
 

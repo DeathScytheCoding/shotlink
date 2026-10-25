@@ -1,10 +1,10 @@
 # Current State
 
-Last updated: 2026-10-24
+Last updated: 2026-10-25
 
 ## Progress
 
-Phases 0–6 are complete. Phase 7 remains. Treat Phases 5–7 as one Desktop UI block; that block is incomplete until Phase 7 is finished.
+Phases 0–7 are complete. A follow-up run (2026-10-25) resolved the open-decisions from the full-plan review: Open Recent wiring (GAP-1), in-place project-file upgrade (CONCERN-2), and launcher hardening (CONCERN-3). Open decisions are recorded in `implementation.md` and `decisions.md`; all are implemented and covered by tests.
 
 ## Architecture
 
@@ -14,11 +14,11 @@ Phases 0–6 are complete. Phase 7 remains. Treat Phases 5–7 as one Desktop UI
 - Media paths use absolute identity plus `RelativePathHint` for project portability. Save As uses SQLite-safe export.
 - Phase 5 dialogs and Phase 6 File/Edit/View/Help menu and toolbar are complete. File → Open Project uses a `.shotlink`-filtered file picker; File → Open Recent is a project submenu.
 
-## Phase 7 remaining
+## Phase 7 complete (all resolved 2026-10-25)
 
-- Show the launcher once on every app startup, with recent projects and working New/Open actions. Never auto-open the last project. After New/Open succeeds, keep the launcher closed for that app run; use File commands afterward. Closing the launcher leaves no project open.
-- The launcher is currently called at startup, but `App.axaml.cs` creates it without an `IRecentProjectStore`; its constructor disables New/Open and startup does not refresh those buttons after wiring handlers. Finish this wiring and add coverage.
-- For older project files, show the D14 warning that upgrading prevents opening them in older ShotLink versions. Show Upgrade disabled for now; Cancel closes without opening or changing the file. Implement migration later.
+- **Launcher:** shown once per app run with recent projects and working New/Open actions. Never auto-opens the last project. After New/Open succeeds it stays closed for the run; File commands switch projects. The launcher is now uncloseable — it removed its Cancel button (CONCERN-3).
+- **Open Recent (GAP-1):** `File → Open Recent` is wired. `App.axaml.cs` now creates the launcher with an `IRecentProjectStore`, `WireProjectDialogs` assigns the Open Recent handler, and `ProjectBar.LoadRecentAsync()` is called at startup so the submenu enables when there are recent projects.
+- **In-place upgrade (CONCERN-2):** opening an older `.shotlink` shows the D14 warning ("You are trying to open a project from an older version. If you choose to upgrade it, you will not be able to open it in older versions.") with **Cancel** and an **enabled Upgrade** button. Confirming Upgrade runs `ProjectService.UpgradeAsync()`, which re-stamps the manifest at the current format version and applies pending migrations in place while the project stays open. `IProjectResult.IsLegacyStore` no longer gates the flow.
 - Use `%APPDATA%/Shotlink/Projects` as the default project location for New/Save As.
 
 ## References

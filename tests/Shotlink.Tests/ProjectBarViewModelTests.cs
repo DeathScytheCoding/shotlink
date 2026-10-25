@@ -297,4 +297,46 @@ public sealed class ProjectBarViewModelTests
         Assert.Single(vm.RecentProjects);
         Assert.Equal(@"C:\recent\One.shotlink", vm.RecentProjects[0].Path);
     }
+
+    [Fact]
+    public async Task OpenProject_CallsUpgrade_WhenLegacyWarningConfirmed()
+    {
+        var projectService = Substitute.For<IProjectService>();
+        var session = Substitute.For<IProjectSession>();
+        projectService.ActiveProject.Returns(session);
+
+        projectService.OpenAsync(Arg.Any<string>()).Returns(
+            IProjectResult.OkLegacy(session, "Opened."));
+        projectService.UpgradeAsync().Returns(IProjectResult.Ok(session, "Upgraded."));
+
+        var vm = new ProjectBarViewModel(projectService, NullLogger<ProjectBarViewModel>.Instance);
+        vm.OpenProjectHandler = () => Task.FromResult<string?>(@"C:\legacy\Legacy.shotlink");
+        vm.ShowLegacyProjectWarning = _ => Task.FromResult(true);
+
+        await vm.OpenProject();
+
+        await projectService.Received().UpgradeAsync();
+        Assert.Contains("Upgraded", vm.StatusBarMessage);
+    }
+
+    [Fact]
+    public async Task OpenProject_Reverts_WhenLegacyWarningCancelled()
+    {
+        var projectService = Substitute.For<IProjectService>();
+        var session = Substitute.For<IProjectSession>();
+        projectService.ActiveProject.Returns(session);
+
+        projectService.OpenAsync(Arg.Any<string>()).Returns(
+            IProjectResult.OkLegacy(session, "Opened."));
+
+        var vm = new ProjectBarViewModel(projectService, NullLogger<ProjectBarViewModel>.Instance);
+        vm.OpenProjectHandler = () => Task.FromResult<string?>(@"C:\legacy\Legacy.shotlink");
+        vm.ShowLegacyProjectWarning = _ => Task.FromResult(false);
+
+        await vm.OpenProject();
+
+        projectService.Received().RevertToPrevious();
+        await projectService.DidNotReceive().UpgradeAsync();
+        Assert.Contains("cancelled", vm.StatusBarMessage);
+    }
 }

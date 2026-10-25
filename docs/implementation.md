@@ -202,7 +202,7 @@ Goal: show the project launcher on every startup. Never auto-open the last proje
 ### Acceptance
 - App shows the launcher once on every startup; recent projects are selectable and no project auto-opens. After New/Open, the launcher stays closed for that run.
 - File → Open Project filters to `.shotlink`; File → Open Recent exposes individual recent projects in a submenu.
-- The D14 older-project modal warns about backward incompatibility; Upgrade is disabled and Cancel closes without opening or changing the file.
+- The D14 older-project modal warns about backward incompatibility and offers an **enabled Upgrade** + **Cancel**. Confirming Upgrade runs `ProjectService.UpgradeAsync()`, which migrates the file in place (re-stamps the manifest at the current format version and applies pending migrations) while the project stays open. Cancel reverts to the previous project.
 - New/Save-As projects default to the `Projects` folder under `%APPDATA%/Shotlink/`.
 - Users still create a project by choosing New/Open; no first-run conversion wizard.
 

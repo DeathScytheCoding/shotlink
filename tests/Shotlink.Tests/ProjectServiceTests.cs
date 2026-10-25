@@ -174,6 +174,35 @@ public sealed class ProjectServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task UpgradeAsync_UpgradesLegacyStoreInPlace()
+    {
+        var path = Path.Combine(_tempDir, "LegacyUpgrade.shotlink");
+        var options = NewProjectOptions(path);
+
+        // Legacy store: schema + migration history but no manifest row.
+        using var ctx = new ProductionContext(options);
+        ctx.Database.Migrate();
+        ctx.Shots.Add(new Shot { Name = "Legacy" });
+        ctx.SaveChanges();
+
+        var svc = CreateProjectService();
+        var opened = await svc.OpenAsync(path);
+        Assert.True(opened.Success);
+        Assert.True(opened.IsLegacyStore);
+
+        var upgrade = await svc.UpgradeAsync();
+
+        Assert.True(upgrade.Success);
+        // The upgrade rewrites the file on disk to the current format, so the store is clean.
+        Assert.False(upgrade.Session!.IsDirty);
+
+        // The manifest now exists at the current format version, so the store is no longer legacy.
+        await using var probe = new ProductionContext(NewProjectOptions(path));
+        var manifest = await probe.ProjectManifests.FirstAsync();
+        Assert.Equal(ShotlinkProjectManifest.CurrentFormatVersion, manifest.FormatVersion);
+    }
+
+    [Fact]
     public async Task OpenAsync_InvalidFileReturnsFailure()
     {
         var path = Path.Combine(_tempDir, "not-a-db.txt");

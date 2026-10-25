@@ -425,7 +425,8 @@ public partial class ProjectBarViewModel : BaseViewModel
             var result = await _projectService.OpenAsync(path);
 
             // D14: For legacy stores, warn the user before continuing. If they cancel, revert to the
-            // previous project (OpenAsync already switched on success).
+            // previous project (OpenAsync already switched on success). If they confirm, upgrade the
+            // store in place (the project stays open).
             if (result.Success && result.IsLegacyStore && ShowLegacyProjectWarning is not null)
             {
                 var proceed = await ShowLegacyProjectWarning(result);
@@ -433,6 +434,13 @@ public partial class ProjectBarViewModel : BaseViewModel
                 {
                     _projectService.RevertToPrevious();
                     ShowTransientStatus("Open cancelled.");
+                    return;
+                }
+
+                if (proceed)
+                {
+                    var upgrade = await _projectService.UpgradeAsync();
+                    ShowTransientStatus(upgrade.Message ?? "Project upgraded.");
                     return;
                 }
             }

@@ -40,6 +40,9 @@ public partial class MainWindow : Window
         vm.ProjectBar.OpenProjectHandler = () => dialogService.ShowOpenProjectDialogAsync(this);
         vm.ProjectBar.SaveAsProjectHandler = () => dialogService.ShowSaveAsDialogAsync(this);
         vm.ProjectBar.ShowLegacyProjectWarning = OnLegacyProjectWarningAsync;
+        // Open Recent uses the same file picker as Open Project; it is populated via
+        // ProjectBar.LoadRecentAsync() so the submenu is enabled when there are recent projects.
+        vm.ProjectBar.OpenRecentProjectHandler = () => dialogService.ShowOpenProjectDialogAsync(this);
     }
 
     /// <summary>

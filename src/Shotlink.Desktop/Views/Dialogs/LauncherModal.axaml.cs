@@ -166,8 +166,4 @@ public partial class LauncherModal : Window
         }
     }
 
-    private void OnCancelClicked(object? sender, RoutedEventArgs e)
-    {
-        Close(LauncherResult.Cancel());
-    }
 }

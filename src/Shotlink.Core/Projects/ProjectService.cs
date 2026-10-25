@@ -154,6 +154,34 @@ public sealed class ProjectService : IProjectService
     }
 
     /// <inheritdoc />
+    public async Task<IProjectResult> UpgradeAsync()
+    {
+        if (_activeProject is null)
+            return IProjectResult.Fail("No project is open.");
+
+        var path = _activeProject.ProjectPath!;
+
+        try
+        {
+            // StampManifest re-applies pending migrations and rewrites the manifest at the current
+            // format version, making the file self-describing for this app. The project stays open and
+            // its identity (ProjectId/path) is preserved; only the on-disk store is upgraded.
+            _exporter.StampManifest(path, _activeProject.ProjectId, _activeProject.Name);
+
+            // The upgrade rewrites the file; clear the dirty flag so the freshly-migrated store is not
+            // reported as having unsaved changes.
+            _activeProject.ClearDirty();
+
+            return IProjectResult.Ok(_activeProject, $"Upgraded project '{_activeProject.Name}' to the current format.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to upgrade project {Path}.", path);
+            return IProjectResult.Fail($"Could not upgrade project: {ex.Message}", ex);
+        }
+    }
+
+    /// <inheritdoc />
     public async Task CloseAsync()
     {
         _activeProject = null;

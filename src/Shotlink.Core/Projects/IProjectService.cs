@@ -37,6 +37,15 @@ public interface IProjectService
     Task<IProjectResult> OpenAsync(string path);
 
     /// <summary>
+    /// Upgrades the active project's store in place to the current format version by re-stamping its
+    /// manifest (and applying pending migrations). The project stays open and becomes the active
+    /// session; its <see cref="IProjectSession.ProjectId"/> and path are preserved. Used by the D14
+    /// older-project upgrade flow, where the user confirms the upgrade after being warned that the
+    /// file will no longer be openable in older ShotLink versions.
+    /// </summary>
+    Task<IProjectResult> UpgradeAsync();
+
+    /// <summary>
     /// Reverts to the previously active project after a cancelled legacy-store open (the D14
     /// warning path). A no-op when there is no prior project.
     /// </summary>

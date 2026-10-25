@@ -180,4 +180,4 @@ The launcher appears once per app run. After the user opens or creates a project
 ### Notes for later phases
 - Detection belongs in the open path (`ProjectService.OpenAsync` / `IProjectSession`): compare the project's stored manifest format version (or the DB's applied-migration marker) against the app's expected version and expose an `NeedsMigration` flag.
 - The modal itself is Desktop-only (Phase 7): Core reports an older/incompatible project; Desktop hosts the modal.
-- Later, enable Upgrade and implement the per-file migration before opening the project. D14's warning and Cancel behavior are in scope now; migration is deferred.
+- **Upgrade (2026-10-25):** Upgrade is now enabled and wired. `ProjectService.UpgradeAsync()` migrates the file in place by re-stamping the manifest at the current format version (via `ProjectExporter.StampManifest`, which runs `MigrateAsync()` and rewrites the manifest row). The project stays open; its identity (ProjectId/path) is preserved and the dirty flag is cleared. The modal returns a `proceed` outcome; `false` reverts via `ProjectService.RevertToPrevious()` (Cancel), `true` calls `UpgradeAsync()` then continues.
