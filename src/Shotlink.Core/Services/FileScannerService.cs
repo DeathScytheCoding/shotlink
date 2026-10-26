@@ -69,7 +69,8 @@ public sealed class FileScannerService : IFileScannerService
     public async Task<IReadOnlyList<FileEntry>> ScanFolderAsync(
         string folderPath,
         CancellationToken cancellationToken = default,
-        string? projectRoot = null)
+        string? projectRoot = null,
+        DbContextOptions<ProductionContext>? databaseOptions = null)
     {
         if (string.IsNullOrWhiteSpace(folderPath))
         {
@@ -85,13 +86,58 @@ public sealed class FileScannerService : IFileScannerService
             throw new DirectoryNotFoundException($"The folder does not exist or is not a directory: {absolutePath}.");
         }
 
-        var entries = new List<FileEntry>();
-
         // Recursively enumerate files without following symlinks/reparse points
         // to prevent infinite directory traversal.
         var files = EnumerateVideoFiles(absolutePath, cancellationToken)
             .OrderBy(f => f, StringComparer.Ordinal)
             .ToArray();
+
+        return await ScanFilesCoreAsync(files, cancellationToken, projectRoot, databaseOptions ?? _dbOptions);
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<FileEntry>> ScanFilesAsync(
+        IEnumerable<string> filePaths,
+        CancellationToken cancellationToken,
+        string? projectRoot,
+        DbContextOptions<ProductionContext> databaseOptions)
+    {
+        var files = filePaths
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .Select(Path.GetFullPath)
+            .Where(path => SupportedVideoExtensions.Contains(Path.GetExtension(path)) && File.Exists(path))
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .ToArray();
+
+        return ScanFilesCoreAsync(files, cancellationToken, projectRoot, databaseOptions);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<FileEntry>> LoadFilesAsync(
+        DbContextOptions<ProductionContext> databaseOptions,
+        string? projectRoot,
+        CancellationToken cancellationToken = default)
+    {
+        await using var context = new ProductionContext(databaseOptions);
+        var entries = await context.FileEntries
+            .AsNoTracking()
+            .OrderBy(entry => entry.FileName)
+            .ToListAsync(cancellationToken);
+
+        foreach (var entry in entries)
+            entry.IsUnavailable = entry.IsMissing(projectRoot);
+
+        return entries;
+    }
+
+    private async Task<IReadOnlyList<FileEntry>> ScanFilesCoreAsync(
+        IReadOnlyCollection<string> files,
+        CancellationToken cancellationToken,
+        string? projectRoot,
+        DbContextOptions<ProductionContext> databaseOptions)
+    {
+        var entries = new List<FileEntry>();
 
         // Hoist ffprobe resolution to once per scan rather than once per file.
         var ffprobePath = FindFfprobe();
@@ -99,7 +145,10 @@ public sealed class FileScannerService : IFileScannerService
         // Open a single context and prefetch existing FileEntries once, keyed by normalized
         // absolute path, so the per-file loop never opens a database connection. The context is
         // held for the whole scan so the final persist is a single SaveChanges call.
-        await using var context = new ProductionContext(_dbOptions);
+        // The active project's options target its .shotlink file. The constructor options remain
+        // as a fallback for existing standalone scanner callers and tests; the desktop workflow
+        // always passes the currently opened project's options.
+        await using var context = new ProductionContext(databaseOptions);
         var paths = files.Select(NormalizePath).Distinct().ToList();
         var existingIds = new HashSet<Guid>();
         var existingByPath = new Dictionary<string, FileEntry>(StringComparer.Ordinal);
@@ -127,6 +176,9 @@ public sealed class FileScannerService : IFileScannerService
         }
 
         await SaveAsync(entries, existingIds, context, cancellationToken, projectRoot);
+
+        foreach (var entry in entries)
+            entry.IsUnavailable = entry.IsMissing(projectRoot);
  
          return entries;
      }

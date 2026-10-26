@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Shotlink.Core.Entities;
 using Shotlink.Core.Services;
@@ -173,7 +174,10 @@ public partial class FolderBrowserViewModel : BaseViewModel
      /// moved. The scan runs off the UI thread. <paramref name="projectRoot"/> is the project's
      /// directory; when null/empty the scan still runs but cannot stamp a portable relative hint.
      /// </summary>
-     public async Task ScanFolderWithHintAsync(string path, string? projectRoot)
+     public async Task ScanFolderWithHintAsync(
+         string path,
+         string? projectRoot,
+         DbContextOptions<ProductionContext>? databaseOptions = null)
      {
          if (string.IsNullOrWhiteSpace(path))
          {
@@ -201,7 +205,7 @@ public partial class FolderBrowserViewModel : BaseViewModel
          try
          {
              var entries = await Task.Run(() =>
-                 _scanner.ScanFolderAsync(path, token, projectRoot), token);
+                 _scanner.ScanFolderAsync(path, token, projectRoot, databaseOptions), token);
  
              if (token.IsCancellationRequested)
              {
@@ -239,6 +243,92 @@ public partial class FolderBrowserViewModel : BaseViewModel
              }
          }
      }
+
+    /// <summary>Loads the media entries persisted in the active project and marks unavailable paths.</summary>
+    public async Task LoadProjectFilesAsync(
+        DbContextOptions<ProductionContext> databaseOptions,
+        string? projectRoot)
+    {
+        try
+        {
+            var entries = await _scanner.LoadFilesAsync(databaseOptions, projectRoot);
+            ReplaceScannedFiles(entries);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to load media entries from the active project.");
+            RaiseStatus($"Could not load project media: {ex.Message}");
+        }
+    }
+
+    /// <summary>Clears the in-memory media list when no project is active.</summary>
+    public void ClearProjectFiles() => ReplaceScannedFiles(Array.Empty<FileEntry>());
+
+    /// <summary>Adds selected video files to the active project and persists their metadata.</summary>
+    public async Task AddVideoFilesAsync(
+        IReadOnlyList<string> filePaths,
+        string? projectRoot,
+        DbContextOptions<ProductionContext> databaseOptions)
+    {
+        if (filePaths.Count == 0)
+            return;
+
+        if (_scanCts is not null)
+        {
+            RaiseStatus("Wait for the current media scan to finish first.");
+            return;
+        }
+
+        var myCts = new CancellationTokenSource();
+        _scanCts = myCts;
+        IsScanning = true;
+        CanScan = false;
+        RaiseStatus("Adding media files...");
+
+        try
+        {
+            var added = await Task.Run(
+                () => _scanner.ScanFilesAsync(filePaths, myCts.Token, projectRoot, databaseOptions),
+                myCts.Token);
+            if (myCts.IsCancellationRequested)
+                throw new OperationCanceledException(myCts.Token);
+
+            var entries = await _scanner.LoadFilesAsync(databaseOptions, projectRoot, myCts.Token);
+            ReplaceScannedFiles(entries);
+            RaiseStatus(added.Count > 0
+                ? $"Added {added.Count} media file(s) to the project."
+                : "No supported video files were selected.");
+        }
+        catch (OperationCanceledException)
+        {
+            RaiseStatus("Adding media files was cancelled.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to add selected media files.");
+            RaiseStatus($"Could not add media files: {ex.Message}");
+        }
+        finally
+        {
+            var previous = Interlocked.CompareExchange(ref _scanCts, null, myCts);
+            if (ReferenceEquals(previous, myCts))
+            {
+                myCts.Dispose();
+                IsScanning = false;
+                CanScan = true;
+            }
+        }
+    }
+
+    private void ReplaceScannedFiles(IEnumerable<FileEntry> entries)
+    {
+        ScannedFiles.Clear();
+        foreach (var entry in entries)
+            ScannedFiles.Add(entry);
+
+        HasFiles = ScannedFiles.Count > 0;
+        SelectedFile = null;
+    }
  
      /// <summary>
      /// Cancels the in-progress scan, if any. Thread-safe: a concurrent re-entry guard

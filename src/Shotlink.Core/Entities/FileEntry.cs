@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace Shotlink.Core.Entities;
 
@@ -62,6 +63,10 @@ public class FileEntry
     /// "use the absolute <see cref="FilePath"/>". Populated on Save As and on re-point.
     /// </summary>
     public string? RelativePathHint { get; set; }
+
+    /// <summary>Gets or sets whether the referenced media file is currently unavailable.</summary>
+    [NotMapped]
+    public bool IsUnavailable { get; set; }
  
      /// <summary>
      /// Gets the clips that reference this file entry.

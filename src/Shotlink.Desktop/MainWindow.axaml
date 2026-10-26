@@ -23,7 +23,7 @@
         <helpers:InverseBooleanConverter x:Key="InverseBoolToVis"/>
         <helpers:StatusToBadgeBrushConverter x:Key="StatusBadge"/>
         <helpers:PathExistsToBooleanConverter x:Key="PathExistsToBool"/>
-                <helpers:ScanButtonTextConverter x:Key="ScanButtonText"/>
+                <helpers:FileMissingToBrushConverter x:Key="FileMissingBrush"/>
 
                 <!-- Input gestures for menu accelerators -->
                 <KeyGesture x:Key="NewGesture">Ctrl+N</KeyGesture>
@@ -133,32 +133,11 @@
             <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto,*" Margin="8">
                 <TextBlock Grid.Row="0" Text="Media Files" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4"/>
 
-                <!-- Toolbar: folder path + Browse + Scan -->
-                <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto">
-                                    <TextBox Grid.Column="0"
-                                             Text="{Binding FolderBrowser.FolderPathInput}"
-                                             PlaceholderText="Enter or browse for a folder..."
-                                             VerticalAlignment="Center"
-                                             Margin="0,0,4,0"/>
-                                    <Button Grid.Column="1"
-                                            Content="Browse…"
-                                            Padding="12,4"
-                                            Margin="0,0,4,0"
-                                            Click="OnBrowseFolderClicked"/>
-                                    <!--
-                                        A single button that toggles its label between "Scan Folder" and
-                                        "Cancel Scan" based on IsScanning. Keeping one button in its own
-                                        grid column avoids the previous two-button layout where both
-                                        collapsed into the same column and overlapped.
-                                    -->
-                                    <Button Grid.Column="2"
-                                            Padding="12,4"
-                                            Margin="0,0,0,0"
-                                            Command="{Binding ToggleScanCommand}"
-                                            CommandParameter="{Binding FolderBrowser.FolderPathInput}"
-                                            ToolTip.Tip="Scan the folder for video files. While a scan is running, this button cancels it."
-                                            Content="{Binding FolderBrowser.IsScanning, Converter={StaticResource ScanButtonText}}"/>
-                                </Grid>
+                <Button Grid.Row="1"
+                        Content="Add Video Files…"
+                        Padding="12,4"
+                        HorizontalAlignment="Left"
+                        Click="OnAddVideoFilesClicked"/>
 
                 <!-- Scanned files list -->
                 <Border Grid.Row="2"
@@ -177,11 +156,20 @@
                             <ListBox.ItemTemplate>
                                 <DataTemplate x:DataType="entities:FileEntry">
                                     <Grid ColumnDefinitions="*,Auto,Auto,Auto">
-                                        <TextBlock Grid.Column="0"
-                                                   Text="{Binding FileName}"
-                                                   FontWeight="SemiBold"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   Margin="0,0,12,0"/>
+                                        <Grid Grid.Column="0" ColumnDefinitions="*,Auto" Margin="0,0,12,0">
+                                            <TextBlock Grid.Column="0"
+                                                       Text="{Binding FileName}"
+                                                       Foreground="{Binding IsUnavailable, Converter={StaticResource FileMissingBrush}}"
+                                                       FontWeight="SemiBold"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="File missing"
+                                                       Grid.Column="1"
+                                                       Foreground="#DC2626"
+                                                       FontSize="11"
+                                                       Margin="8,0,0,0"
+                                                       VerticalAlignment="Center"
+                                                       IsVisible="{Binding IsUnavailable}"/>
+                                        </Grid>
                                         <TextBlock Grid.Column="1"
                                                    Text="{Binding Duration, Converter={StaticResource DurationText}}"
                                                    Opacity="0.75"
@@ -199,7 +187,7 @@
                         </ListBox>
 
                         <!-- Empty state: no files scanned yet -->
-                        <TextBlock Text="No video files yet.&#10;Select a folder and click “Scan Folder”."
+                        <TextBlock Text="No video files yet.&#10;Click “Add Video Files…” to add clips to this project."
                                    IsVisible="{Binding FolderBrowser.HasFiles, Converter={StaticResource InverseBoolToVis}}"
                                    HorizontalAlignment="Center"
                                    VerticalAlignment="Center"

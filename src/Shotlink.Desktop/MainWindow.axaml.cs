@@ -9,6 +9,7 @@ using Shotlink.Core.ViewModels;
 using Shotlink.Desktop.Views.Dialogs;
 using System;
 using System.ComponentModel;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace Shotlink.Desktop;
@@ -94,23 +95,29 @@ public partial class MainWindow : Window
         vm.ShowTransientStatus(string.Empty);
     }
 
-    // --- Folder picker (UI-specific: requires the top-level StorageProvider) ---
+    // --- Media file picker (UI-specific: requires the top-level StorageProvider) ---
 
-    private async void OnBrowseFolderClicked(object? sender, RoutedEventArgs e)
+    private async void OnAddVideoFilesClicked(object? sender, RoutedEventArgs e)
     {
         var topLevel = TopLevel.GetTopLevel(this);
-        if (topLevel is null)
-        {
+        if (topLevel is null || DataContext is not MainWindowViewModel vm)
             return;
-        }
 
-        var folders = await topLevel.StorageProvider.OpenFolderPickerAsync(
-            new FolderPickerOpenOptions { AllowMultiple = false });
-
-        if (folders is { Count: > 0 } && DataContext is MainWindowViewModel vm)
+        var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            vm.FolderBrowser.FolderPathInput = folders[0].Path.LocalPath;
-        }
+            Title = "Add Video Files to Project",
+            AllowMultiple = true,
+            FileTypeFilter = new[]
+            {
+                new FilePickerFileType("Video Files")
+                {
+                    Patterns = new[] { "*.mp4", "*.mov", "*.mxf", "*.avi", "*.mkv", "*.webm", "*.m4v" },
+                },
+            },
+        });
+
+        if (files.Count > 0)
+            await vm.AddVideoFilesAsync(files.Select(file => file.Path.LocalPath).ToArray());
     }
 
     // --- Add Shot dialog (UI-specific: modal window) ---

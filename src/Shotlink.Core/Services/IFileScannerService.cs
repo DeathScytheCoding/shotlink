@@ -1,3 +1,6 @@
+using Microsoft.EntityFrameworkCore;
+using Shotlink.Core.Entities;
+
 namespace Shotlink.Core.Services;
 
 /// <summary>
@@ -15,9 +18,25 @@ public interface IFileScannerService
     /// persisted FileEntry's <see cref="Entities.FileEntry.RelativePathHint"/> is populated so the
     /// clip resolves relative to the project file even if the project (with its media) is moved.
     /// </param>
+    /// <param name="databaseOptions">The active project's database options. Production scans pass
+    /// the opened project's options so FileEntry records are saved in that project's .shotlink file.</param>
     /// <returns>The list of FileEntry records discovered or updated.</returns>
     Task<IReadOnlyList<Entities.FileEntry>> ScanFolderAsync(
         string folderPath,
         CancellationToken cancellationToken = default,
-        string? projectRoot = null);
+        string? projectRoot = null,
+        DbContextOptions<ProductionContext>? databaseOptions = null);
+
+    /// <summary>Scans and persists only the selected video files to the active project database.</summary>
+    Task<IReadOnlyList<Entities.FileEntry>> ScanFilesAsync(
+        IEnumerable<string> filePaths,
+        CancellationToken cancellationToken,
+        string? projectRoot,
+        DbContextOptions<ProductionContext> databaseOptions);
+
+    /// <summary>Loads media entries already saved in the specified project database.</summary>
+    Task<IReadOnlyList<Entities.FileEntry>> LoadFilesAsync(
+        DbContextOptions<ProductionContext> databaseOptions,
+        string? projectRoot,
+        CancellationToken cancellationToken = default);
 }

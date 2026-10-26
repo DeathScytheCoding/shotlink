@@ -168,6 +168,7 @@ public partial class MainWindowViewModel : BaseViewModel
         if (session is null)
         {
             ShotList.ClearShots();
+            FolderBrowser.ClearProjectFiles();
             return;
         }
 
@@ -175,7 +176,9 @@ public partial class MainWindowViewModel : BaseViewModel
             return;
 
         ShotList.DbOptions = session.Options;
-        await ShotList.LoadShotsAsync();
+        await Task.WhenAll(
+            ShotList.LoadShotsAsync(),
+            FolderBrowser.LoadProjectFilesAsync(session.Options, session.ProjectRoot));
     }
 
     private void OnDirtyChanged()
@@ -247,10 +250,9 @@ public partial class MainWindowViewModel : BaseViewModel
     }
  
      /// <summary>
-     /// Toggles the folder scan, threading the active project's root through to the scanner so
-     /// discovered FileEntries get a portable relative hint. Bound to the folder panel's toggle
-     /// button. This is a synchronous command so the bound button is never disabled by the
-     /// command's CanExecute state — unlike the async scan, which would gray out the button.
+    /// Toggles the folder scan, threading the active project's directory and database options
+    /// through to the scanner. Discovered FileEntries are therefore persisted to the opened
+    /// project's .shotlink file. Bound to the folder panel's toggle button.
      /// </summary>
      [RelayCommand]
      public void ToggleScan(string? path)
@@ -261,8 +263,28 @@ public partial class MainWindowViewModel : BaseViewModel
              return;
          }
 
-         _ = FolderBrowser.ScanFolderWithHintAsync(path, ProjectRoot);
+        var project = _projectService.ActiveProject;
+        if (project?.Options is null)
+        {
+            ShowTransientStatus("Open a project before scanning a folder.");
+            return;
+        }
+
+        _ = FolderBrowser.ScanFolderWithHintAsync(path, project.ProjectRoot, project.Options);
      }
+
+    /// <summary>Adds selected media files to the active project database.</summary>
+    public Task AddVideoFilesAsync(IReadOnlyList<string> filePaths)
+    {
+        var project = _projectService.ActiveProject;
+        if (project?.Options is null)
+        {
+            ShowTransientStatus("Open a project before adding media files.");
+            return Task.CompletedTask;
+        }
+
+        return FolderBrowser.AddVideoFilesAsync(filePaths, project.ProjectRoot, project.Options);
+    }
 
      /// <summary>
      /// Whether the toolbar scan button can run: a folder path must be provided.

@@ -101,6 +101,20 @@ public sealed class InverseBooleanConverter : IValueConverter
         => throw new NotSupportedException();
 }
 
+/// <summary>Uses a red foreground for media entries whose file path cannot be resolved.</summary>
+public sealed class FileMissingToBrushConverter : IValueConverter
+{
+    private static readonly IBrush MissingBrush = new SolidColorBrush(Color.FromRgb(0xDC, 0x26, 0x26));
+
+    /// <inheritdoc />
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => value is true ? MissingBrush : AvaloniaProperty.UnsetValue;
+
+    /// <inheritdoc />
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => throw new NotSupportedException();
+}
+
 /// <summary>
 /// Converts a <see cref="ShotStatus"/> to the background brush for its status badge:
 /// Missing → red, Incomplete → amber, Complete → green.
