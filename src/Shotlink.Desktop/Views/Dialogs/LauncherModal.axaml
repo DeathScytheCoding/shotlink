@@ -4,21 +4,23 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:helpers="using:Shotlink.Desktop.Helpers"
         xmlns:local="using:Shotlink.Desktop.Views.Dialogs"
+        xmlns:projects="using:Shotlink.Core.Projects"
         mc:Ignorable="d" d:DesignWidth="520" d:DesignHeight="640"
         x:Class="Shotlink.Desktop.Views.Dialogs.LauncherModal"
         x:DataType="local:LauncherModal"
         Title="ShotLink"
         CanResize="False"
-        SizeToContent="WidthAndHeight"
+        WindowStartupLocation="CenterOwner"
+        Width="520"
+        Height="620"
         MinWidth="480"
-        MaxWidth="640"
-        WindowStartupLocation="CenterOwner">
+        MaxWidth="640">
 
     <Window.Resources>
         <helpers:InverseBooleanConverter x:Key="InverseBoolToVis"/>
     </Window.Resources>
 
-    <Grid Margin="40,32,40,28" RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" VerticalAlignment="Center">
+    <Grid Margin="28" RowDefinitions="Auto,Auto,Auto,*,Auto">
         <!-- Header -->
         <StackPanel Grid.Row="0" Spacing="6" HorizontalAlignment="Center">
             <TextBlock Text="ShotLink"
@@ -57,11 +59,20 @@
             <ListBox x:Name="RecentList"
                      ItemsSource="{Binding RecentProjects}"
                      IsVisible="{Binding HasRecentProjects}"
-                     SelectionChanged="OnRecentSelected"
+                     DoubleTapped="OnRecentDoubleTapped"
                      BorderThickness="1"
                      BorderBrush="{DynamicResource SystemControlBorderLowOpacityBrush}"
                      CornerRadius="6"
-                     MaxHeight="280"/>
+                     MaxHeight="280">
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="projects:RecentProject">
+                        <StackPanel Spacing="2" Margin="4,2">
+                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                            <TextBlock Text="{Binding Path}" FontSize="11" Opacity="0.65" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
         </StackPanel>
 
         <!-- Error message -->

@@ -35,7 +35,7 @@
                 <KeyGesture x:Key="SelectAllGesture">Ctrl+A</KeyGesture>
             </Window.Resources>
 
-    <DockPanel>
+    <DockPanel IsEnabled="{Binding ProjectBar.IsProjectOpen}">
         <!-- Menu bar -->
         <Menu DockPanel.Dock="Top"
               Background="{DynamicResource SystemControlBackgroundAcrylicNormalForegroundBrush}">

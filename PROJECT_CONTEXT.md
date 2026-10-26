@@ -1,10 +1,15 @@
 # Project Context
 
-> Last updated: 2026-10-25 (Phases 0–7 complete; full-plan inspection 2026-10-25)
-> Session: Phases 0–4 (Core/project foundation) + Phase 5 (Desktop dialogs) + Phase 6 (menu/toolbar) + Phase 7 (startup launcher + older-project warning)
+> Last updated: 2026-10-26 (launcher modal redesign)
+> Session: Launcher modal redesign — dimmed backdrop + no auto-open default project
 > Branch: main (working from `e:/Software Projects/shotlink`)
 
 ## What's In Progress
+
+The launcher modal redesign completed this session (2026-10-26). It converts
+[`LauncherModal`](src/Shotlink.Desktop/Views/Dialogs/LauncherModal.axaml.cs) into a true modal with a
+dimmed, unclickable `#CC101010` backdrop and removes DB init/seed from app startup so the launcher is the
+first thing shown on every launch. See **Current State** and **Recent Decisions** for details.
 
 Nothing outstanding. All phases 0–7 are complete. Full-plan inspection on 2026-10-25 found the plan
 implemented, but with one functional gap (recent-submenu never populated/enabled at runtime) and a
@@ -23,6 +28,24 @@ the gap is a runtime wiring omission, not a missing phase.
 - [x] Phase 7 — startup launcher + older-project warning
 
 Phases 5–7 are the Desktop project UI block; all are complete.
+
+### Launcher Modal Redesign (DONE — 2026-10-26)
+- [`LauncherModal`](src/Shotlink.Desktop/Views/Dialogs/LauncherModal.axaml.cs) is now a **true modal**: a
+  semi-transparent `#CC101010` full-window backdrop sits behind a centered, opaque card, so the app
+  behind it is dimmed and unclickable. (Avalonia 12.1.3 has no built-in dimmable backdrop, so this is a
+  custom full-overlay window.)
+- App startup no longer calls
+  [`DatabaseService.InitializeAsync()`](src/Shotlink.Core/Database/DatabaseService.cs), so no
+  `shotlink.db` or "Default Project" is auto-created on launch. The launcher is now the first thing
+  shown on every startup.
+- The production DB is created lazily by [`ProjectService.CreateAsync`/`OpenAsync`](src/Shotlink.Core/Projects/ProjectService.cs)
+  (which already call `MigrateAsync`).
+- Launcher layout: recent projects list (main content) + **New Project** (launches the create-new-project
+  dialog) and **Open Existing Project** (opens the file browser limited to `.shotlink` files) below the
+  list; clicking a recent project opens it.
+- [`RecentProjectStore`](src/Shotlink.Core/Projects/RecentProjectStore.cs) persists to
+  `%APPDATA%/Shotlink/recent-projects.json` and is already DB-independent — it returns an empty list when
+  the file doesn't exist, which is verified safe for first run.
 
 ### Phase 0 (DONE)
 - `tests/Shotlink.Tests/PersistenceAcrossRestartTests.cs` (2 tests): proves a `Shot`/`FileEntry`
@@ -98,8 +121,12 @@ Media path resolution anchored to the directory containing the `.shotlink` file.
 - Migration remains later work (Upgrade stays disabled in the modal).
 
 ## Recent Decisions
-- **D3 = B:** show the launcher once on every app startup; never auto-open the last project. After
-  the user opens or creates a project, the launcher closes and does not reopen during that run.
+- **D15 (2026-10-26):** the launcher is now a **true modal** with a dimmed/unclickable backdrop — a
+  custom full-overlay window with a `#CC101010` backdrop (Avalonia 12.1.3 has no built-in dimmable
+  backdrop). Startup no longer initializes/seeds the DB: [`DatabaseService.InitializeAsync()`](src/Shotlink.Core/Database/DatabaseService.cs)
+  is no longer called on launch, so no `shotlink.db` or "Default Project" is auto-created. The production
+  DB is created lazily by [`ProjectService`](src/Shotlink.Core/Projects/ProjectService.cs) (`CreateAsync`/`OpenAsync`
+  already call `MigrateAsync`).
 - **File menu:** Open Project opens a file picker filtered to `.shotlink`; Open Recent is a submenu
   with individual recent projects. The startup launcher also offers recent projects and New/Open.
 - **D6 = A** (already recorded in `docs/decisions.md`): adopt EF Core migrations for project DBs;
@@ -124,9 +151,10 @@ Media path resolution anchored to the directory containing the `.shotlink` file.
   Stamp directly on the new file with [`ProjectExporter.StampManifest()`](src/Shotlink.Core/Projects/ProjectExporter.cs:147).
 
 ## Resume Here
-Nothing outstanding. Phases 0–7 are complete. Optionally consider follow-ups that were deferred:
-older-project migration/Upgrade (D14) is intentionally disabled; adding migrations, a
-source-control plan, or further desktop polish are candidates for a later phase.
+
+1. **DONE (2026-10-26): Launcher modal now shows on startup.** Root cause was that `App.OnFrameworkInitializationCompleted()` called `ShowLauncherAsync(mainWindow, vm)` before `mainWindow` was shown — Avalonia's `ShowDialog` needs a visible owner, so it threw `InvalidOperationException: Cannot show window with non-visible owner`, which was swallowed by the try/catch in `ShowLauncherAsync`. Fixed by adding `mainWindow.Show()` before `ShowLauncherAsync` in `src/Shotlink.Desktop/App.axaml.cs` (lines 107–109). Build clean, 141 tests pass.
+2. Manual verification: confirm on a fresh install (no DB, no recent-projects.json) the launcher shows the dimmed modal with an empty recent list + New Project / Open Existing Project buttons.
+3. (Optional) Refactor `App.ShowLauncherAsync`'s switch into an `internal static` helper + `InternalsVisibleTo` to make the launcher wiring unit-testable (the recommended launcher-wiring test is still skipped for this reason).
 
 ## Inspection Review 2026-10-25 (full-plan verification)
 

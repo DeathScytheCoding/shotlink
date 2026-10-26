@@ -397,6 +397,12 @@ public partial class ProjectBarViewModel : BaseViewModel
     }
 
     /// <summary>
+    /// Opens a project path through the same legacy-project warning and upgrade flow used by
+    /// Open Project and File &gt; Open Recent.
+    /// </summary>
+    public Task<bool> OpenProjectFromPathAsync(string path) => OpenProjectInternal(path);
+
+    /// <summary>
     /// Requests application exit. The Desktop layer handles closing the window.
     /// </summary>
     [RelayCommand]
@@ -417,7 +423,7 @@ public partial class ProjectBarViewModel : BaseViewModel
     /// <summary>
     /// Opens the project at <paramref name="path"/> and reports the outcome through the status bar.
     /// </summary>
-    private async Task OpenProjectInternal(string path)
+    private async Task<bool> OpenProjectInternal(string path)
     {
         IsBusy = true;
         try
@@ -434,23 +440,25 @@ public partial class ProjectBarViewModel : BaseViewModel
                 {
                     _projectService.RevertToPrevious();
                     ShowTransientStatus("Open cancelled.");
-                    return;
+                    return false;
                 }
 
                 if (proceed)
                 {
                     var upgrade = await _projectService.UpgradeAsync();
                     ShowTransientStatus(upgrade.Message ?? "Project upgraded.");
-                    return;
+                    return upgrade.Success;
                 }
             }
 
             ShowTransientStatus(result.Message ?? string.Empty);
+            return result.Success;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Open Project command failed for {Path}.", path);
             ShowTransientStatus($"Error opening project: {ex.Message}");
+            return false;
         }
         finally
         {

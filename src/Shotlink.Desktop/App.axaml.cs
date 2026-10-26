@@ -57,17 +57,10 @@ public partial class App : Application
         logger.LogInformation("OS: {OS}", Environment.OSVersion);
         logger.LogInformation("Log file: {LogFilePath}", logFilePath);
 
-        // Initialize the database before the window is shown.
-        Exception? databaseInitializationException = null;
-        try
-        {
-            DatabaseService.InitializeAsync().GetAwaiter().GetResult();
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "Failed to initialize the database.");
-            databaseInitializationException = ex;
-        }
+        // Do NOT initialize the database at startup. The production SQLite database is created
+        // lazily (via MigrateAsync) only when a project is actually created or opened through
+        // ProjectService. This keeps a fresh first run from creating shotlink.db or seeding a
+        // default project; the launcher is the first thing shown.
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
@@ -76,46 +69,37 @@ public partial class App : Application
             AppDomain.CurrentDomain.UnhandledException += OnAppDomainUnhandledException;
             TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
-            if (databaseInitializationException is not null)
-            {
-                // Keep the failed application from exposing features that require a
-                // working database. Closing this window exits the application.
-                desktop.MainWindow = CreateDatabaseInitializationErrorWindow(databaseInitializationException);
-            }
-            else
-            {
-                var mainWindow = new MainWindow();
-                // Resolve the ViewModel from DI so dependencies are injected.
-                var vm = new MainWindowViewModel(
-                    Services.GetRequiredService<DbContextOptions<ProductionContext>>(),
-                    Services.GetRequiredService<IFileScannerService>(),
-                    Services.GetRequiredService<IProjectService>(),
-                    Services.GetRequiredService<ILogger<MainWindowViewModel>>(),
-                    Services.GetRequiredService<ILogger<ShotListViewModel>>(),
-                    Services.GetRequiredService<ILogger<FolderBrowserViewModel>>(),
-                    Services.GetRequiredService<ILogger<ProjectBarViewModel>>());
-                mainWindow.DataContext = vm;
-                // Wire the Core project commands to the Desktop dialogs (New/Open/Save-As).
-                mainWindow.WireProjectDialogs(
-                    Services.GetRequiredService<IDesktopProjectDialogService>());
-                // Wire the Core Show About command to the Desktop About dialog.
-                vm.ProjectBar.ShowAboutHandler = () =>
-                    new Views.Dialogs.AboutDialog().ShowDialog(mainWindow);
-                // Populate the File -> Open Recent submenu once (reads recent projects and
-                // enables the menu when there are any). Fire-and-forget; the view model updates
-                // the bound submenu after it finishes.
-                _ = vm.ProjectBar.LoadRecentAsync();
+            var mainWindow = new MainWindow();
+            // Resolve the ViewModel from DI so dependencies are injected.
+            var vm = new MainWindowViewModel(
+                Services.GetRequiredService<DbContextOptions<ProductionContext>>(),
+                Services.GetRequiredService<IFileScannerService>(),
+                Services.GetRequiredService<IProjectService>(),
+                Services.GetRequiredService<ILogger<MainWindowViewModel>>(),
+                Services.GetRequiredService<ILogger<ShotListViewModel>>(),
+                Services.GetRequiredService<ILogger<FolderBrowserViewModel>>(),
+                Services.GetRequiredService<ILogger<ProjectBarViewModel>>());
+            mainWindow.DataContext = vm;
+            // Wire the Core project commands to the Desktop dialogs (New/Open/Save-As).
+            mainWindow.WireProjectDialogs(
+                Services.GetRequiredService<IDesktopProjectDialogService>());
+            // Wire the Core Show About command to the Desktop About dialog.
+            vm.ProjectBar.ShowAboutHandler = () =>
+                new Views.Dialogs.AboutDialog().ShowDialog(mainWindow);
+            // Populate the File -> Open Recent submenu once (reads recent projects and
+            // enables the menu when there are any). Fire-and-forget; the view model updates
+            // the bound submenu after it finishes.
+            _ = vm.ProjectBar.LoadRecentAsync();
 
-                // Wire up the Desktop-side transient status bar auto-clear (10 seconds).
-                mainWindow.StartStatusBarAutoClear(vm);
+            // Wire up the Desktop-side transient status bar auto-clear (10 seconds).
+            mainWindow.StartStatusBarAutoClear(vm);
 
-                // Show the launcher modal. No project is loaded at startup: the launcher always
-                // appears first and only opens a project once the user chooses New/Open. Once a
-                // project is chosen it is made the active session, which triggers
-                // SetProjectSessionAsync to repoint the shot list and load its shots.
-                ShowLauncherAsync(mainWindow, vm).GetAwaiter().GetResult();
-                desktop.MainWindow = mainWindow;
-            }
+            desktop.MainWindow = mainWindow;
+            mainWindow.Show();
+            // Start only after the framework initialization callback has returned. Blocking
+            // here with GetResult deadlocks Avalonia's UI dispatcher while ShowDialog waits
+            // for its window to be opened, leaving the whole app unresponsive.
+            Dispatcher.UIThread.Post(async () => await ShowLauncherAsync(mainWindow, vm));
         }
 
         base.OnFrameworkInitializationCompleted();
@@ -130,106 +114,55 @@ public partial class App : Application
     private static async Task ShowLauncherAsync(Window owner, MainWindowViewModel vm)
     {
         var dialogService = Services.GetRequiredService<IDesktopProjectDialogService>();
-        var launcher = new LauncherModal(Services.GetRequiredService<IRecentProjectStore>());
+        var projectService = Services.GetRequiredService<IProjectService>();
+        var launcher = new LauncherModal(Services.GetRequiredService<IRecentProjectStore>(), owner);
         launcher.NewProjectHandler = () => dialogService.ShowNewProjectDialogAsync(launcher);
         launcher.OpenProjectHandler = () => dialogService.ShowOpenProjectDialogAsync(launcher);
-
-        LauncherResult result;
-        try
+        launcher.LoadProjectHandler = async result =>
         {
-            result = await launcher.ShowDialog<LauncherResult>(owner);
-        }
-        catch (Exception ex)
-        {
-            var logger = Services.GetRequiredService<ILogger<App>>();
-            logger.LogError(ex, "Failed to show the launcher modal.");
-            return;
-        }
-
-        var projectService = Services.GetRequiredService<IProjectService>();
-
-        switch (result.Action)
-        {
-            case LauncherResult.LauncherAction.Create:
-                if (string.IsNullOrWhiteSpace(result.Path))
-                    break;
-
-                var directory = Path.GetDirectoryName(result.Path);
-                var name = Path.GetFileNameWithoutExtension(result.Path);
-                var created = await projectService.CreateAsync(name, directory);
-                if (!created.Success)
-                {
-                    vm.ShowTransientStatus(created.Message ?? "Could not create the project.");
-                    return;
-                }
-
-                // CreateAsync fires ProjectChanged, which repoints the shot list via
-                // SetProjectSessionAsync.
-                vm.ShowTransientStatus(created.Message ?? "Project created.");
-                break;
-
-            case LauncherResult.LauncherAction.Open:
-                if (string.IsNullOrWhiteSpace(result.Path))
-                    break;
-
-                var opened = await projectService.OpenAsync(result.Path);
-                if (!opened.Success)
-                {
-                    vm.ShowTransientStatus(opened.Message ?? "Could not open the project.");
-                    return;
-                }
-
-                // OpenAsync fires ProjectChanged, which repoints the shot list via
-                // SetProjectSessionAsync.
-                vm.ShowTransientStatus(opened.Message ?? "Project opened.");
-                break;
-
-            case LauncherResult.LauncherAction.Cancel:
-            default:
-                // No project loaded; the main window is simply shown empty.
-                break;
-        }
-    }
-
-    private static Window CreateDatabaseInitializationErrorWindow(Exception exception)
-    {
-        var closeButton = new Button
-        {
-            Content = "Close",
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
-            IsDefault = true
-        };
-        var window = new Window
-        {
-            Title = "Database initialization failed",
-            Width = 480,
-            SizeToContent = SizeToContent.Height,
-            CanResize = false,
-            WindowStartupLocation = WindowStartupLocation.CenterScreen,
-            Content = new StackPanel
+            try
             {
-                Margin = new Thickness(20),
-                Spacing = 16,
-                Children =
+                if (result.Action == LauncherResult.LauncherAction.Open && !string.IsNullOrWhiteSpace(result.Path))
+                    return await vm.ProjectBar.OpenProjectFromPathAsync(result.Path);
+
+                var projectResult = result.Action switch
                 {
-                    new TextBlock
-                    {
-                        Text = "Shotlink could not initialize its database, so the application cannot continue. Close this window and check the log for details before restarting.",
-                        TextWrapping = Avalonia.Media.TextWrapping.Wrap
-                    },
-                    new TextBlock
-                    {
-                        Text = exception.Message,
-                        TextWrapping = Avalonia.Media.TextWrapping.Wrap
-                    },
-                    closeButton
+                    LauncherResult.LauncherAction.Create when !string.IsNullOrWhiteSpace(result.Path) =>
+                        await projectService.CreateAsync(
+                            Path.GetFileNameWithoutExtension(result.Path),
+                            Path.GetDirectoryName(result.Path)),
+                    _ => null,
+                };
+
+                if (projectResult is null || !projectResult.Success)
+                {
+                    var message = projectResult?.Message ?? "Could not load the selected project.";
+                    vm.ShowTransientStatus(message);
+                    launcher.ShowError(message);
+                    return false;
                 }
+
+                vm.ShowTransientStatus(projectResult.Message ?? "Project loaded.");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Services.GetRequiredService<ILogger<App>>().LogError(ex, "Failed to load the selected project.");
+                var message = $"Could not load the project: {ex.Message}";
+                vm.ShowTransientStatus(message);
+                launcher.ShowError(message);
+                return false;
             }
         };
 
-        closeButton.Click += (_, _) => window.Close();
-
-        return window;
+        try
+        {
+            await launcher.ShowDialog<LauncherResult>(owner);
+        }
+        catch (Exception ex)
+        {
+            Services.GetRequiredService<ILogger<App>>().LogError(ex, "Failed to show the launcher modal.");
+        }
     }
 
     /// <summary>

@@ -1,10 +1,12 @@
 using System;
 using System.Collections.ObjectModel;
-using System.IO;
+using System.ComponentModel;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Interactivity;
+using Avalonia.Input;
 using Avalonia.Platform.Storage;
 using Shotlink.Core.Projects;
 
@@ -15,9 +17,10 @@ namespace Shotlink.Desktop.Views.Dialogs;
 /// history (most-recent first), plus <c>New Project</c>, <c>Open Project…</c>, and <c>Close</c>
 /// actions. Returns the chosen <see cref="LauncherResult"/> to the caller.
 /// </summary>
-public partial class LauncherModal : Window
+public partial class LauncherModal : Window, INotifyPropertyChanged
 {
     private readonly IRecentProjectStore? _recentStore;
+    private bool _completingWithProject;
 
     /// <summary>
     /// Gets the handler that opens the New Project dialog and returns the destination path, or
@@ -32,6 +35,11 @@ public partial class LauncherModal : Window
     public Func<Task<string?>>? OpenProjectHandler { get; set; }
 
     /// <summary>
+    /// Gets the handler that loads the selected project. The launcher closes only when it returns true.
+    /// </summary>
+    public Func<LauncherResult, Task<bool>>? LoadProjectHandler { get; set; }
+
+    /// <summary>
     /// Gets the recent-project entries shown in the list.
     /// </summary>
     public ObservableCollection<RecentProject> RecentProjects { get; } = new();
@@ -41,24 +49,41 @@ public partial class LauncherModal : Window
     /// </summary>
     public bool HasRecentProjects => RecentProjects.Count > 0;
 
+    /// <inheritdoc />
+    private event PropertyChangedEventHandler? LauncherPropertyChanged;
+
+    event PropertyChangedEventHandler? INotifyPropertyChanged.PropertyChanged
+    {
+        add => LauncherPropertyChanged += value;
+        remove => LauncherPropertyChanged -= value;
+    }
+
     /// <summary>
     /// Initializes a new instance of the <see cref="LauncherModal"/> class.
     /// </summary>
-    public LauncherModal() : this(null)
+    public LauncherModal() : this(null, null)
     {
     }
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="LauncherModal"/> class for the given recent store.
+    /// Initializes a new instance of the <see cref="LauncherModal"/> class for the given recent
+    /// store and optional owning window.
     /// </summary>
     /// <param name="recentStore">The recent-project store to read from, or <c>null</c> when unavailable.</param>
-    public LauncherModal(IRecentProjectStore? recentStore)
+    /// <param name="owner">The main window that owns this modal dialog.</param>
+    public LauncherModal(IRecentProjectStore? recentStore, Window? owner)
     {
         InitializeComponent();
+        Closing += (_, e) =>
+        {
+            if (!_completingWithProject && Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+                desktop.Shutdown();
+        };
         DataContext = this;
         _recentStore = recentStore;
         NewProjectBtn.IsEnabled = false;
         OpenProjectBtn.IsEnabled = false;
+        EmptyState.IsVisible = true;
         _ = LoadRecentAsync();
     }
 
@@ -77,6 +102,8 @@ public partial class LauncherModal : Window
             foreach (var project in items)
                 RecentProjects.Add(project);
 
+            EmptyState.IsVisible = RecentProjects.Count == 0;
+            LauncherPropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasRecentProjects)));
             RefreshState();
         }
         catch (Exception ex)
@@ -87,18 +114,27 @@ public partial class LauncherModal : Window
     }
 
     /// <summary>
-    /// Refreshes button enabled state based on whether a recent project is selected and exists.
+    /// Refreshes action button state based on whether handlers are available.
     /// </summary>
     private void RefreshState()
     {
-        var selected = RecentList.SelectedItem as RecentProject;
-        OpenProjectBtn.IsEnabled = NewProjectHandler is not null && (selected is null || File.Exists(selected.Path));
-        OpenProjectBtn.Content = selected is not null ? $"Open '{selected.Name}'" : "Open Project…";
+        NewProjectBtn.IsEnabled = NewProjectHandler is not null;
+        OpenProjectBtn.IsEnabled = OpenProjectHandler is not null;
     }
 
-    private async void OnRecentSelected(object? sender, SelectionChangedEventArgs e)
+    /// <summary>
+    /// Displays a project loading error inside the launcher so the user can retry.
+    /// </summary>
+    public void ShowError(string message)
     {
-        RefreshState();
+        ErrorMessage.Text = message;
+        ErrorMessage.IsVisible = true;
+    }
+
+    private async void OnRecentDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (RecentList.SelectedItem is RecentProject project)
+            await LoadAndCloseAsync(new LauncherResult(LauncherResult.LauncherAction.Open, project.Path));
     }
 
     private async void OnNewProjectClicked(object? sender, RoutedEventArgs e)
@@ -115,7 +151,7 @@ public partial class LauncherModal : Window
 
             var path = await NewProjectHandler();
             if (!string.IsNullOrWhiteSpace(path))
-                Close(new LauncherResult(LauncherResult.LauncherAction.Create, path));
+                await LoadAndCloseAsync(new LauncherResult(LauncherResult.LauncherAction.Create, path));
             else
                 ErrorMessage.Text = "A project name is required to create a new project.";
         }
@@ -143,16 +179,10 @@ public partial class LauncherModal : Window
                 return;
             }
 
-            var selected = RecentList.SelectedItem as RecentProject;
-            string? path = null;
-
-            if (selected is not null && File.Exists(selected.Path))
-                path = selected.Path;
-            else
-                path = await OpenProjectHandler();
+            var path = await OpenProjectHandler();
 
             if (!string.IsNullOrWhiteSpace(path))
-                Close(new LauncherResult(LauncherResult.LauncherAction.Open, path));
+                await LoadAndCloseAsync(new LauncherResult(LauncherResult.LauncherAction.Open, path));
         }
         catch (Exception ex)
         {
@@ -163,6 +193,22 @@ public partial class LauncherModal : Window
         {
             OpenProjectBtn.IsEnabled = true;
             RefreshState();
+        }
+    }
+
+    private async Task LoadAndCloseAsync(LauncherResult result)
+    {
+        if (LoadProjectHandler is null)
+        {
+            ErrorMessage.Text = "Loading a project is not available in this build.";
+            ErrorMessage.IsVisible = true;
+            return;
+        }
+
+        if (await LoadProjectHandler(result))
+        {
+            _completingWithProject = true;
+            Close(result);
         }
     }
 

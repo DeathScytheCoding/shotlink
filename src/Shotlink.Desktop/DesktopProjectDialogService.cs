@@ -20,7 +20,6 @@ namespace Shotlink.Desktop;
 public sealed class DesktopProjectDialogService : IDesktopProjectDialogService
 {
     private readonly ILogger<DesktopProjectDialogService> _logger;
-    private readonly IRecentProjectStore _recentStore;
 
     /// <summary>
     /// The pending New Project dialog (set when the New command opens it, cleared on completion).
@@ -32,12 +31,9 @@ public sealed class DesktopProjectDialogService : IDesktopProjectDialogService
     /// </summary>
     public Window? SaveAsDialog { get; private set; }
 
-    public DesktopProjectDialogService(
-        ILogger<DesktopProjectDialogService> logger,
-        IRecentProjectStore recentStore)
+    public DesktopProjectDialogService(ILogger<DesktopProjectDialogService> logger)
     {
         _logger = logger;
-        _recentStore = recentStore;
     }
 
     /// <summary>
@@ -71,10 +67,23 @@ public sealed class DesktopProjectDialogService : IDesktopProjectDialogService
     /// </summary>
     public async Task<string?> ShowOpenProjectDialogAsync(Window owner)
     {
-        var dialog = new OpenProjectDialog(_recentStore);
         try
         {
-            return await dialog.ShowDialog<string?>(owner);
+            var topLevel = TopLevel.GetTopLevel(owner);
+            if (topLevel is null)
+                return null;
+
+            var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Open Project",
+                AllowMultiple = false,
+                FileTypeFilter = new[]
+                {
+                    new FilePickerFileType("Shotlink Project") { Patterns = new[] { "*.shotlink" } },
+                },
+            });
+
+            return files.Count > 0 ? files[0].Path.LocalPath : null;
         }
         catch (Exception ex)
         {

@@ -22,23 +22,26 @@ public partial class NewProjectDialog : Window
     {
         InitializeComponent();
         NameBox.Focus();
-        CreateBtn.IsEnabled = false;
+        NameBox.TextChanged += OnTextChanged;
+        BrowseBtn.Click += OnBrowseClicked;
+        CreateBtn.Click += OnCreateClicked;
+        CancelBtn.Click += OnCancelClicked;
         RefreshDefaultLocation();
+        RefreshCreateButtonState();
     }
 
     private void OnTextChanged(object? sender, TextChangedEventArgs e)
     {
-        // Enable Create only while the name field has content.
-        CreateBtn.IsEnabled = !string.IsNullOrWhiteSpace(NameBox.Text);
+        RefreshCreateButtonState();
         ErrorMessage.IsVisible = false;
     }
 
     private async void OnBrowseClicked(object? sender, RoutedEventArgs e)
     {
-        _ = ShowFolderPickerAsync();
+        await ShowFolderPickerAsync();
     }
 
-    private async void OnCreateClicked(object? sender, RoutedEventArgs e)
+    private void OnCreateClicked(object? sender, RoutedEventArgs e)
     {
         var name = NameBox.Text?.Trim() ?? string.Empty;
         var location = LocationBox.Text?.Trim() ?? string.Empty;
@@ -53,6 +56,13 @@ public partial class NewProjectDialog : Window
         if (string.IsNullOrWhiteSpace(location))
         {
             ErrorMessage.Text = "Choose a location for the new project.";
+            ErrorMessage.IsVisible = true;
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(Sanitize(name)))
+        {
+            ErrorMessage.Text = "Enter a project name that contains at least one letter or number.";
             ErrorMessage.IsVisible = true;
             return;
         }
@@ -81,7 +91,8 @@ public partial class NewProjectDialog : Window
         {
             var path = NormalizePath(folders[0].Path.LocalPath);
             LocationBox.Text = path;
-            CreateBtn.IsEnabled = !string.IsNullOrWhiteSpace(NameBox.Text);
+            RefreshCreateButtonState();
+            ErrorMessage.IsVisible = false;
         }
     }
 
@@ -93,6 +104,13 @@ public partial class NewProjectDialog : Window
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         var location = Path.Combine(appData, "Shotlink", "Projects");
         LocationBox.Text = location;
+    }
+
+    private void RefreshCreateButtonState()
+    {
+        CreateBtn.IsEnabled = !string.IsNullOrWhiteSpace(NameBox.Text)
+            && !string.IsNullOrWhiteSpace(LocationBox.Text)
+            && !string.IsNullOrWhiteSpace(Sanitize(NameBox.Text.Trim()));
     }
 
     private static string Sanitize(string name)
