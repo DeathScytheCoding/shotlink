@@ -16,6 +16,10 @@ implemented, but with one functional gap (recent-submenu never populated/enabled
 few minor cosmetic concerns (see **Inspection Review 2026-10-25** below). No phase is unimplemented;
 the gap is a runtime wiring omission, not a missing phase.
 
+On 2026-10-28 a code-health review ran and the user approved a set of fixes. Action plan is in
+[`docs/code-health-plan.md`](docs/code-health-plan.md) (nothing implemented yet); deferred items live in
+[`docs/deferred-work.md`](docs/deferred-work.md).
+
 ## Current State
 
 - [x] **Phase 0** — persistence diagnosis: regression test + startup-load wiring (see below)
@@ -155,6 +159,14 @@ Media path resolution anchored to the directory containing the `.shotlink` file.
 1. **DONE (2026-10-26): Launcher modal now shows on startup.** Root cause was that `App.OnFrameworkInitializationCompleted()` called `ShowLauncherAsync(mainWindow, vm)` before `mainWindow` was shown — Avalonia's `ShowDialog` needs a visible owner, so it threw `InvalidOperationException: Cannot show window with non-visible owner`, which was swallowed by the try/catch in `ShowLauncherAsync`. Fixed by adding `mainWindow.Show()` before `ShowLauncherAsync` in `src/Shotlink.Desktop/App.axaml.cs` (lines 107–109). Build clean, 141 tests pass.
 2. Manual verification: confirm on a fresh install (no DB, no recent-projects.json) the launcher shows the dimmed modal with an empty recent list + New Project / Open Existing Project buttons.
 3. (Optional) Refactor `App.ShowLauncherAsync`'s switch into an `internal static` helper + `InternalsVisibleTo` to make the launcher wiring unit-testable (the recommended launcher-wiring test is still skipped for this reason).
+
+## Code Health (2026-10-28)
+
+A code-health review identified issues; the user approved fixes. **Nothing implemented yet.**
+- Action plan: [`docs/code-health-plan.md`](docs/code-health-plan.md) — Phase 1 = A1–A4 correctness fixes; Phase 2 = B2–B3 dead-code cleanup.
+- Deferred: [`docs/deferred-work.md`](docs/deferred-work.md) — B1 `MediaFolderHint` (user will reinvestigate), C1 `FindInRoot` perf, C2 DTO refactor, C3 parallel ffprobe.
+- Test impact to expect when running B2/B3: `DatabaseServiceTests.InitializeAsync_CreatesSchemaAndSeedsDefaultProject` (B2) and `ProjectServiceTests.MarkDirty_TogglesDirtyFlagOnActiveProject` (B3) both exercise the code being removed — update/delete them.
+- Open design question in A4: how to keep the shot-status self-heal persisting after switching the load to `AsNoTracking()` — a tracked reload of only the drifted shots is the recommended approach.
 
 ## Inspection Review 2026-10-25 (full-plan verification)
 
