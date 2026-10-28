@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
@@ -26,6 +25,7 @@ public partial class SaveAsDialog : Window
 
     public SaveAsDialog(string defaultName)
     {
+        System.Diagnostics.Debug.WriteLine($"SaveAsDialog ctor called: {defaultName}");
         _defaultName = defaultName;
         InitializeComponent();
         NameBox.Text = defaultName;
@@ -50,16 +50,24 @@ public partial class SaveAsDialog : Window
 
     private async void OnBrowseClicked(object? sender, RoutedEventArgs e)
     {
-        var path = await ShowSavePickerAsync(null, NameBox.Text?.Trim() ?? _defaultName);
-        if (!string.IsNullOrWhiteSpace(path))
+        var topLevel = TopLevel.GetTopLevel(this);
+        if (topLevel is null)
+            return;
+
+        var folders = await topLevel.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
         {
-            _location = Path.GetDirectoryName(path);
-            LocationBox.Text = _location;
-            SaveBtn.IsEnabled = !string.IsNullOrWhiteSpace(NameBox.Text);
-        }
+            Title = "Choose Project Location",
+            AllowMultiple = false,
+        });
+
+        if (folders.Count == 0)
+            return;
+
+        _location = folders[0].Path.LocalPath;
+        LocationBox.Text = _location;
     }
 
-    private async void OnSaveClicked(object? sender, RoutedEventArgs e)
+    private void OnSaveClicked(object? sender, RoutedEventArgs e)
     {
         var name = NameBox.Text?.Trim() ?? string.Empty;
 
@@ -70,42 +78,23 @@ public partial class SaveAsDialog : Window
             return;
         }
 
-        // Prefer the save-file picker; fall back to the chosen location when no StorageProvider
-        // is available (e.g. in tests or headless environments).
-        var file = await ShowSavePickerAsync(TopLevel.GetTopLevel(this), name);
-        if (string.IsNullOrWhiteSpace(file))
+        var safeName = Sanitize(name);
+        if (string.IsNullOrWhiteSpace(safeName))
         {
-            file = _location is not null
-                ? Path.GetFullPath(Path.Combine(_location, Sanitize(name)))
-                : null;
+            ErrorMessage.Text = "Project name must contain at least one valid character.";
+            ErrorMessage.IsVisible = true;
+            return;
         }
 
-        if (string.IsNullOrWhiteSpace(file))
-            return;
+        if (!safeName.EndsWith(".shotlink", StringComparison.OrdinalIgnoreCase))
+            safeName += ".shotlink";
 
-        Close(file);
+        Close(Path.GetFullPath(Path.Combine(_location!, safeName)));
     }
 
     private void OnCancelClicked(object? sender, RoutedEventArgs e)
     {
         Close(null);
-    }
-
-    private async Task<string?> ShowSavePickerAsync(TopLevel? topLevel, string fileName)
-    {
-        if (topLevel is null)
-            return null;
-
-        var file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-        {
-            Title = "Save Project As",
-            SuggestedFileName = Sanitize(fileName),
-            DefaultExtension = ".shotlink",
-            ShowOverwritePrompt = true,
-            FileTypeChoices = new[] { ShotlinkFileFilter },
-        });
-
-        return file is not null ? NormalizePath(file.Path.LocalPath) : null;
     }
 
     private void RefreshDefaultLocation()
@@ -122,15 +111,4 @@ public partial class SaveAsDialog : Window
         return name.Trim('.', ' ');
     }
 
-    private static string NormalizePath(string path)
-    {
-        var dir = Path.GetDirectoryName(path);
-        var file = Path.GetFileName(path);
-        return dir is null ? file : Path.Combine(dir, file);
-    }
-
-    private static readonly FilePickerFileType ShotlinkFileFilter = new("Shotlink Project")
-    {
-        Patterns = new[] { "*.shotlink" },
-    };
 }

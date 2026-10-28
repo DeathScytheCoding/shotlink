@@ -165,7 +165,9 @@ public partial class ProjectBarViewModel : BaseViewModel
     private void OnProjectChanged(IProjectSession? session)
     {
         ActiveProjectName = session?.Name ?? string.Empty;
-        Title = ActiveProjectName.Length > 0 ? $"ShotLink — {ActiveProjectName}" : "ShotLink";
+        Title = session is null
+            ? "ShotLink"
+            : $"ShotLink — {session.Name} — {session.ProjectPath ?? "Unsaved project"}";
         ProjectRoot = session?.ProjectRoot;
         IsProjectOpen = session is not null;
         IsDirty = session?.IsDirty ?? false;
@@ -291,6 +293,7 @@ public partial class ProjectBarViewModel : BaseViewModel
     [RelayCommand(CanExecute = nameof(CanSaveAs))]
     public async Task SaveAs()
     {
+        _logger.LogInformation("SaveAs invoked. IsProjectOpen={IsProjectOpen}, HandlerSet={HandlerSet}", IsProjectOpen, SaveAsProjectHandler is not null);
         if (SaveAsProjectHandler is null)
         {
             ShowTransientStatus("Saving a project as is not available in this build.");

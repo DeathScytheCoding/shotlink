@@ -98,22 +98,46 @@ public sealed class DesktopProjectDialogService : IDesktopProjectDialogService
     /// </summary>
     public async Task<string?> ShowSaveAsDialogAsync(Window owner)
     {
-        var dialog = new SaveAsDialog();
-        SaveAsDialog = dialog;
-
+        _logger.LogInformation("ShowSaveAsDialogAsync invoked. OwnerIsNull={OwnerIsNull}", owner is null);
         try
         {
-            var path = await dialog.ShowDialog<string?>(owner);
+            var topLevel = TopLevel.GetTopLevel(owner);
+            if (topLevel is null)
+            {
+                _logger.LogWarning("Could not open Save As folder picker because the owner has no TopLevel.");
+                return null;
+            }
+
+            var activeProject = (owner.DataContext as Shotlink.Core.ViewModels.MainWindowViewModel)?.ProjectBar;
+            var suggestedName = activeProject?.ActiveProjectName;
+            if (string.IsNullOrWhiteSpace(suggestedName))
+                suggestedName = "Project";
+            if (!suggestedName.EndsWith(".shotlink", StringComparison.OrdinalIgnoreCase))
+                suggestedName += ".shotlink";
+
+            var file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Save Project As",
+                SuggestedFileName = suggestedName,
+                DefaultExtension = "shotlink",
+                ShowOverwritePrompt = true,
+                FileTypeChoices = new[]
+                {
+                    new FilePickerFileType("Shotlink Project") { Patterns = new[] { "*.shotlink" } },
+                },
+            });
+
+            if (file is null)
+                return null;
+
+            var path = System.IO.Path.GetFullPath(file.Path.LocalPath);
+            _logger.LogInformation("ShowSaveAsDialogAsync completed. ReturnedPath={ReturnedPath}", path);
             return path;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to open the Save-As dialog.");
             return null;
-        }
-        finally
-        {
-            SaveAsDialog = null;
         }
     }
 

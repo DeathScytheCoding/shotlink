@@ -244,7 +244,9 @@ public partial class MainWindowViewModel : BaseViewModel
     private async void OnProjectChanged(IProjectSession? session)
     {
         ActiveProjectName = session?.Name ?? string.Empty;
-        Title = ActiveProjectName.Length > 0 ? $"ShotLink — {ActiveProjectName}" : "ShotLink";
+        Title = session is null
+            ? "ShotLink"
+            : $"ShotLink — {session.Name} — {session.ProjectPath ?? "Unsaved project"}";
         ProjectRoot = session?.ProjectRoot;
 
         await SetProjectSessionAsync(session);
