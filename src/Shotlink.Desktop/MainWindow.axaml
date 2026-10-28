@@ -23,7 +23,8 @@
         <helpers:InverseBooleanConverter x:Key="InverseBoolToVis"/>
         <helpers:StatusToBadgeBrushConverter x:Key="StatusBadge"/>
         <helpers:PathExistsToBooleanConverter x:Key="PathExistsToBool"/>
-                <helpers:FileMissingToBrushConverter x:Key="FileMissingBrush"/>
+        <helpers:FileMissingToBrushConverter x:Key="FileMissingBrush"/>
+        <helpers:StatusBarSeverityToBrushConverter x:Key="StatusBarSeverityToBrushConverter"/>
 
                 <!-- Input gestures for menu accelerators -->
                 <KeyGesture x:Key="NewGesture">Ctrl+N</KeyGesture>
@@ -45,24 +46,21 @@
                 <MenuItem Header="_New Project" InputGesture="{StaticResource NewGesture}" Command="{Binding ProjectBar.NewProjectCommand}"/>
                 <MenuItem Header="_Open Project…" InputGesture="{StaticResource OpenGesture}" Command="{Binding ProjectBar.OpenProjectCommand}"/>
                 <MenuItem Header="_Open Recent" IsEnabled="{Binding ProjectBar.HasRecentProjects}">
-                    <MenuItem Header="No recent projects" IsEnabled="False"/>
-                    <ItemsControl x:Name="RecentProjectsList" ItemsSource="{Binding ProjectBar.RecentProjects}">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <StackPanel Orientation="Vertical"/>
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="projects:RecentProject">
-                                <MenuItem
-                                    Header="{Binding Name}"
-                                    IsEnabled="{Binding Path, Converter={StaticResource PathExistsToBool}}"
-                                    Command="{Binding DataContext.ProjectBar.OpenRecentProjectCommand,
-                                        ElementName=RecentProjectsList}"
-                                    CommandParameter="{Binding .}"/>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                    <MenuItem.ItemsSource>
+                        <Binding Path="ProjectBar.RecentProjects"/>
+                    </MenuItem.ItemsSource>
+                    <MenuItem.ItemContainerTheme>
+                        <ControlTheme x:DataType="projects:RecentProject" TargetType="MenuItem"
+                                      BasedOn="{StaticResource {x:Type MenuItem}}">
+                            <Setter Property="Header" Value="{Binding Name}"/>
+                            <Setter Property="IsEnabled"
+                                    Value="{Binding Path, Converter={StaticResource PathExistsToBool}}"/>
+                            <Setter Property="Command"
+                                    Value="{Binding DataContext.ProjectBar.OpenRecentProjectCommand,
+                                        ElementName=RootWindow}"/>
+                            <Setter Property="CommandParameter" Value="{Binding}"/>
+                        </ControlTheme>
+                    </MenuItem.ItemContainerTheme>
                 </MenuItem>
                 <Separator/>
                 <MenuItem Header="_Save" InputGesture="{StaticResource SaveGesture}" Command="{Binding ProjectBar.SaveCommand}"/>
@@ -133,19 +131,18 @@
             <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto,*" Margin="8">
                 <TextBlock Grid.Row="0" Text="Media Files" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4"/>
 
-                <Button Grid.Row="1"
-                        Content="Add Video Files…"
-                        Padding="12,4"
-                        HorizontalAlignment="Left"
-                        Click="OnAddVideoFilesClicked"/>
-
-                <Button Grid.Row="1"
-                        Content="Refresh Metadata"
-                        Padding="12,4"
-                        HorizontalAlignment="Left"
-                        Margin="130,0,0,0"
-                        ToolTip.Tip="Re-read media metadata for files already in this project."
-                        Click="OnRefreshMetadataClicked"/>
+                <StackPanel Grid.Row="1"
+                            Orientation="Horizontal"
+                            HorizontalAlignment="Left">
+                    <Button Content="Add Video Files…"
+                            Padding="12,4"
+                            Margin="0,0,8,0"
+                            Click="OnAddVideoFilesClicked"/>
+                    <Button Content="Refresh"
+                            Padding="12,4"
+                            ToolTip.Tip="Re-read media metadata for files already in this project."
+                            Click="OnRefreshMetadataClicked"/>
+                </StackPanel>
 
                 <!-- Scanned files list -->
                 <Border Grid.Row="2"

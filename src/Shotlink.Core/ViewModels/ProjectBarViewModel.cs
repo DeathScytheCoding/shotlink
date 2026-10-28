@@ -487,6 +487,12 @@ public partial class ProjectBarViewModel : BaseViewModel
             }
 
             ShowTransientStatus(result.Message ?? string.Empty);
+
+            // Refresh the recent-project submenu so the just-opened project moves to the top.
+            // Called after the project is active (not in a finally) so a failed open does not
+            // silently clobber the existing list; OpenAsync already pushed it to the store.
+            await LoadRecentAsync();
+
             return result.Success;
         }
         catch (Exception ex)
