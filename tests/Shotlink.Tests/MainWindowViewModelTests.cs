@@ -136,7 +136,7 @@ public class MainWindowViewModelTests
         projectService.ActiveProject.Returns((IProjectSession?)null);
         var entry = new FileEntry { FileName = "a.mp4" };
         scanner.ScanFolderAsync("/some/path", Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<FileEntry>>(new[] { entry }));
+            .Returns(new FileScanResult(new[] { entry }, Array.Empty<Guid>()));
 
         var vm = new MainWindowViewModel(
             db.Options,

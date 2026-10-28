@@ -41,4 +41,20 @@ public interface IDesktopProjectDialogService
     /// </summary>
     /// <param name="owner">The window that owns the dialog.</param>
     Task<string?> ShowSaveAsDialogAsync(Window owner);
+
+    /// <summary>
+    /// Shows a persistent single-button modal that surfaces an operational failure the user must
+    /// acknowledge (for example, a project whose file has been moved or deleted). Unlike the
+    /// transient status bar, it does not auto-clear.
+    /// </summary>
+    /// <param name="message">The user-facing message to display.</param>
+    Task ShowProjectNotFoundDialogAsync(string message);
+
+    /// <summary>
+    /// Shows a persistent single-button modal that surfaces the duplicate-project-name failure from
+    /// File > New Project. Unlike the transient status bar, it does not auto-clear, so the
+    /// "A project with that name already exists at the chosen location." message stays visible.
+    /// </summary>
+    /// <param name="message">The user-facing message to display.</param>
+    Task ShowDuplicateProjectNameDialogAsync(string message);
 }

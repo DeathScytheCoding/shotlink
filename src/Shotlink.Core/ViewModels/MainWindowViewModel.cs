@@ -79,6 +79,13 @@ public partial class MainWindowViewModel : BaseViewModel
     private string _statusBarMessage = string.Empty;
 
     /// <summary>
+    /// Severity of the currently displayed status bar message. The Desktop layer binds the status
+    /// bar's appearance to this and holds warnings/errors longer than normal messages.
+    /// </summary>
+    [ObservableProperty]
+    private StatusBarSeverity _statusBarSeverityValue = StatusBarSeverity.Normal;
+
+    /// <summary>
     /// Gets or sets a value indicating whether both panels have a selection,
     /// i.e. a clip can currently be linked to a shot. Drives the Link Clip button state.
     /// </summary>
@@ -152,6 +159,12 @@ public partial class MainWindowViewModel : BaseViewModel
         ShotList.StatusChanged += ShowTransientStatus;
         FolderBrowser.StatusChanged += ShowTransientStatus;
 
+        // Route child severity signals into the severity host. These do not set a message; they
+        // only update the displayed severity so the Desktop auto-clear timer can hold warnings and
+        // errors longer than normal messages.
+        ShotList.StatusSeverityChanged += ShowTransientStatus;
+        FolderBrowser.StatusSeverityChanged += ShowTransientStatus;
+
         // Refresh the Link Clip enabled state whenever either panel selection changes.
         ShotList.PropertyChanged += OnPanelSelectionChanged;
         FolderBrowser.PropertyChanged += OnPanelSelectionChanged;
@@ -191,6 +204,34 @@ public partial class MainWindowViewModel : BaseViewModel
     /// Called by this view model and by child ViewModels via their StatusChanged events.
     /// </summary>
     public void ShowTransientStatus(string message) => StatusBarMessage = message;
+
+    /// <summary>
+    /// Shows a message in the consolidated bottom-center transient status bar with the given
+    /// <see cref="StatusBarSeverity"/>. Warnings and errors are held on screen longer than normal
+    /// messages by the Desktop layer's auto-clear timer.
+    /// </summary>
+    public void ShowTransientStatus(string message, StatusBarSeverity severity)
+    {
+        StatusBarMessage = message;
+        ShowTransientStatus(severity);
+    }
+
+    /// <summary>
+    /// Records the severity of the currently displayed status bar message so the Desktop layer's
+    /// auto-clear timer can hold warnings and errors longer. A no-op when the bar is empty.
+    /// </summary>
+    public void ShowTransientStatus(StatusBarSeverity severity)
+    {
+        if (string.IsNullOrWhiteSpace(StatusBarMessage))
+        {
+            // Clearing the bar resets the severity too so the next message starts clean.
+            if (StatusBarSeverityValue != severity)
+                StatusBarSeverityValue = StatusBarSeverity.Normal;
+            return;
+        }
+
+        StatusBarSeverityValue = severity;
+    }
 
     /// <summary>
     /// Called after the window is shown to load initial data.
@@ -284,6 +325,23 @@ public partial class MainWindowViewModel : BaseViewModel
         }
 
         return FolderBrowser.AddVideoFilesAsync(filePaths, project.ProjectRoot, project.Options);
+    }
+
+    /// <summary>
+    /// Refreshes the stored media metadata for files already in the active project. The toolbar
+    /// button invokes this after a scan; the active project's options are resolved here so the
+    /// metadata is written to the opened project's .shotlink file.
+    /// </summary>
+    public Task RefreshMetadata()
+    {
+        var project = _projectService.ActiveProject;
+        if (project?.Options is null)
+        {
+            ShowTransientStatus("Open a project before refreshing media metadata.");
+            return Task.CompletedTask;
+        }
+
+        return FolderBrowser.RefreshMetadataAsync(project.ProjectRoot, project.Options);
     }
 
      /// <summary>

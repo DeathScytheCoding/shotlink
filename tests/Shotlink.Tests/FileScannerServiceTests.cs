@@ -63,7 +63,7 @@ public class FileScannerServiceTests
         File.WriteAllText(Path.Combine(folder.Path, "archive.zip"), "x");
 
         // Act
-        var entries = await service.ScanFolderAsync(folder.Path);
+        var entries = (await service.ScanFolderAsync(folder.Path)).NewEntries;
 
         // Assert: only the two video files are returned.
         Assert.Equal(2, entries.Count);
@@ -95,7 +95,7 @@ public class FileScannerServiceTests
         File.WriteAllText(Path.Combine(sub.FullName, "notes.txt"), "x");
 
         // Act
-        var entries = await service.ScanFolderAsync(folder.Path);
+        var entries = (await service.ScanFolderAsync(folder.Path)).NewEntries;
 
         // Assert: all three video files across depths are found.
         Assert.Equal(3, entries.Count);
@@ -115,9 +115,13 @@ public class FileScannerServiceTests
         var videoPath = Path.Combine(folder.Path, "video.mp4");
         File.WriteAllText(videoPath, "x");
 
-        // Act 1: initial scan.
+        // Act 1: initial scan. The file is new, so it is reported as a newly added entry. The
+        // transient Guid on the returned object differs from the persisted identity, so read the
+        // stable id from the database.
         var first = await service.ScanFolderAsync(folder.Path);
-        var firstId = Assert.Single(first).Id;
+        Assert.Single(first.NewEntries);
+        await using var context1 = new ProductionContext(db.Options);
+        var firstId = Assert.Single(await context1.FileEntries.ToListAsync()).Id;
 
         // Simulate the file changing on disk (larger content).
         File.AppendAllText(videoPath, "yyyyy");
@@ -125,13 +129,14 @@ public class FileScannerServiceTests
 
         // Act 2: re-scan the same folder.
         var second = await service.ScanFolderAsync(folder.Path);
-        var secondEntry = Assert.Single(second);
 
-        // Assert: the same database identity is preserved (no duplicate row).
-        Assert.Equal(firstId, secondEntry.Id);
+        // Assert: the re-scan reports no new entries (the file was already present) but does report
+        // the existing identity, so a caller can treat it as a no-op add instead of a new add.
+        Assert.Empty(second.NewEntries);
+        Assert.Equal(new[] { firstId }, second.AlreadyPresentIds);
 
-        await using var context = new ProductionContext(db.Options);
-        var persisted = Assert.Single(await context.FileEntries.ToListAsync());
+        await using var context2 = new ProductionContext(db.Options);
+        var persisted = Assert.Single(await context2.FileEntries.ToListAsync());
         Assert.Equal(firstId, persisted.Id);
 
         // Assert: the changed metadata was updated in place.
@@ -154,7 +159,7 @@ public class FileScannerServiceTests
         File.WriteAllText(Path.Combine(folder.Path, "video.mp4"), "x");
 
         // Act
-        var entries = await service.ScanFolderAsync(folder.Path);
+        var entries = (await service.ScanFolderAsync(folder.Path)).NewEntries;
         var entry = Assert.Single(entries);
 
         // Assert: media metadata parsed from the ffprobe JSON.
@@ -176,7 +181,7 @@ public class FileScannerServiceTests
         File.WriteAllText(Path.Combine(folder.Path, "video.mp4"), "x");
 
         // Act: the scan must not throw even though ffprobe fails for the file.
-        var entries = await service.ScanFolderAsync(folder.Path);
+        var entries = (await service.ScanFolderAsync(folder.Path)).NewEntries;
         var entry = Assert.Single(entries);
 
         // Assert: the file is still discovered/persisted, but media metadata is null.
@@ -215,7 +220,7 @@ public class FileScannerServiceTests
         File.WriteAllText(Path.Combine(folder.Path, "three.mkv"), "x");
 
         // Act: observe the number of SaveChanges calls across the whole scan.
-        var entries = await service.ScanFolderAsync(folder.Path);
+        var entries = (await service.ScanFolderAsync(folder.Path)).NewEntries;
 
         // Assert: three files persisted, exactly one SaveChanges call for the entire scan.
         Assert.Equal(3, entries.Count);
@@ -245,7 +250,7 @@ public class FileScannerServiceTests
         File.WriteAllText(Path.Combine(mediaDir, "clip.mp4"), "x");
 
         // Act: scan the in-project media folder while passing the project root.
-        var entries = await service.ScanFolderAsync(mediaDir, CancellationToken.None, projectRoot);
+        var entries = (await service.ScanFolderAsync(mediaDir, CancellationToken.None, projectRoot)).NewEntries;
 
         // Assert: the persisted entry carries a relative hint that stays inside the root.
         var entry = Assert.Single(entries);
@@ -277,7 +282,7 @@ public class FileScannerServiceTests
         File.WriteAllText(Path.Combine(folder.Path, "clip.mp4"), "x");
 
         // Act: scan without a project root.
-        var entries = await service.ScanFolderAsync(folder.Path);
+        var entries = (await service.ScanFolderAsync(folder.Path)).NewEntries;
 
         // Assert: no relative hint is stamped when no project root is available.
         var entry = Assert.Single(entries);

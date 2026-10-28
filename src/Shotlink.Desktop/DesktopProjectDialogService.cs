@@ -116,4 +116,32 @@ public sealed class DesktopProjectDialogService : IDesktopProjectDialogService
             SaveAsDialog = null;
         }
     }
+
+    /// <inheritdoc />
+    public async Task ShowProjectNotFoundDialogAsync(string message)
+    {
+        try
+        {
+            var dialog = new ProjectNotFoundModal();
+            await dialog.ShowAsync(message);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to show the project-not-found dialog.");
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task ShowDuplicateProjectNameDialogAsync(string message)
+    {
+        try
+        {
+            var dialog = new ProjectNotFoundModal();
+            await dialog.ShowAsync(message, "Duplicate Project Name");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to show the duplicate-project-name dialog.");
+        }
+    }
 }

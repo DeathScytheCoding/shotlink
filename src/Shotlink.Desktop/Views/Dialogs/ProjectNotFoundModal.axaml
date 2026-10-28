@@ -1,0 +1,27 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Shotlink.Desktop.Views.Dialogs.ProjectNotFoundModal"
+        Title="Project Not Found"
+        Width="520"
+        Height="240"
+        WindowStartupLocation="CenterOwner"
+        CanResize="False">
+    <DockPanel Margin="24" VerticalAlignment="Center">
+        <StackPanel DockPanel.Dock="Bottom"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right"
+                    Margin="0,16,0,0">
+            <Button x:Name="OkButton"
+                    Content="OK"
+                    IsDefault="true"
+                    Width="120"/>
+        </StackPanel>
+        <StackPanel>
+            <TextBlock x:Name="MessageText"
+                        TextWrapping="Wrap"
+                        FontSize="15"
+                        LineHeight="22"
+                        Text=""/>
+        </StackPanel>
+    </DockPanel>
+</Window>

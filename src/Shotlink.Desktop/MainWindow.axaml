@@ -139,6 +139,14 @@
                         HorizontalAlignment="Left"
                         Click="OnAddVideoFilesClicked"/>
 
+                <Button Grid.Row="1"
+                        Content="Refresh Metadata"
+                        Padding="12,4"
+                        HorizontalAlignment="Left"
+                        Margin="130,0,0,0"
+                        ToolTip.Tip="Re-read media metadata for files already in this project."
+                        Click="OnRefreshMetadataClicked"/>
+
                 <!-- Scanned files list -->
                 <Border Grid.Row="2"
                         BorderBrush="{DynamicResource SystemControlBorderBrush}"
@@ -282,10 +290,18 @@
         <Border Grid.Row="1"
                 Background="{DynamicResource SystemControlBackgroundAltAcrylicWindowBordersBrush}"
                 BorderThickness="0,1,0,0">
-            <TextBlock Text="{Binding StatusBarMessage}"
-                       HorizontalAlignment="Center"
-                       VerticalAlignment="Center"
-                       Padding="8" />
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <Border Grid.Column="0"
+                        Width="4"
+                        Background="{Binding StatusBarSeverityValue,
+                            Converter={StaticResource StatusBarSeverityToBrushConverter}}"
+                        VerticalAlignment="Stretch" />
+                <TextBlock Grid.Column="1"
+                           Text="{Binding StatusBarMessage}"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Padding="8" />
+            </Grid>
         </Border>
     </Grid>
     </DockPanel>

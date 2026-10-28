@@ -66,7 +66,7 @@ public sealed class FileScannerService : IFileScannerService
     /// <returns>The list of <see cref="FileEntry"/> records discovered or updated.</returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="folderPath"/> is null or blank.</exception>
     /// <exception cref="DirectoryNotFoundException">Thrown when <paramref name="folderPath"/> does not exist or is not a directory.</exception>
-    public async Task<IReadOnlyList<FileEntry>> ScanFolderAsync(
+    public async Task<FileScanResult> ScanFolderAsync(
         string folderPath,
         CancellationToken cancellationToken = default,
         string? projectRoot = null,
@@ -96,11 +96,12 @@ public sealed class FileScannerService : IFileScannerService
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<FileEntry>> ScanFilesAsync(
+    public Task<FileScanResult> ScanFilesAsync(
         IEnumerable<string> filePaths,
         CancellationToken cancellationToken,
         string? projectRoot,
-        DbContextOptions<ProductionContext> databaseOptions)
+        DbContextOptions<ProductionContext> databaseOptions,
+        ScanMode mode = ScanMode.Add)
     {
         var files = filePaths
             .Where(path => !string.IsNullOrWhiteSpace(path))
@@ -110,7 +111,20 @@ public sealed class FileScannerService : IFileScannerService
             .OrderBy(path => path, StringComparer.Ordinal)
             .ToArray();
 
-        return ScanFilesCoreAsync(files, cancellationToken, projectRoot, databaseOptions);
+        return mode == ScanMode.Refresh
+            ? RefreshFilesAsync(files, cancellationToken, projectRoot, databaseOptions)
+            : ScanFilesCoreAsync(files, cancellationToken, projectRoot, databaseOptions);
+    }
+
+    /// <inheritdoc />
+    public Task<FileScanResult> RefreshFilesAsync(
+        IReadOnlyCollection<string> filePaths,
+        CancellationToken cancellationToken,
+        string? projectRoot,
+        DbContextOptions<ProductionContext> databaseOptions)
+    {
+        return ScanFilesCoreAsync(
+            filePaths, cancellationToken, projectRoot, databaseOptions, ScanMode.Refresh);
     }
 
     /// <inheritdoc />
@@ -131,13 +145,20 @@ public sealed class FileScannerService : IFileScannerService
         return entries;
     }
 
-    private async Task<IReadOnlyList<FileEntry>> ScanFilesCoreAsync(
+    private async Task<FileScanResult> ScanFilesCoreAsync(
         IReadOnlyCollection<string> files,
         CancellationToken cancellationToken,
         string? projectRoot,
-        DbContextOptions<ProductionContext> databaseOptions)
+        DbContextOptions<ProductionContext> databaseOptions,
+        ScanMode mode = ScanMode.Add)
     {
-        var entries = new List<FileEntry>();
+        var newEntries = new List<FileEntry>();
+        var alreadyPresentIds = new List<Guid>();
+
+        // All entries that need to be persisted this scan — both genuinely new rows (added) and
+        // existing rows whose metadata was refreshed (updated in place). A scan that only touches
+        // existing files produces an empty NewEntries list but must still persist metadata updates.
+        var toPersist = new List<FileEntry>();
 
         // Hoist ffprobe resolution to once per scan rather than once per file.
         var ffprobePath = FindFfprobe();
@@ -169,19 +190,37 @@ public sealed class FileScannerService : IFileScannerService
 
             var entry = await ProcessFileAsync(file, cancellationToken, existingByPath, ffprobePath);
 
-            if (entry is not null)
+            if (entry is null)
+                continue;
+
+            // Classify the entry by whether its identity was already in the project. A pre-existing
+            // FileEntry keeps its Guid (updated in place), so a scan that only touches existing files
+            // yields an empty NewEntries list and lets the caller report a no-op.
+            if (existingIds.Contains(entry.Id))
             {
-                entries.Add(entry);
+                alreadyPresentIds.Add(entry.Id);
+                toPersist.Add(entry); // metadata refreshed; must still be persisted
+            }
+            else
+            {
+                // Refresh mode only updates metadata for files that already exist; a file that is
+                // genuinely new is skipped so we never create rows the caller didn't ask to add.
+                if (mode == ScanMode.Refresh)
+                    continue;
+
+                newEntries.Add(entry);
+                toPersist.Add(entry);
             }
         }
 
-        await SaveAsync(entries, existingIds, context, cancellationToken, projectRoot);
+        // In refresh mode we never add new rows; every persisted entry is an existing identity.
+        await SaveAsync(toPersist, newEntries, existingIds, context, cancellationToken, projectRoot);
 
-        foreach (var entry in entries)
+        foreach (var entry in newEntries)
             entry.IsUnavailable = entry.IsMissing(projectRoot);
- 
-         return entries;
-     }
+
+        return new FileScanResult(newEntries, alreadyPresentIds);
+    }
 
     /// <summary>
     /// Extracts filesystem metadata for the given file, attempts to extract media metadata with FFprobe,
@@ -437,20 +476,25 @@ public sealed class FileScannerService : IFileScannerService
     }
 
     // Persist all discovered/updated entries in a single SaveChanges call.
+    //
+    // `toPersist` contains every entry that must be written this scan: genuinely new rows
+    // (added) plus existing rows whose metadata was refreshed (updated in place). Passing both
+    // into one call guarantees the re-scan of an already-present file actually persists its new
+    // metadata instead of being dropped by an empty `newEntries` guard.
+    //
+    // `newEntries` is the subset that is truly new (added), used only to stamp `IsUnavailable`.
     // The existingIds set is prefetched once per scan, so this performs no per-file
     // database access. Add vs Update is distinguished in memory, which preserves the
     // SaveAsync identity contract (Update() on a new row would otherwise throw).
     private async Task SaveAsync(
-        IReadOnlyList<FileEntry> entries,
+        IReadOnlyList<FileEntry> toPersist,
+        IReadOnlyList<FileEntry> newEntries,
         HashSet<Guid> existingIds,
         ProductionContext context,
         CancellationToken cancellationToken,
         string? projectRoot = null)
     {
-        if (entries.Count == 0)
-            return;
-
-        foreach (var entry in entries)
+        foreach (var entry in toPersist)
         {
             if (existingIds.Contains(entry.Id))
                 context.FileEntries.Update(entry);
@@ -462,6 +506,11 @@ public sealed class FileScannerService : IFileScannerService
             // path stays inside the project root; otherwise keep the absolute fallback.
             _pathResolver.UpdateRelativeHint(entry, projectRoot);
         }
+
+        // Only genuinely new rows need the "is this file on disk?" flag; refreshed rows already
+        // carry a correct value from the main loop.
+        foreach (var entry in newEntries)
+            entry.IsUnavailable = entry.IsMissing(projectRoot);
 
         await context.SaveChangesAsync(cancellationToken);
     }

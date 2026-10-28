@@ -86,6 +86,17 @@ public partial class App : Application
             // Wire the Core Show About command to the Desktop About dialog.
             vm.ProjectBar.ShowAboutHandler = () =>
                 new Views.Dialogs.AboutDialog().ShowDialog(mainWindow);
+     
+            // Wire the Core project-not-found handler to the Desktop persistent modal. This is the dialog
+            // the transient status bar falls back to when a project's file is missing.
+            vm.ProjectBar.ShowProjectNotFoundDialog = () =>
+                Services.GetRequiredService<IDesktopProjectDialogService>()
+                    .ShowProjectNotFoundDialogAsync("This project has been moved or deleted.");
+            // Wire the Core duplicate-project-name handler to the same persistent modal, so the
+            // File > New Project failure stays visible instead of auto-clearing after 10s.
+            vm.ProjectBar.ShowDuplicateProjectNameDialog = () =>
+                Services.GetRequiredService<IDesktopProjectDialogService>()
+                    .ShowDuplicateProjectNameDialogAsync(ProjectBarViewModel.DuplicateProjectNameMessage);
             // Populate the File -> Open Recent submenu once (reads recent projects and
             // enables the menu when there are any). Fire-and-forget; the view model updates
             // the bound submenu after it finishes.

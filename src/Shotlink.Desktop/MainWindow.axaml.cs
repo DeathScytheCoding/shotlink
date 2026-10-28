@@ -120,6 +120,12 @@ public partial class MainWindow : Window
             await vm.AddVideoFilesAsync(files.Select(file => file.Path.LocalPath).ToArray());
     }
 
+    private async void OnRefreshMetadataClicked(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+        await vm.RefreshMetadata();
+    }
+
     // --- Add Shot dialog (UI-specific: modal window) ---
 
     private async void OnAddShotClicked(object? sender, RoutedEventArgs e)

@@ -113,7 +113,7 @@ public partial class FolderBrowserViewModel : BaseViewModel
         try
         {
             // Run the scan on a background thread to avoid blocking the UI.
-            var entries = await Task.Run(() =>
+            var result = await Task.Run(() =>
                 _scanner.ScanFolderAsync(path, token), token);
 
             // The scan was cancelled after the await returned (e.g. by the re-entry guard
@@ -127,14 +127,14 @@ public partial class FolderBrowserViewModel : BaseViewModel
             // Update the observable collection (this runs back on the UI thread
             // because we awaited, which marshals back to the captured SynchronizationContext).
             ScannedFiles.Clear();
-            foreach (var entry in entries)
+            foreach (var entry in result.NewEntries)
             {
                 ScannedFiles.Add(entry);
             }
 
-            HasFiles = entries.Count > 0;
+            HasFiles = result.NewEntries.Count > 0;
             RaiseStatus(HasFiles
-                ? $"Found {entries.Count} file(s)."
+                ? $"Found {result.NewEntries.Count} file(s)."
                 : "Scan complete — no video files found.");
         }
         catch (OperationCanceledException)
@@ -204,23 +204,23 @@ public partial class FolderBrowserViewModel : BaseViewModel
  
          try
          {
-             var entries = await Task.Run(() =>
+             var result = await Task.Run(() =>
                  _scanner.ScanFolderAsync(path, token, projectRoot, databaseOptions), token);
- 
+
              if (token.IsCancellationRequested)
              {
                  throw new OperationCanceledException(token);
              }
- 
+
              ScannedFiles.Clear();
-             foreach (var entry in entries)
+             foreach (var entry in result.NewEntries)
              {
                  ScannedFiles.Add(entry);
              }
- 
-             HasFiles = entries.Count > 0;
+
+             HasFiles = result.NewEntries.Count > 0;
              RaiseStatus(HasFiles
-                 ? $"Found {entries.Count} file(s)."
+                 ? $"Found {result.NewEntries.Count} file(s)."
                  : "Scan complete — no video files found.");
          }
          catch (OperationCanceledException)
@@ -287,17 +287,33 @@ public partial class FolderBrowserViewModel : BaseViewModel
 
         try
         {
-            var added = await Task.Run(
-                () => _scanner.ScanFilesAsync(filePaths, myCts.Token, projectRoot, databaseOptions),
+            var result = await Task.Run(
+                () => _scanner.ScanFilesAsync(
+                    filePaths, myCts.Token, projectRoot, databaseOptions, ScanMode.Add),
                 myCts.Token);
             if (myCts.IsCancellationRequested)
                 throw new OperationCanceledException(myCts.Token);
 
             var entries = await _scanner.LoadFilesAsync(databaseOptions, projectRoot, myCts.Token);
             ReplaceScannedFiles(entries);
-            RaiseStatus(added.Count > 0
-                ? $"Added {added.Count} media file(s) to the project."
-                : "No supported video files were selected.");
+
+            // Surface the outcome with the right severity: a genuine add is a normal message, but
+            // a scan that only refreshed files already in the project is a warning the user should
+            // see (it was a no-op add, not an addition).
+            if (result.NewEntries.Count > 0)
+            {
+                RaiseStatus($"Added {result.NewEntries.Count} media file(s) to the project.");
+            }
+            else if (result.AlreadyPresentIds.Count > 0)
+            {
+                RaiseStatus(
+                    $"These media files are already in this project. {result.AlreadyPresentIds.Count} not re-added.",
+                    StatusBarSeverity.Warning);
+            }
+            else
+            {
+                RaiseStatus("No supported video files were selected.");
+            }
         }
         catch (OperationCanceledException)
         {
@@ -307,6 +323,75 @@ public partial class FolderBrowserViewModel : BaseViewModel
         {
             _logger.LogError(ex, "Failed to add selected media files.");
             RaiseStatus($"Could not add media files: {ex.Message}");
+        }
+        finally
+        {
+            var previous = Interlocked.CompareExchange(ref _scanCts, null, myCts);
+            if (ReferenceEquals(previous, myCts))
+            {
+                myCts.Dispose();
+                IsScanning = false;
+                CanScan = true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Refreshes the stored media metadata (duration, dimensions, codec) for the files that are
+    /// already in the active project. This is intentionally distinct from <see cref="AddVideoFilesAsync"/>
+    /// — it never adds new files, it only re-reads ffprobe metadata for existing ones.
+    /// </summary>
+    public async Task RefreshMetadataAsync(string? projectRoot, DbContextOptions<ProductionContext> databaseOptions)
+    {
+        if (_scanCts is not null)
+        {
+            RaiseStatus("Wait for the current media scan to finish first.");
+            return;
+        }
+
+        // Only refresh files that are already in the active project; the scan skips anything not
+        // already present in refresh mode.
+        var filePaths = ScannedFiles
+            .Where(entry => !entry.IsUnavailable)
+            .Select(entry => entry.FilePath)
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .ToList();
+
+        if (filePaths.Count == 0)
+        {
+            RaiseStatus("There are no media files in this project to refresh.");
+            return;
+        }
+
+        var myCts = new CancellationTokenSource();
+        _scanCts = myCts;
+        IsScanning = true;
+        CanScan = false;
+        RaiseStatus("Refreshing media metadata...");
+
+        try
+        {
+            var result = await Task.Run(
+                () => _scanner.ScanFilesAsync(
+                    filePaths, myCts.Token, projectRoot, databaseOptions, ScanMode.Refresh),
+                myCts.Token);
+            if (myCts.IsCancellationRequested)
+                throw new OperationCanceledException(myCts.Token);
+
+            var entries = await _scanner.LoadFilesAsync(databaseOptions, projectRoot, myCts.Token);
+            ReplaceScannedFiles(entries);
+
+            RaiseStatus(
+                $"Refreshed metadata for {result.AlreadyPresentIds.Count} media file(s).");
+        }
+        catch (OperationCanceledException)
+        {
+            RaiseStatus("Metadata refresh was cancelled.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to refresh media metadata.");
+            RaiseStatus($"Could not refresh media metadata: {ex.Message}");
         }
         finally
         {

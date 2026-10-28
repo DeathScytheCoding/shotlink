@@ -47,7 +47,7 @@ public class FolderBrowserViewModelTests
             new() { FileName = "b.mp4" },
         };
         scanner.ScanFolderAsync("/some/path", Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<FileEntry>>(entries));
+            .Returns(new FileScanResult(entries, Array.Empty<Guid>()));
 
         // Act
         await vm.ScanFolderAsync("/some/path");
@@ -74,7 +74,7 @@ public class FolderBrowserViewModelTests
         vm.StatusChanged += captured.Add;
 
         scanner.ScanFolderAsync("/some/path", Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<IReadOnlyList<FileEntry>>(new InvalidOperationException("boom")));
+            .Returns(Task.FromException<FileScanResult>(new InvalidOperationException("boom")));
 
         // Act
         await vm.ScanFolderAsync("/some/path");
@@ -97,7 +97,7 @@ public class FolderBrowserViewModelTests
         vm.StatusChanged += captured.Add;
 
         scanner.ScanFolderAsync("/some/path", Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<FileEntry>>(new List<FileEntry>()));
+            .Returns(new FileScanResult(Array.Empty<FileEntry>(), Array.Empty<Guid>()));
 
         // Act
         await vm.ScanFolderAsync("/some/path");
@@ -117,7 +117,7 @@ public class FolderBrowserViewModelTests
         // Arrange: the scanner stays "running" until released, letting us issue a second
         // invocation while the first scan is still in progress.
         var scanner = Substitute.For<IFileScannerService>();
-        var gate = new TaskCompletionSource<IReadOnlyList<FileEntry>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource<FileScanResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         scanner.ScanFolderAsync("/some/path", Arg.Any<CancellationToken>())
             .Returns(t => gate.Task);
         var vm = new FolderBrowserViewModel(scanner, NullLogger<FolderBrowserViewModel>.Instance);
@@ -132,7 +132,7 @@ public class FolderBrowserViewModelTests
         await vm.ScanFolderAsync("/some/path");
 
         // Act: release the scanner so the (cancelled) first scan can unwind.
-        gate.TrySetResult(new List<FileEntry>());
+        gate.TrySetResult(new FileScanResult(Array.Empty<FileEntry>(), Array.Empty<Guid>()));
         await firstScan;
 
         // Assert: the first scan observed cancellation and reported a cancel status; the
@@ -149,7 +149,7 @@ public class FolderBrowserViewModelTests
     {
         // Arrange
         var scanner = Substitute.For<IFileScannerService>();
-        var gate = new TaskCompletionSource<IReadOnlyList<FileEntry>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource<FileScanResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         scanner.ScanFolderAsync("/some/path", Arg.Any<CancellationToken>())
             .Returns(t => gate.Task);
         var vm = new FolderBrowserViewModel(scanner, NullLogger<FolderBrowserViewModel>.Instance);
@@ -168,7 +168,7 @@ public class FolderBrowserViewModelTests
         Assert.True(vm.CanScan);
         Assert.StartsWith("Scan cancelled.", captured[^1]);
 
-        gate.TrySetResult(new List<FileEntry>());
+        gate.TrySetResult(new FileScanResult(Array.Empty<FileEntry>(), Array.Empty<Guid>()));
         await firstScan;
 
         // Assert: the cancelled scan surfaced a cancel status and did not clobber state.
@@ -195,8 +195,8 @@ public class FolderBrowserViewModelTests
     {
         // Arrange: block each call so we can cancel scan A, start scan B, then release A.
         var scanner = Substitute.For<IFileScannerService>();
-        var gateA = new TaskCompletionSource<IReadOnlyList<FileEntry>>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var gateB = new TaskCompletionSource<IReadOnlyList<FileEntry>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gateA = new TaskCompletionSource<FileScanResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gateB = new TaskCompletionSource<FileScanResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var tokens = new List<CancellationToken>();
         scanner.ScanFolderAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(ctx =>
@@ -218,7 +218,7 @@ public class FolderBrowserViewModelTests
         Assert.True(vm.IsScanning);
 
         // Release A: its finally runs. Without the ownership check this disposes B's CTS.
-        gateA.TrySetResult(new List<FileEntry>());
+        gateA.TrySetResult(new FileScanResult(Array.Empty<FileEntry>(), Array.Empty<Guid>()));
         await scanA;
 
         // Assert: B's CTS was not disposed by A's finishing scan — the token is still alive.
@@ -231,7 +231,7 @@ public class FolderBrowserViewModelTests
         Assert.True(vm.IsScanning);
 
         // Release B and confirm a clean shutdown.
-        gateB.TrySetResult(new List<FileEntry>());
+        gateB.TrySetResult(new FileScanResult(Array.Empty<FileEntry>(), Array.Empty<Guid>()));
         await scanB;
         Assert.False(vm.IsScanning);
         Assert.True(vm.CanScan);

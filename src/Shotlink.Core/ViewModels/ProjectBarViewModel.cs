@@ -121,6 +121,23 @@ public partial class ProjectBarViewModel : BaseViewModel
     public Func<IProjectResult, Task<bool>>? ShowLegacyProjectWarning { get; set; }
 
     /// <summary>
+    /// Gets or sets the handler that surfaces a persistent, non-auto-clearing error dialog when an
+    /// operation fails in a way the transient status bar should not carry (for example, the project
+    /// file was moved or deleted). Assigned by the Desktop layer. The Desktop layer hosts the modal
+    /// dialog; this Core view model only needs the handler to be wired.
+    /// </summary>
+    public Func<Task>? ShowProjectNotFoundDialog { get; set; }
+
+    /// <summary>
+    /// Gets or sets the handler that surfaces a persistent, non-auto-clearing error dialog when a
+    /// new project cannot be created because a project with the same name already exists at the
+    /// chosen location. It is routed through here rather than the transient status bar because that
+    /// bar auto-clears after 10 seconds, so the duplicate-name warning would be unreadable. Assigned
+    /// by the Desktop layer.
+    /// </summary>
+    public Func<Task>? ShowDuplicateProjectNameDialog { get; set; }
+
+    /// <summary>
     /// Gets or sets the handler that opens the About dialog. Assigned by the Desktop layer.
     /// </summary>
     public Action? ShowAboutHandler { get; set; }
@@ -193,6 +210,15 @@ public partial class ProjectBarViewModel : BaseViewModel
             var result = await _projectService.CreateAsync(name, directory);
             if (!result.Success)
             {
+                // The duplicate-name failure is routed to a persistent dialog instead of the
+                // transient status bar (which auto-clears after 10s), so the warning stays
+                // visible until the user acknowledges it.
+                if (result.Message == DuplicateProjectNameMessage)
+                {
+                    await HandleDuplicateProjectNameAsync(result.Message);
+                    return;
+                }
+
                 ShowTransientStatus(result.Message ?? "Could not create the project.");
                 return;
             }
@@ -398,7 +424,7 @@ public partial class ProjectBarViewModel : BaseViewModel
 
     /// <summary>
     /// Opens a project path through the same legacy-project warning and upgrade flow used by
-    /// Open Project and File &gt; Open Recent.
+    /// Open Project and File > Open Recent.
     /// </summary>
     public Task<bool> OpenProjectFromPathAsync(string path) => OpenProjectInternal(path);
 
@@ -451,6 +477,15 @@ public partial class ProjectBarViewModel : BaseViewModel
                 }
             }
 
+            // The project file was moved or deleted: OpenAsync can succeed while the store's media
+            // is unreachable. Surface a persistent OK dialog so the message survives after the
+            // transient status bar clears, instead of a message the user cannot see.
+            if (!result.Success && !File.Exists(path))
+            {
+                await HandleProjectNotFoundAsync(path);
+                return false;
+            }
+
             ShowTransientStatus(result.Message ?? string.Empty);
             return result.Success;
         }
@@ -463,6 +498,48 @@ public partial class ProjectBarViewModel : BaseViewModel
         finally
         {
             IsBusy = false;
+        }
+    }
+
+    /// <summary>
+    /// Shows the persistent project-not-found dialog. When the Desktop layer has registered a
+    /// handler it is used; otherwise the transient status bar carries the message as a fallback.
+    /// </summary>
+    private async Task HandleProjectNotFoundAsync(string path)
+    {
+        ShowTransientStatus(string.Empty);
+        if (ShowProjectNotFoundDialog is not null)
+        {
+            await ShowProjectNotFoundDialog();
+        }
+        else
+        {
+            ShowTransientStatus("This project has been moved or deleted.");
+        }
+    }
+
+    /// <summary>
+    /// The exact failure message <see cref="ProjectService.CreateAsync"/> returns when a project
+    /// with the same name already exists at the chosen location. Used to detect the duplicate-name
+    /// case without duplicating the detection logic.
+    /// </summary>
+    public const string DuplicateProjectNameMessage =
+        "A project with that name already exists at the chosen location.";
+
+    /// <summary>
+    /// Shows the persistent duplicate-project-name dialog. When the Desktop layer has registered a
+    /// handler it is used; otherwise the transient status bar carries the message as a fallback.
+    /// </summary>
+    private async Task HandleDuplicateProjectNameAsync(string message)
+    {
+        ShowTransientStatus(string.Empty);
+        if (ShowDuplicateProjectNameDialog is not null)
+        {
+            await ShowDuplicateProjectNameDialog();
+        }
+        else
+        {
+            ShowTransientStatus(message);
         }
     }
 }
