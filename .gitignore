@@ -431,3 +431,4 @@ FodyWeavers.xsd
 # AI coding tool configuration
 .continue/
 .kilo/
+.vscode/settings.json

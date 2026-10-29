@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -12,8 +13,10 @@ using Shotlink.Core.Database;
 using Shotlink.Core.DependencyInjection;
 using Shotlink.Core.Entities;
 using Shotlink.Core.Logging;
+using Shotlink.Core.Projects;
 using Shotlink.Core.Services;
 using Shotlink.Core.ViewModels;
+using Shotlink.Desktop.Views.Dialogs;
 
 namespace Shotlink.Desktop;
 
@@ -38,6 +41,11 @@ public partial class App : Application
         var services = new ServiceCollection();
         services.AddLogging(builder => builder.AddDebug().AddFileLogger(logFilePath));
         services.AddShotlinkCore();
+
+        // Register the Desktop project dialog service after the core services so the Core view
+        // models can be resolved first.
+        services.AddSingleton<IDesktopProjectDialogService, DesktopProjectDialogService>();
+
         Services = services.BuildServiceProvider();
 
         var logger = Services.GetRequiredService<ILogger<App>>();
@@ -49,17 +57,10 @@ public partial class App : Application
         logger.LogInformation("OS: {OS}", Environment.OSVersion);
         logger.LogInformation("Log file: {LogFilePath}", logFilePath);
 
-        // Initialize the database before the window is shown.
-        Exception? databaseInitializationException = null;
-        try
-        {
-            DatabaseService.InitializeAsync().GetAwaiter().GetResult();
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "Failed to initialize the database.");
-            databaseInitializationException = ex;
-        }
+        // Do NOT initialize the database at startup. The production SQLite database is created
+        // lazily (via MigrateAsync) only when a project is actually created or opened through
+        // ProjectService. This keeps a fresh first run from creating shotlink.db or seeding a
+        // default project; the launcher is the first thing shown.
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
@@ -68,71 +69,111 @@ public partial class App : Application
             AppDomain.CurrentDomain.UnhandledException += OnAppDomainUnhandledException;
             TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
-            if (databaseInitializationException is not null)
-            {
-                // Keep the failed application from exposing features that require a
-                // working database. Closing this window exits the application.
-                desktop.MainWindow = CreateDatabaseInitializationErrorWindow(databaseInitializationException);
-            }
-            else
-            {
-                var mainWindow = new MainWindow();
-                // Resolve the ViewModel from DI so dependencies are injected.
-                var vm = new MainWindowViewModel(
-                    Services.GetRequiredService<DbContextOptions<ProductionContext>>(),
-                    Services.GetRequiredService<IFileScannerService>(),
-                    Services.GetRequiredService<ILogger<MainWindowViewModel>>(),
-                    Services.GetRequiredService<ILogger<ShotListViewModel>>(),
-                    Services.GetRequiredService<ILogger<FolderBrowserViewModel>>());
-                mainWindow.DataContext = vm;
-                // Wire up the Desktop-side transient status bar auto-clear (10 seconds).
-                mainWindow.StartStatusBarAutoClear(vm);
-                desktop.MainWindow = mainWindow;
-            }
+            var mainWindow = new MainWindow();
+            // Resolve the ViewModel from DI so dependencies are injected.
+            var vm = new MainWindowViewModel(
+                Services.GetRequiredService<DbContextOptions<ProductionContext>>(),
+                Services,
+                Services.GetRequiredService<IProjectService>(),
+                Services.GetRequiredService<ILogger<MainWindowViewModel>>(),
+                Services.GetRequiredService<ILogger<ShotListViewModel>>(),
+                Services.GetRequiredService<ILogger<FolderBrowserViewModel>>(),
+                Services.GetRequiredService<ILogger<ProjectBarViewModel>>());
+            mainWindow.DataContext = vm;
+            // Wire the Core project commands to the Desktop dialogs (New/Open/Save-As).
+            mainWindow.WireProjectDialogs(
+                Services.GetRequiredService<IDesktopProjectDialogService>());
+            // Wire the Core Show About command to the Desktop About dialog.
+            vm.ProjectBar.ShowAboutHandler = () =>
+                new Views.Dialogs.AboutDialog().ShowDialog(mainWindow);
+     
+            // Wire the Core project-not-found handler to the Desktop persistent modal. This is the dialog
+            // the transient status bar falls back to when a project's file is missing.
+            vm.ProjectBar.ShowProjectNotFoundDialog = () =>
+                Services.GetRequiredService<IDesktopProjectDialogService>()
+                    .ShowProjectNotFoundDialogAsync("This project has been moved or deleted.");
+            // Wire the Core duplicate-project-name handler to the same persistent modal, so the
+            // File > New Project failure stays visible instead of auto-clearing after 10s.
+            vm.ProjectBar.ShowDuplicateProjectNameDialog = () =>
+                Services.GetRequiredService<IDesktopProjectDialogService>()
+                    .ShowDuplicateProjectNameDialogAsync(ProjectBarViewModel.DuplicateProjectNameMessage);
+            // Populate the File -> Open Recent submenu once (reads recent projects and
+            // enables the menu when there are any). Fire-and-forget; the view model updates
+            // the bound submenu after it finishes.
+            _ = vm.ProjectBar.LoadRecentAsync();
+
+            // Wire up the Desktop-side transient status bar auto-clear (10 seconds).
+            mainWindow.StartStatusBarAutoClear(vm);
+
+            desktop.MainWindow = mainWindow;
+            mainWindow.Show();
+            // Start only after the framework initialization callback has returned. Blocking
+            // here with GetResult deadlocks Avalonia's UI dispatcher while ShowDialog waits
+            // for its window to be opened, leaving the whole app unresponsive.
+            Dispatcher.UIThread.Post(async () => await ShowLauncherAsync(mainWindow, vm));
         }
 
         base.OnFrameworkInitializationCompleted();
     }
 
-    private static Window CreateDatabaseInitializationErrorWindow(Exception exception)
+    /// <summary>
+    /// Shows the launcher modal on the given window. The launcher returns a <see cref="LauncherResult"/>
+    /// describing whether the user wants to create a new project, open an existing one, or cancel.
+    /// On create, the project is created and made active; on open, it is opened and made active; on
+    /// cancel the app simply shows the main window with no project loaded.
+    /// </summary>
+    private static async Task ShowLauncherAsync(Window owner, MainWindowViewModel vm)
     {
-        var closeButton = new Button
+        var dialogService = Services.GetRequiredService<IDesktopProjectDialogService>();
+        var projectService = Services.GetRequiredService<IProjectService>();
+        var launcher = new LauncherModal(Services.GetRequiredService<IRecentProjectStore>(), owner);
+        launcher.NewProjectHandler = () => dialogService.ShowNewProjectDialogAsync(launcher);
+        launcher.OpenProjectHandler = () => dialogService.ShowOpenProjectDialogAsync(launcher);
+        launcher.LoadProjectHandler = async result =>
         {
-            Content = "Close",
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
-            IsDefault = true
-        };
-        var window = new Window
-        {
-            Title = "Database initialization failed",
-            Width = 480,
-            SizeToContent = SizeToContent.Height,
-            CanResize = false,
-            WindowStartupLocation = WindowStartupLocation.CenterScreen,
-            Content = new StackPanel
+            try
             {
-                Margin = new Thickness(20),
-                Spacing = 16,
-                Children =
+                if (result.Action == LauncherResult.LauncherAction.Open && !string.IsNullOrWhiteSpace(result.Path))
+                    return await vm.ProjectBar.OpenProjectFromPathAsync(result.Path);
+
+                var projectResult = result.Action switch
                 {
-                    new TextBlock
-                    {
-                        Text = "Shotlink could not initialize its database, so the application cannot continue. Close this window and check the log for details before restarting.",
-                        TextWrapping = Avalonia.Media.TextWrapping.Wrap
-                    },
-                    new TextBlock
-                    {
-                        Text = exception.Message,
-                        TextWrapping = Avalonia.Media.TextWrapping.Wrap
-                    },
-                    closeButton
+                    LauncherResult.LauncherAction.Create when !string.IsNullOrWhiteSpace(result.Path) =>
+                        await projectService.CreateAsync(
+                            Path.GetFileNameWithoutExtension(result.Path),
+                            Path.GetDirectoryName(result.Path)),
+                    _ => null,
+                };
+
+                if (projectResult is null || !projectResult.Success)
+                {
+                    var message = projectResult?.Message ?? "Could not load the selected project.";
+                    vm.ShowTransientStatus(message);
+                    launcher.ShowError(message);
+                    return false;
                 }
+
+                vm.ShowTransientStatus(projectResult.Message ?? "Project loaded.");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Services.GetRequiredService<ILogger<App>>().LogError(ex, "Failed to load the selected project.");
+                var message = $"Could not load the project: {ex.Message}";
+                vm.ShowTransientStatus(message);
+                launcher.ShowError(message);
+                return false;
             }
         };
 
-        closeButton.Click += (_, _) => window.Close();
-
-        return window;
+        try
+        {
+            await launcher.ShowDialog<LauncherResult>(owner);
+        }
+        catch (Exception ex)
+        {
+            Services.GetRequiredService<ILogger<App>>().LogError(ex, "Failed to show the launcher modal.");
+        }
     }
 
     /// <summary>

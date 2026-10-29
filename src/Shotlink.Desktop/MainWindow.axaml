@@ -4,9 +4,11 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="using:Shotlink.Core.ViewModels"
         xmlns:entities="using:Shotlink.Core.Entities"
+        xmlns:projects="using:Shotlink.Core.Projects"
         xmlns:helpers="using:Shotlink.Desktop.Helpers"
         mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="600"
         x:Class="Shotlink.Desktop.MainWindow"
+        x:Name="RootWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="{Binding Title}">
 
@@ -20,10 +22,97 @@
         <helpers:FileSizeToTextConverter x:Key="FileSizeText"/>
         <helpers:InverseBooleanConverter x:Key="InverseBoolToVis"/>
         <helpers:StatusToBadgeBrushConverter x:Key="StatusBadge"/>
-                <helpers:ScanButtonTextConverter x:Key="ScanButtonText"/>
+        <helpers:PathExistsToBooleanConverter x:Key="PathExistsToBool"/>
+        <helpers:FileMissingToBrushConverter x:Key="FileMissingBrush"/>
+        <helpers:StatusBarSeverityToBrushConverter x:Key="StatusBarSeverityToBrushConverter"/>
+
+                <!-- Input gestures for menu accelerators -->
+                <KeyGesture x:Key="NewGesture">Ctrl+N</KeyGesture>
+                <KeyGesture x:Key="OpenGesture">Ctrl+O</KeyGesture>
+                <KeyGesture x:Key="SaveGesture">Ctrl+S</KeyGesture>
+                <KeyGesture x:Key="SaveAsGesture">Ctrl+Shift+S</KeyGesture>
+                <KeyGesture x:Key="CloseGesture">Ctrl+W</KeyGesture>
+                <KeyGesture x:Key="DeleteShotGesture">Delete</KeyGesture>
+                <KeyGesture x:Key="SelectAllGesture">Ctrl+A</KeyGesture>
             </Window.Resources>
 
-    <Grid RowDefinitions="*, Auto">
+    <DockPanel>
+        <!-- Menu bar -->
+        <Menu DockPanel.Dock="Top"
+              Background="{DynamicResource SystemControlBackgroundAcrylicNormalForegroundBrush}">
+
+            <!-- File -->
+            <MenuItem Header="_File">
+                <MenuItem Header="_New Project" InputGesture="{StaticResource NewGesture}" Command="{Binding ProjectBar.NewProjectCommand}"/>
+                <MenuItem Header="_Open Project…" InputGesture="{StaticResource OpenGesture}" Command="{Binding ProjectBar.OpenProjectCommand}"/>
+                <MenuItem Header="_Open Recent" IsEnabled="{Binding ProjectBar.HasRecentProjects}">
+                    <MenuItem.ItemsSource>
+                        <Binding Path="ProjectBar.RecentProjects"/>
+                    </MenuItem.ItemsSource>
+                    <MenuItem.ItemContainerTheme>
+                        <ControlTheme x:DataType="projects:RecentProject" TargetType="MenuItem"
+                                      BasedOn="{StaticResource {x:Type MenuItem}}">
+                            <Setter Property="Header" Value="{Binding Name}"/>
+                            <Setter Property="IsEnabled"
+                                    Value="{Binding Path, Converter={StaticResource PathExistsToBool}}"/>
+                            <Setter Property="Command"
+                                    Value="{Binding DataContext.ProjectBar.OpenRecentProjectCommand,
+                                        ElementName=RootWindow}"/>
+                            <Setter Property="CommandParameter" Value="{Binding}"/>
+                        </ControlTheme>
+                    </MenuItem.ItemContainerTheme>
+                </MenuItem>
+                <Separator/>
+                <MenuItem Header="_Save" InputGesture="{StaticResource SaveGesture}" Command="{Binding ProjectBar.SaveCommand}"/>
+                <MenuItem Header="Save Project _As…" InputGesture="{StaticResource SaveAsGesture}" Command="{Binding ProjectBar.SaveAsCommand}"/>
+                <Separator/>
+                <MenuItem Header="_Close Project" InputGesture="{StaticResource CloseGesture}" Command="{Binding ProjectBar.CloseProjectCommand}"/>
+                <Separator/>
+                <MenuItem Header="E_xit" Command="{Binding ProjectBar.ExitCommand}"/>
+            </MenuItem>
+
+            <!-- Edit -->
+            <MenuItem Header="_Edit">
+                <MenuItem Header="_Delete Shot" InputGesture="{StaticResource DeleteShotGesture}" Command="{Binding DeleteShotCommand}"/>
+                <MenuItem Header="Unlink _Clip" Command="{Binding UnlinkClipCommand}"/>
+                <Separator/>
+                <MenuItem Header="Select _All" InputGesture="{StaticResource SelectAllGesture}" Command="{Binding SelectAllCommand}"/>
+            </MenuItem>
+
+            <!-- View -->
+            <MenuItem Header="_View">
+                <MenuItem Header="_Show Media Files"
+                          ToggleType="CheckBox"
+                          IsChecked="{Binding ShowMediaFiles}"
+                          Command="{Binding ToggleShowMediaFilesCommand}"/>
+                <MenuItem Header="Show _Shots"
+                          ToggleType="CheckBox"
+                          IsChecked="{Binding ShowShots}"
+                          Command="{Binding ToggleShowShotsCommand}"/>
+                <MenuItem Header="_Reset Layout" Command="{Binding ResetLayoutCommand}"/>
+            </MenuItem>
+
+            <!-- Help -->
+            <MenuItem Header="_Help">
+                <MenuItem Header="_About Shotlink" Command="{Binding ProjectBar.ShowAboutCommand}"/>
+            </MenuItem>
+        </Menu>
+
+        <!-- Toolbar: high-frequency buttons -->
+        <Border DockPanel.Dock="Top"
+                Margin="8,0,8,4"
+                CornerRadius="4"
+                BorderThickness="0,0,0,1"
+                BorderBrush="{DynamicResource SystemControlBorderBrush}">
+            <StackPanel Orientation="Horizontal" Spacing="4" Margin="4">
+                <Button Content="_New" ToolTip.Tip="New Project (Ctrl+N)" Command="{Binding ProjectBar.NewProjectCommand}"/>
+                <Button Content="_Open" ToolTip.Tip="Open Project (Ctrl+O)" Command="{Binding ProjectBar.OpenProjectCommand}"/>
+                <Button Content="_Save" ToolTip.Tip="Save Project (Ctrl+S)" IsEnabled="{Binding ProjectBar.IsDirty}" Command="{Binding ProjectBar.SaveCommand}"/>
+                <Separator/>
+            </StackPanel>
+        </Border>
+
+        <Grid IsEnabled="{Binding ProjectBar.IsProjectOpen}" RowDefinitions="*, Auto">
         <!-- Main content: file list | link button | shot list -->
         <Grid Grid.Row="0" ColumnDefinitions="*, Auto, *">
 
@@ -41,32 +130,18 @@
             <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto,*" Margin="8">
                 <TextBlock Grid.Row="0" Text="Media Files" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4"/>
 
-                <!-- Toolbar: folder path + Browse + Scan -->
-                <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto">
-                                    <TextBox Grid.Column="0"
-                                             Text="{Binding FolderBrowser.FolderPathInput}"
-                                             PlaceholderText="Enter or browse for a folder..."
-                                             VerticalAlignment="Center"
-                                             Margin="0,0,4,0"/>
-                                    <Button Grid.Column="1"
-                                            Content="Browse…"
-                                            Padding="12,4"
-                                            Margin="0,0,4,0"
-                                            Click="OnBrowseFolderClicked"/>
-                                    <!--
-                                        A single button that toggles its label between "Scan Folder" and
-                                        "Cancel Scan" based on IsScanning. Keeping one button in its own
-                                        grid column avoids the previous two-button layout where both
-                                        collapsed into the same column and overlapped.
-                                    -->
-                                    <Button Grid.Column="2"
-                                            Padding="12,4"
-                                            Margin="0,0,0,0"
-                                            Command="{Binding FolderBrowser.ToggleScanCommand}"
-                                            CommandParameter="{Binding FolderBrowser.FolderPathInput}"
-                                            ToolTip.Tip="Scan the folder for video files. While a scan is running, this button cancels it."
-                                            Content="{Binding FolderBrowser.IsScanning, Converter={StaticResource ScanButtonText}}"/>
-                                </Grid>
+                <StackPanel Grid.Row="1"
+                            Orientation="Horizontal"
+                            HorizontalAlignment="Left">
+                    <Button Content="Add Video Files…"
+                            Padding="12,4"
+                            Margin="0,0,8,0"
+                            Click="OnAddVideoFilesClicked"/>
+                    <Button Content="Refresh"
+                            Padding="12,4"
+                            ToolTip.Tip="Re-read media metadata for files already in this project."
+                            Click="OnRefreshMetadataClicked"/>
+                </StackPanel>
 
                 <!-- Scanned files list -->
                 <Border Grid.Row="2"
@@ -85,11 +160,20 @@
                             <ListBox.ItemTemplate>
                                 <DataTemplate x:DataType="entities:FileEntry">
                                     <Grid ColumnDefinitions="*,Auto,Auto,Auto">
-                                        <TextBlock Grid.Column="0"
-                                                   Text="{Binding FileName}"
-                                                   FontWeight="SemiBold"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   Margin="0,0,12,0"/>
+                                        <Grid Grid.Column="0" ColumnDefinitions="*,Auto" Margin="0,0,12,0">
+                                            <TextBlock Grid.Column="0"
+                                                       Text="{Binding FileName}"
+                                                       Foreground="{Binding IsUnavailable, Converter={StaticResource FileMissingBrush}}"
+                                                       FontWeight="SemiBold"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="File missing"
+                                                       Grid.Column="1"
+                                                       Foreground="#DC2626"
+                                                       FontSize="11"
+                                                       Margin="8,0,0,0"
+                                                       VerticalAlignment="Center"
+                                                       IsVisible="{Binding IsUnavailable}"/>
+                                        </Grid>
                                         <TextBlock Grid.Column="1"
                                                    Text="{Binding Duration, Converter={StaticResource DurationText}}"
                                                    Opacity="0.75"
@@ -107,7 +191,7 @@
                         </ListBox>
 
                         <!-- Empty state: no files scanned yet -->
-                        <TextBlock Text="No video files yet.&#10;Select a folder and click “Scan Folder”."
+                        <TextBlock Text="No video files yet.&#10;Click “Add Video Files…” to add clips to this project."
                                    IsVisible="{Binding FolderBrowser.HasFiles, Converter={StaticResource InverseBoolToVis}}"
                                    HorizontalAlignment="Center"
                                    VerticalAlignment="Center"
@@ -202,10 +286,19 @@
         <Border Grid.Row="1"
                 Background="{DynamicResource SystemControlBackgroundAltAcrylicWindowBordersBrush}"
                 BorderThickness="0,1,0,0">
-            <TextBlock Text="{Binding StatusBarMessage}"
-                       HorizontalAlignment="Center"
-                       VerticalAlignment="Center"
-                       Padding="8" />
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <Border Grid.Column="0"
+                        Width="4"
+                        Background="{Binding StatusBarSeverityValue,
+                            Converter={StaticResource StatusBarSeverityToBrushConverter}}"
+                        VerticalAlignment="Stretch" />
+                <TextBlock Grid.Column="1"
+                           Text="{Binding StatusBarMessage}"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Padding="8" />
+            </Grid>
         </Border>
     </Grid>
+    </DockPanel>
 </Window>

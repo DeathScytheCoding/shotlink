@@ -5,8 +5,9 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Shotlink.Core.Entities;
-
-namespace Shotlink.Core.Services;
+using Shotlink.Core.Projects;
+ 
+ namespace Shotlink.Core.Services;
 
 /// <summary>
 /// Service for discovering video files in a folder tree, extracting filesystem and media metadata,
@@ -39,53 +40,77 @@ public sealed class FileScannerService : IFileScannerService
 
     private readonly DbContextOptions<ProductionContext> _dbOptions;
     private readonly ILogger<FileScannerService> _logger;
+    private readonly PathResolver _pathResolver;
+ 
+     /// <summary>
+     /// Initializes a new instance of the <see cref="FileScannerService"/> class.
+     /// </summary>
+     /// <param name="dbOptions">The DbContext options used to persist <see cref="FileEntry"/> records.</param>
+     /// <param name="logger">Logger used to report per-file issues such as FFprobe failures.</param>
+     /// <param name="pathResolver">Resolver that stamps the portable relative hint on each entry.</param>
+     public FileScannerService(
+         DbContextOptions<ProductionContext> dbOptions,
+         ILogger<FileScannerService> logger,
+         PathResolver pathResolver)
+     {
+         _dbOptions = dbOptions;
+         _logger = logger;
+         _pathResolver = pathResolver;
+     }
 
-    /// <summary>
-    /// Initializes a new instance of the <see cref="FileScannerService"/> class.
-    /// </summary>
-    /// <param name="dbOptions">The DbContext options used to persist <see cref="FileEntry"/> records.</param>
-    /// <param name="logger">Logger used to report per-file issues such as FFprobe failures.</param>
-    public FileScannerService(
-        DbContextOptions<ProductionContext> dbOptions,
-        ILogger<FileScannerService> logger)
+    /// <inheritdoc />
+    public Task<FileScanResult> ScanFilesAsync(
+        IEnumerable<string> filePaths,
+        CancellationToken cancellationToken,
+        string? projectRoot,
+        DbContextOptions<ProductionContext> databaseOptions,
+        ScanMode mode = ScanMode.Add)
     {
-        _dbOptions = dbOptions;
-        _logger = logger;
+        var files = filePaths
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .Select(Path.GetFullPath)
+            .Where(path => SupportedVideoExtensions.Contains(Path.GetExtension(path)) && File.Exists(path))
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .ToArray();
+
+        return mode == ScanMode.Refresh
+            ? ScanFilesCoreAsync(files, cancellationToken, projectRoot, databaseOptions, ScanMode.Refresh)
+            : ScanFilesCoreAsync(files, cancellationToken, projectRoot, databaseOptions);
     }
 
-    /// <summary>
-    /// Scans a folder for video files, extracts metadata, and persists <see cref="FileEntry"/> records.
-    /// </summary>
-    /// <param name="folderPath">The path to the folder to scan.</param>
-    /// <param name="cancellationToken">Token used to cancel the scan.</param>
-    /// <returns>The list of <see cref="FileEntry"/> records discovered or updated.</returns>
-    /// <exception cref="ArgumentException">Thrown when <paramref name="folderPath"/> is null or blank.</exception>
-    /// <exception cref="DirectoryNotFoundException">Thrown when <paramref name="folderPath"/> does not exist or is not a directory.</exception>
-    public async Task<IReadOnlyList<FileEntry>> ScanFolderAsync(
-        string folderPath,
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<FileEntry>> LoadFilesAsync(
+        DbContextOptions<ProductionContext> databaseOptions,
+        string? projectRoot,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(folderPath))
-        {
-            throw new ArgumentException("Folder path must be provided.", nameof(folderPath));
-        }
+        await using var context = new ProductionContext(databaseOptions);
+        var entries = await context.FileEntries
+            .AsNoTracking()
+            .OrderBy(entry => entry.FileName)
+            .ToListAsync(cancellationToken);
 
-        var absolutePath = Path.GetFullPath(folderPath);
+        foreach (var entry in entries)
+            entry.IsUnavailable = entry.IsMissing(projectRoot);
 
-        // Directory.Exists returns true only for directories, so this also validates
-        // that the path is not a file.
-        if (!Directory.Exists(absolutePath))
-        {
-            throw new DirectoryNotFoundException($"The folder does not exist or is not a directory: {absolutePath}.");
-        }
+        return entries;
+    }
 
-        var entries = new List<FileEntry>();
+    private async Task<FileScanResult> ScanFilesCoreAsync(
+        IReadOnlyCollection<string> files,
+        CancellationToken cancellationToken,
+        string? projectRoot,
+        DbContextOptions<ProductionContext> databaseOptions,
+        ScanMode mode = ScanMode.Add)
+    {
+        var newEntries = new List<FileEntry>();
+        var alreadyPresentIds = new List<Guid>();
 
-        // Recursively enumerate files without following symlinks/reparse points
-        // to prevent infinite directory traversal.
-        var files = EnumerateVideoFiles(absolutePath, cancellationToken)
-            .OrderBy(f => f, StringComparer.Ordinal)
-            .ToArray();
+        // All entries that need to be persisted this scan — both genuinely new rows (added) and
+        // existing rows whose metadata was refreshed (updated in place). A scan that only touches
+        // existing files produces an empty NewEntries list but must still persist metadata updates.
+        var toPersist = new List<FileEntry>();
 
         // Hoist ffprobe resolution to once per scan rather than once per file.
         var ffprobePath = FindFfprobe();
@@ -93,7 +118,10 @@ public sealed class FileScannerService : IFileScannerService
         // Open a single context and prefetch existing FileEntries once, keyed by normalized
         // absolute path, so the per-file loop never opens a database connection. The context is
         // held for the whole scan so the final persist is a single SaveChanges call.
-        await using var context = new ProductionContext(_dbOptions);
+        // The active project's options target its .shotlink file. The constructor options remain
+        // as a fallback for existing standalone scanner callers and tests; the desktop workflow
+        // always passes the currently opened project's options.
+        await using var context = new ProductionContext(databaseOptions);
         var paths = files.Select(NormalizePath).Distinct().ToList();
         var existingIds = new HashSet<Guid>();
         var existingByPath = new Dictionary<string, FileEntry>(StringComparer.Ordinal);
@@ -114,15 +142,36 @@ public sealed class FileScannerService : IFileScannerService
 
             var entry = await ProcessFileAsync(file, cancellationToken, existingByPath, ffprobePath);
 
-            if (entry is not null)
+            if (entry is null)
+                continue;
+
+            // Classify the entry by whether its identity was already in the project. A pre-existing
+            // FileEntry keeps its Guid (updated in place), so a scan that only touches existing files
+            // yields an empty NewEntries list and lets the caller report a no-op.
+            if (existingIds.Contains(entry.Id))
             {
-                entries.Add(entry);
+                alreadyPresentIds.Add(entry.Id);
+                toPersist.Add(entry); // metadata refreshed; must still be persisted
+            }
+            else
+            {
+                // Refresh mode only updates metadata for files that already exist; a file that is
+                // genuinely new is skipped so we never create rows the caller didn't ask to add.
+                if (mode == ScanMode.Refresh)
+                    continue;
+
+                newEntries.Add(entry);
+                toPersist.Add(entry);
             }
         }
 
-        await SaveAsync(entries, existingIds, context, cancellationToken);
+        // In refresh mode we never add new rows; every persisted entry is an existing identity.
+        await SaveAsync(toPersist, newEntries, existingIds, context, cancellationToken, projectRoot);
 
-        return entries;
+        foreach (var entry in newEntries)
+            entry.IsUnavailable = entry.IsMissing(projectRoot);
+
+        return new FileScanResult(newEntries, alreadyPresentIds);
     }
 
     /// <summary>
@@ -379,25 +428,41 @@ public sealed class FileScannerService : IFileScannerService
     }
 
     // Persist all discovered/updated entries in a single SaveChanges call.
+    //
+    // `toPersist` contains every entry that must be written this scan: genuinely new rows
+    // (added) plus existing rows whose metadata was refreshed (updated in place). Passing both
+    // into one call guarantees the re-scan of an already-present file actually persists its new
+    // metadata instead of being dropped by an empty `newEntries` guard.
+    //
+    // `newEntries` is the subset that is truly new (added), used only to stamp `IsUnavailable`.
     // The existingIds set is prefetched once per scan, so this performs no per-file
     // database access. Add vs Update is distinguished in memory, which preserves the
     // SaveAsync identity contract (Update() on a new row would otherwise throw).
     private async Task SaveAsync(
-        IReadOnlyList<FileEntry> entries,
+        IReadOnlyList<FileEntry> toPersist,
+        IReadOnlyList<FileEntry> newEntries,
         HashSet<Guid> existingIds,
         ProductionContext context,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? projectRoot = null)
     {
-        if (entries.Count == 0)
-            return;
-
-        foreach (var entry in entries)
+        foreach (var entry in toPersist)
         {
             if (existingIds.Contains(entry.Id))
                 context.FileEntries.Update(entry);
             else
                 context.FileEntries.Add(entry);
+
+            // Populate the relative-hint so the clip resolves relative to the project file even
+            // if the project (with its media) is moved elsewhere. Only hint when the resolved
+            // path stays inside the project root; otherwise keep the absolute fallback.
+            _pathResolver.UpdateRelativeHint(entry, projectRoot);
         }
+
+        // Only genuinely new rows need the "is this file on disk?" flag; refreshed rows already
+        // carry a correct value from the main loop.
+        foreach (var entry in newEntries)
+            entry.IsUnavailable = entry.IsMissing(projectRoot);
 
         await context.SaveChangesAsync(cancellationToken);
     }

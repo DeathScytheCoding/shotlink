@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Shotlink.Core.Entities;
+using Shotlink.Core.Projects;
 
 namespace Shotlink.Core.ViewModels;
 
@@ -14,8 +15,35 @@ namespace Shotlink.Core.ViewModels;
 /// </summary>
 public partial class ShotListViewModel : BaseViewModel
 {
-    private readonly DbContextOptions<ProductionContext> _dbOptions;
-    private readonly ILogger<ShotListViewModel> _logger;
+    private ILogger<ShotListViewModel> _logger;
+    private IProjectService? _projectService;
+    private DbContextOptions<ProductionContext> _dbOptions = null!;
+
+    /// <summary>
+    /// The production database options (the application's own store). Used as the fallback store
+    /// when no project is open. The active project's options override these when a project is open.
+    /// </summary>
+    public DbContextOptions<ProductionContext> ProductionDbOptions { get; set; } = null!;
+
+    /// <summary>
+    /// Gets or sets the context options for the current store. Normally the active project's store,
+    /// but falls back to <see cref="ProductionDbOptions"/> when no project is open. Whenever this
+    /// changes the shot list is cleared so subsequent reads/writes target the correct store.
+    /// </summary>
+    public DbContextOptions<ProductionContext> DbOptions
+    {
+        get => _dbOptions;
+        set
+        {
+            if (_dbOptions is { } previous && !ReferenceEquals(previous, value))
+            {
+                Shots.Clear();
+                HasShots = false;
+            }
+
+            _dbOptions = value;
+        }
+    }
 
     /// <summary>
     /// Generation counter for the in-progress load. Incremented at the start of a load and
@@ -52,10 +80,15 @@ public partial class ShotListViewModel : BaseViewModel
     /// <summary>
     /// Initializes a new instance of the <see cref="ShotListViewModel"/> class.
     /// </summary>
-    public ShotListViewModel(DbContextOptions<ProductionContext> dbOptions, ILogger<ShotListViewModel> logger)
+    public ShotListViewModel(
+        DbContextOptions<ProductionContext> dbOptions,
+        ILogger<ShotListViewModel> logger,
+        IProjectService? projectService = null)
     {
-        _dbOptions = dbOptions;
         _logger = logger;
+        _projectService = projectService;
+        ProductionDbOptions = dbOptions;
+        DbOptions = dbOptions;
     }
 
     /// <summary>
@@ -128,7 +161,7 @@ public partial class ShotListViewModel : BaseViewModel
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to load shots from the database.");
-            RaiseStatus($"Error loading shots: {ex.Message}");
+            throw new System.Exception("LoadShotsAsync threw: " + ex, ex);
         }
         finally
         {
@@ -141,6 +174,16 @@ public partial class ShotListViewModel : BaseViewModel
                 IsLoading = false;
             }
         }
+    }
+
+    /// <summary>
+    /// Clears the shot collection without touching the database. Used when no project is open so
+    /// the shot list does not accidentally load the production database's seed data.
+    /// </summary>
+    public void ClearShots()
+    {
+        Shots.Clear();
+        HasShots = false;
     }
 
     /// <summary>
@@ -194,6 +237,9 @@ public partial class ShotListViewModel : BaseViewModel
             shot.Status = ShotStatusCalculator.Calculate(newCount, shot.MinimumClipsWanted);
             await context.SaveChangesAsync();
 
+            // Mark the active project dirty so the UI can prompt to save.
+            _projectService?.MarkDirty();
+
             // Update the in-memory view model to reflect the new clip count and status.
             var shotVm = Shots.FirstOrDefault(s => s.ShotId == shotId);
             if (shotVm is not null)
@@ -243,6 +289,9 @@ public partial class ShotListViewModel : BaseViewModel
             shot.Status = ShotStatusCalculator.Calculate(newCount, shot.MinimumClipsWanted);
             await context.SaveChangesAsync();
 
+            // Mark the active project dirty so the UI can prompt to save.
+            _projectService?.MarkDirty();
+
             var shotVm = Shots.FirstOrDefault(s => s.ShotId == shotId);
             if (shotVm is not null)
             {
@@ -291,6 +340,9 @@ public partial class ShotListViewModel : BaseViewModel
             context.Shots.Add(shot);
             await context.SaveChangesAsync();
 
+            // Mark the active project dirty so the UI can prompt to save.
+            _projectService?.MarkDirty();
+
             Shots.Add(new ShotItemViewModel(shot, Enumerable.Empty<LinkedClip>(), this));
             HasShots = true;
             RaiseStatus($"Created shot '{name}'.");
@@ -334,6 +386,9 @@ public partial class ShotListViewModel : BaseViewModel
             shot.Status = ShotStatusCalculator.Calculate(count, shot.MinimumClipsWanted);
             await context.SaveChangesAsync();
 
+            // Mark the active project dirty so the UI can prompt to save.
+            _projectService?.MarkDirty();
+
             var shotVm = Shots.FirstOrDefault(s => s.ShotId == shotId);
             if (shotVm is not null)
             {
@@ -350,6 +405,49 @@ public partial class ShotListViewModel : BaseViewModel
         {
             _logger.LogError(ex, "Failed to update shot '{ShotId}'.", shotId);
             return (false, $"Error updating shot: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Deletes a shot and all of its linked clips (the Shot→ShotClip relationship cascades on
+    /// delete). The shot is removed from the in-memory collection and the active project is marked
+    /// dirty. Returns a tuple indicating success and a user-facing message.
+    /// </summary>
+    /// <param name="shotId">The shot's ID.</param>
+    public async Task DeleteShotAsync(Guid shotId)
+    {
+        await using var context = new ProductionContext(_dbOptions);
+
+        try
+        {
+            var shot = await context.Shots.FirstOrDefaultAsync(s => s.Id == shotId);
+            if (shot is null)
+            {
+                RaiseStatus("Shot not found.");
+                return;
+            }
+
+            context.Shots.Remove(shot);
+            await context.SaveChangesAsync();
+
+            // Mark the active project dirty so the UI can prompt to save.
+            _projectService?.MarkDirty();
+
+            var shotItem = Shots.FirstOrDefault(s => s.ShotId == shotId);
+            if (shotItem is not null)
+                Shots.Remove(shotItem);
+            HasShots = Shots.Count > 0;
+
+            // Keep a selection when possible so the shot list never ends up empty after a delete.
+            if (Shots.Count > 0)
+                SelectedShot = Shots.First();
+
+            RaiseStatus($"Deleted shot '{shot.Name}'.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to delete shot '{ShotId}'.", shotId);
+            RaiseStatus($"Error deleting shot: {ex.Message}");
         }
     }
 }

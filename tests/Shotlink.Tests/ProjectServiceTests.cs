@@ -1,0 +1,481 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Shotlink.Core.Entities;
+using Shotlink.Core.Projects;
+using Shotlink.Tests.Helpers;
+using Xunit;
+
+namespace Shotlink.Tests;
+
+/// <summary>
+/// Unit tests for the Core-only project lifecycle (<see cref="ProjectService"/>), the
+/// <see cref="RecentProjectStore"/>, and the <see cref="IProjectResult"/> result type.
+/// </summary>
+public sealed class ProjectServiceTests : IDisposable
+{
+    private readonly string _tempDir;
+
+    public ProjectServiceTests()
+    {
+        _tempDir = Directory.CreateTempSubdirectory().FullName;
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_tempDir, recursive: true);
+        }
+        catch
+        {
+            // Best-effort cleanup.
+        }
+    }
+
+    private static ProjectService CreateProjectService(IRecentProjectStore? recentStore = null)
+    {
+        var logger = NullLogger<ProjectService>.Instance;
+        recentStore ??= new RecentProjectStore(NullLogger<RecentProjectStore>.Instance);
+        var exporter = new ProjectExporter(NullLogger<ProjectExporter>.Instance, new PathResolver());
+        return new ProjectService(recentStore, logger, exporter, new PathResolver());
+    }
+
+    private static DbContextOptions<ProductionContext> NewProjectOptions(string path)
+    {
+        var builder = new DbContextOptionsBuilder<ProductionContext>();
+        builder.UseSqlite($"Data Source={path};Pooling=False");
+        return builder.Options;
+    }
+
+    private static ProjectSession SeedProject(string path)
+    {
+        var options = NewProjectOptions(path);
+        using var ctx = new ProductionContext(options);
+        ctx.Database.Migrate();
+        ctx.Shots.Add(new Shot { Name = "Seed Shot" });
+        ctx.SaveChangesAsync();
+        return new ProjectSession(Guid.NewGuid(), path, Path.GetFileNameWithoutExtension(path), options);
+    }
+
+    [Fact]
+    public async Task CreateAsync_CreatesFileWithMigrationHistory()
+    {
+        var dir = Path.Combine(_tempDir, "Projects");
+        var svc = CreateProjectService();
+
+        var result = await svc.CreateAsync("My Project", dir);
+
+        Assert.True(result.Success);
+        var path = result.Session!.ProjectPath;
+        Assert.True(File.Exists(path));
+        Assert.EndsWith(".shotlink", path);
+
+        // The file must carry migration history (not EnsureCreated) so it is future-migratable.
+        await using var probe = new ProductionContext(NewProjectOptions(path));
+        var history = await probe.Database.GetAppliedMigrationsAsync();
+        Assert.NotEmpty(history);
+    }
+
+    [Fact]
+    public async Task CreateAsync_SetsUnsavedFalseAndIsDirtyFalse()
+    {
+        var svc = CreateProjectService();
+
+        var result = await svc.CreateAsync("Fresh", _tempDir);
+
+        Assert.True(result.Success);
+        Assert.False(result.Session!.IsUnsaved);
+        Assert.False(result.Session.IsDirty);
+    }
+
+    [Fact]
+    public async Task CreateAsync_EmptyNameDefaultsToNewProject()
+    {
+        var svc = CreateProjectService();
+
+        var result = await svc.CreateAsync("   ", _tempDir);
+
+        Assert.True(result.Success);
+        Assert.EndsWith(".shotlink", result.Session!.ProjectPath);
+        Assert.Equal("New Project", result.Session.Name);
+    }
+
+    [Fact]
+    public async Task CreateAsync_InvalidDirectoryReturnsFailure()
+    {
+        var svc = CreateProjectService();
+
+        var result = await svc.CreateAsync("Nope", null!);
+
+        Assert.False(result.Success);
+        Assert.Null(result.Session);
+    }
+
+    [Fact]
+    public async Task OpenAsync_LoadsExistingProject()
+    {
+        var path = Path.Combine(_tempDir, "Existing.shotlink");
+        SeedProject(path);
+
+        var svc = CreateProjectService();
+        var result = await svc.OpenAsync(path);
+
+        Assert.True(result.Success);
+        Assert.Equal(path, result.Session!.ProjectPath);
+        Assert.Equal("Existing", result.Session.Name);
+    }
+
+    [Fact]
+    public async Task OpenAsync_MissingFileReturnsFailure()
+    {
+        var svc = CreateProjectService();
+
+        var result = await svc.OpenAsync(Path.Combine(_tempDir, "nope.shotlink"));
+
+        Assert.False(result.Success);
+        Assert.Null(result.Session);
+    }
+
+    [Fact]
+    public async Task OpenAsync_LegacyStoreFlaggedAsLegacy()
+    {
+        var path = Path.Combine(_tempDir, "Legacy.shotlink");
+        var options = NewProjectOptions(path);
+
+        // Legacy store: schema + migration history but no manifest row.
+        using var ctx = new ProductionContext(options);
+        ctx.Database.Migrate();
+        ctx.Shots.Add(new Shot { Name = "Legacy" });
+        ctx.SaveChanges();
+
+        var svc = CreateProjectService();
+        var result = await svc.OpenAsync(path);
+
+        Assert.True(result.Success);
+        Assert.True(result.IsLegacyStore);
+    }
+
+    [Fact]
+    public async Task OpenAsync_FreshStoreIsNotFlaggedAsLegacy()
+    {
+        // CreateAsync stamps a manifest with the current format version, so the store is not legacy.
+        var svc = CreateProjectService();
+        var created = await svc.CreateAsync("Fresh", _tempDir);
+        Assert.True(created.Success);
+        var path = created.Session!.ProjectPath!;
+
+        var opened = await svc.OpenAsync(path);
+
+        Assert.True(opened.Success);
+        Assert.False(opened.IsLegacyStore);
+    }
+
+    [Fact]
+    public async Task UpgradeAsync_UpgradesLegacyStoreInPlace()
+    {
+        var path = Path.Combine(_tempDir, "LegacyUpgrade.shotlink");
+        var options = NewProjectOptions(path);
+
+        // Legacy store: schema + migration history but no manifest row.
+        using var ctx = new ProductionContext(options);
+        ctx.Database.Migrate();
+        ctx.Shots.Add(new Shot { Name = "Legacy" });
+        ctx.SaveChanges();
+
+        var svc = CreateProjectService();
+        var opened = await svc.OpenAsync(path);
+        Assert.True(opened.Success);
+        Assert.True(opened.IsLegacyStore);
+
+        var upgrade = await svc.UpgradeAsync();
+
+        Assert.True(upgrade.Success);
+        // The upgrade rewrites the file on disk to the current format, so the store is clean.
+        Assert.False(upgrade.Session!.IsDirty);
+
+        // The manifest now exists at the current format version, so the store is no longer legacy.
+        await using var probe = new ProductionContext(NewProjectOptions(path));
+        var manifest = await probe.ProjectManifests.FirstAsync();
+        Assert.Equal(ShotlinkProjectManifest.CurrentFormatVersion, manifest.FormatVersion);
+    }
+
+    [Fact]
+    public async Task OpenAsync_InvalidFileReturnsFailure()
+    {
+        var path = Path.Combine(_tempDir, "not-a-db.txt");
+        File.WriteAllText(path, "this is not a sqlite database");
+
+        var svc = CreateProjectService();
+        var result = await svc.OpenAsync(path);
+
+        Assert.False(result.Success);
+        Assert.Null(result.Session);
+    }
+
+    [Fact]
+    public async Task OpenAsync_Failure_LeavesPreviousProjectActive()
+    {
+        var path = Path.Combine(_tempDir, "Active.shotlink");
+        var svc = CreateProjectService();
+        await svc.CreateAsync("Active", _tempDir);
+
+        var result = await svc.OpenAsync(Path.Combine(_tempDir, "missing.shotlink"));
+
+        Assert.False(result.Success);
+        Assert.Equal("Active", svc.ActiveProject!.Name);
+    }
+
+    [Fact]
+    public async Task SaveAsAsync_CreatesIndependentCopy()
+    {
+        var original = Path.Combine(_tempDir, "Original.shotlink");
+        var session = SeedProject(original);
+        var svc = CreateProjectService();
+        svc.SetActive(session);
+
+        var copy = Path.Combine(_tempDir, "Copy.shotlink");
+        var result = await svc.SaveAsAsync(copy);
+
+        Assert.True(result.Success);
+        Assert.Equal(copy, result.Session!.ProjectPath);
+        Assert.True(File.Exists(original));
+        Assert.True(File.Exists(copy));
+        // The projectId is stable across Save As (it identifies the project), only the path changes.
+        Assert.Equal(session.ProjectId, result.Session.ProjectId);
+    }
+
+    [Fact]
+    public async Task SaveAsAsync_CopyIsIndependentOfOriginal()
+    {
+        var original = Path.Combine(_tempDir, "Original.shotlink");
+        var session = SeedProject(original);
+        var svc = CreateProjectService();
+        svc.SetActive(session);
+
+        var copy = Path.Combine(_tempDir, "Copy.shotlink");
+        await svc.SaveAsAsync(copy);
+
+        // Add a shot to the copied project; it must not appear in the original.
+        await using (var copyCtx = new ProductionContext(NewProjectOptions(copy)))
+        {
+            copyCtx.Shots.Add(new Shot { Name = "Copy Only" });
+            await copyCtx.SaveChangesAsync();
+        }
+
+        await using var originalCtx = new ProductionContext(NewProjectOptions(original));
+        var originalCount = await originalCtx.Shots.CountAsync();
+        Assert.Equal(1, originalCount);
+    }
+
+    [Fact]
+    public async Task SaveAsAsync_SamePathReturnsSaved()
+    {
+        var path = Path.Combine(_tempDir, "Existing.shotlink");
+        var session = SeedProject(path);
+        var svc = CreateProjectService();
+        svc.SetActive(session);
+
+        var result = await svc.SaveAsAsync(path);
+
+        Assert.True(result.Success);
+        Assert.Equal(path, result.Session!.ProjectPath);
+    }
+
+    [Fact]
+    public async Task SaveAsAsync_Failure_KeepsPreviousProjectActive()
+    {
+        var path = Path.Combine(_tempDir, "Active.shotlink");
+        var session = SeedProject(path);
+        var svc = CreateProjectService();
+        svc.SetActive(session);
+
+        // Save As to a non-existent directory should fail gracefully.
+        var badPath = Path.Combine(_tempDir, "does-not-exist", "out.shotlink");
+        var result = await svc.SaveAsAsync(badPath);
+
+        Assert.False(result.Success);
+        Assert.Equal(path, svc.ActiveProject!.ProjectPath);
+    }
+
+    [Fact]
+    public async Task MarkDirty_TogglesDirtyFlagOnActiveProject()
+    {
+        var path = Path.Combine(_tempDir, "Active.shotlink");
+        var session = SeedProject(path);
+        var svc = CreateProjectService();
+        svc.SetActive(session);
+
+        svc.MarkDirty(session.ProjectId);
+        Assert.True(session.IsDirty);
+
+        await svc.SaveAsync();
+        Assert.False(session.IsDirty);
+    }
+
+    [Fact]
+    public async Task SaveAsync_OnUnsavedProjectReturnsFailure()
+    {
+        var options = NewProjectOptions(Path.Combine(_tempDir, "unsaved.shotlink"));
+        var session = new ProjectSession(Guid.NewGuid(), null, "Draft", options);
+        var svc = CreateProjectService();
+        svc.SetActive(session);
+
+        var result = await svc.SaveAsync();
+
+        Assert.False(result.Success);
+    }
+
+    [Fact]
+    public async Task CloseAsync_ClearsActiveProject()
+    {
+        var path = Path.Combine(_tempDir, "Active.shotlink");
+        var session = SeedProject(path);
+        var svc = CreateProjectService();
+        svc.SetActive(session);
+
+        await svc.CloseAsync();
+
+        Assert.Null(svc.ActiveProject);
+    }
+
+    [Fact]
+    public async Task ProjectChangedEvent_FiresOnSetActive()
+    {
+        var svc = CreateProjectService();
+        IProjectSession? lastSeen = null;
+        svc.ProjectChanged += s => lastSeen = s;
+
+        var path = Path.Combine(_tempDir, "Active.shotlink");
+        var session = SeedProject(path);
+        svc.SetActive(session);
+
+        Assert.Same(session, lastSeen);
+    }
+
+    [Fact]
+    public async Task NoDataLeakage_BetweenProjects()
+    {
+        var a = Path.Combine(_tempDir, "A.shotlink");
+        var b = Path.Combine(_tempDir, "B.shotlink");
+        SeedProject(a);
+        SeedProject(b);
+
+        var svc = CreateProjectService();
+        await svc.OpenAsync(a);
+        await using (var ctxA = new ProductionContext(NewProjectOptions(a)))
+        {
+            ctxA.Shots.Add(new Shot { Name = "In A" });
+            await ctxA.SaveChangesAsync();
+        }
+
+        await svc.OpenAsync(b);
+        Assert.Equal("B", svc.ActiveProject!.Name);
+
+        await using var ctxB = new ProductionContext(NewProjectOptions(b));
+        var bCount = await ctxB.Shots.CountAsync();
+        Assert.Equal(1, bCount);
+    }
+}
+
+public sealed class RecentProjectStoreTests : IDisposable
+{
+    private readonly string _tempDir;
+
+    public RecentProjectStoreTests()
+    {
+        _tempDir = Directory.CreateTempSubdirectory().FullName;
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_tempDir, recursive: true);
+        }
+        catch
+        {
+            // Best-effort cleanup.
+        }
+    }
+
+    private RecentProjectStore CreateStore() =>
+        new(NullLogger<RecentProjectStore>.Instance, Path.Combine(_tempDir, "recent-projects.json"));
+
+    [Fact]
+    public async Task Add_ReturnsMostRecentFirst()
+    {
+        var store = CreateStore();
+
+        await store.AddAsync(Guid.NewGuid(), "One", "C:\\one.shotlink");
+        await store.AddAsync(Guid.NewGuid(), "Two", "C:\\two.shotlink");
+
+        var items = await store.GetAsync();
+        Assert.Equal("Two", items[0].Name);
+        Assert.Equal("One", items[1].Name);
+    }
+
+    [Fact]
+    public async Task Add_DeduplicatesSamePath()
+    {
+        var store = CreateStore();
+
+        await store.AddAsync(Guid.NewGuid(), "One", "C:\\one.shotlink");
+        await store.AddAsync(Guid.NewGuid(), "One Again", "C:\\one.shotlink");
+
+        var items = await store.GetAsync();
+        Assert.Single(items);
+        Assert.Equal("One Again", items[0].Name);
+    }
+
+    [Fact]
+    public async Task Add_CapsAtMaxEntries()
+    {
+        var store = CreateStore();
+
+        for (var i = 0; i < 20; i++)
+            await store.AddAsync(Guid.NewGuid(), $"P{i}", $"C:\\p{i}.shotlink");
+
+        var items = await store.GetAsync();
+        Assert.Equal(10, items.Count);
+        // The most recently added is first.
+        Assert.Equal("P19", items[0].Name);
+    }
+
+    [Fact]
+    public async Task Remove_DeletesEntry()
+    {
+        var store = CreateStore();
+        var id = Guid.NewGuid();
+
+        await store.AddAsync(id, "One", "C:\\one.shotlink");
+        await store.RemoveAsync(id);
+
+        var items = await store.GetAsync();
+        Assert.Empty(items);
+    }
+
+    [Fact]
+    public async Task GetAsync_EmptyStoreReturnsEmpty()
+    {
+        var store = CreateStore();
+
+        var items = await store.GetAsync();
+
+        Assert.Empty(items);
+    }
+
+    [Fact]
+    public async Task ClearAsync_RemovesAll()
+    {
+        var store = CreateStore();
+
+        await store.AddAsync(Guid.NewGuid(), "One", "C:\\one.shotlink");
+        await store.ClearAsync();
+
+        var items = await store.GetAsync();
+        Assert.Empty(items);
+    }
+}

@@ -1,7 +1,9 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Shotlink.Core.Entities;
 using Shotlink.Core.Services;
 
@@ -13,8 +15,33 @@ namespace Shotlink.Core.ViewModels;
 /// </summary>
 public partial class FolderBrowserViewModel : BaseViewModel
 {
-    private readonly IFileScannerService _scanner;
+    private readonly IServiceProvider _serviceProvider;
     private readonly ILogger<FolderBrowserViewModel> _logger;
+    private IFileScannerService? _scanner;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="FolderBrowserViewModel"/> class.
+    ///
+    /// The folder browser no longer receives the file scanner from <see cref="MainWindowViewModel"/>
+    /// (that surface was removed). Instead it holds the application's DI container and resolves the
+    /// stateless <see cref="IFileScannerService"/> lazily — only when a scan actually runs — so the
+    /// view model stays constructible outside of a running application (e.g. in unit tests).
+    /// </summary>
+    public FolderBrowserViewModel(IServiceProvider serviceProvider, ILogger<FolderBrowserViewModel> logger)
+    {
+        _serviceProvider = serviceProvider;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Lazily resolves the stateless <see cref="IFileScannerService"/> from the application's DI
+    /// container. Resolving on demand (rather than in the constructor) keeps the Core view model
+    /// constructible in isolation, where no service provider is available.
+    /// </summary>
+    private IFileScannerService Scanner =>
+        _scanner ??= (IFileScannerService)_serviceProvider.GetService(typeof(IFileScannerService))
+            ?? throw new InvalidOperationException(
+                "IFileScannerService was not registered in the application's DI container.");
 
     /// <summary>
     /// Cancellation token for the in-progress scan. <see langword="null"/> when no scan is running.
@@ -64,103 +91,92 @@ public partial class FolderBrowserViewModel : BaseViewModel
     [ObservableProperty]
     private bool _canScan = true;
 
-    /// <summary>
-    /// Initializes a new instance of the <see cref="FolderBrowserViewModel"/> class.
-    /// </summary>
-    public FolderBrowserViewModel(IFileScannerService scanner, ILogger<FolderBrowserViewModel> logger)
+    /// <summary>Loads the media entries persisted in the active project and marks unavailable paths.</summary>
+    public async Task LoadProjectFilesAsync(
+        DbContextOptions<ProductionContext> databaseOptions,
+        string? projectRoot)
     {
-        _scanner = scanner;
-        _logger = logger;
+        try
+        {
+            var entries = await _scanner.LoadFilesAsync(databaseOptions, projectRoot);
+            ReplaceScannedFiles(entries);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to load media entries from the active project.");
+            RaiseStatus($"Could not load project media: {ex.Message}");
+        }
     }
 
-    /// <summary>
-    /// Scans the specified folder for video files and populates the ScannedFiles collection.
-    /// Runs the scan off the UI thread and updates the collection on the UI thread.
-    /// A second invocation while a scan is in progress does not launch a concurrent scan; it
-    /// cancels the current scan. The scan's <see cref="CancellationToken"/> is threaded through
-    /// to the scanner so cancellation is honored in enumeration and between per-file steps.
-    /// </summary>
-    [RelayCommand]
-    public async Task ScanFolderAsync(string path)
-    {
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            RaiseStatus("Please enter a folder path.");
-            return;
-        }
+    /// <summary>Clears the in-memory media list when no project is active.</summary>
+    public void ClearProjectFiles() => ReplaceScannedFiles(Array.Empty<FileEntry>());
 
-        // Re-entry guard: a second invocation cancels the in-progress scan instead of
-        // launching a concurrent one.
+    /// <summary>Adds selected video files to the active project and persists their metadata.</summary>
+    public async Task AddVideoFilesAsync(
+        IReadOnlyList<string> filePaths,
+        string? projectRoot,
+        DbContextOptions<ProductionContext> databaseOptions)
+    {
+        if (filePaths.Count == 0)
+            return;
+
         if (_scanCts is not null)
         {
-            await CancelScanAsync();
+            RaiseStatus("Wait for the current media scan to finish first.");
             return;
         }
 
-        // Capture a local reference so the finally block can prove ownership: only the scan
-        // that installed this exact CTS may dispose it. This prevents a finishing scan from
-        // disposing a later scan's CTS after CancelScanAsync cleared _scanCts.
         var myCts = new CancellationTokenSource();
         _scanCts = myCts;
         IsScanning = true;
         CanScan = false;
-        RaiseStatus("Scanning...");
-        CurrentFolderPath = path;
-
-        var token = _scanCts.Token;
+        RaiseStatus("Adding media files...");
 
         try
         {
-            // Run the scan on a background thread to avoid blocking the UI.
-            var entries = await Task.Run(() =>
-                _scanner.ScanFolderAsync(path, token), token);
+            var result = await Task.Run(
+                () => Scanner.ScanFilesAsync(
+                    filePaths, myCts.Token, projectRoot, databaseOptions, ScanMode.Add),
+                myCts.Token);
+            if (myCts.IsCancellationRequested)
+                throw new OperationCanceledException(myCts.Token);
 
-            // The scan was cancelled after the await returned (e.g. by the re-entry guard
-            // or CancelScan before the scanner unwound). Bail out so we don't clobber the
-            // cancel status with a completion status. The finally block still owns the reset.
-            if (token.IsCancellationRequested)
+            var entries = await Scanner.LoadFilesAsync(databaseOptions, projectRoot, myCts.Token);
+            ReplaceScannedFiles(entries);
+
+            // Surface the outcome with the right severity: a genuine add is a normal message, but
+            // a scan that only refreshed files already in the project is a warning the user should
+            // see (it was a no-op add, not an addition).
+            if (result.NewEntries.Count > 0)
             {
-                throw new OperationCanceledException(token);
+                RaiseStatus($"Added {result.NewEntries.Count} media file(s) to the project.");
             }
-
-            // Update the observable collection (this runs back on the UI thread
-            // because we awaited, which marshals back to the captured SynchronizationContext).
-            ScannedFiles.Clear();
-            foreach (var entry in entries)
+            else if (result.AlreadyPresentIds.Count > 0)
             {
-                ScannedFiles.Add(entry);
+                RaiseStatus(
+                    $"These media files are already in this project. {result.AlreadyPresentIds.Count} not re-added.",
+                    StatusBarSeverity.Warning);
             }
-
-            HasFiles = entries.Count > 0;
-            RaiseStatus(HasFiles
-                ? $"Found {entries.Count} file(s)."
-                : "Scan complete — no video files found.");
+            else
+            {
+                RaiseStatus("No supported video files were selected.");
+            }
         }
         catch (OperationCanceledException)
         {
-            // The scan was cancelled by the re-entry guard or CancelScan.
-            RaiseStatus("Scan cancelled.");
+            RaiseStatus("Adding media files was cancelled.");
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Folder scan failed for {FolderPath}.", path);
-
-            // Surface the full exception (message, inner exception, and stack trace) so
-            // database or scanner failures are diagnosable directly from the UI.
-            RaiseStatus($"Scan failed: {ex}");
+            _logger.LogError(ex, "Failed to add selected media files.");
+            RaiseStatus($"Could not add media files: {ex.Message}");
         }
         finally
         {
-            // Only reset state and dispose when _scanCts still holds THIS scan's CTS. The
-            // compare-and-swap atomically swaps in null and returns the previous value; if it
-            // isn't our local CTS, another caller (a later scan's install, or CancelScanAsync)
-            // already owns the reset. Claiming nothing here avoids the race where a finishing
-            // scan disposes a later scan's CTS, which would leave the new scan uncancellable
-            // and let a subsequent click start a concurrent scan.
             var previous = Interlocked.CompareExchange(ref _scanCts, null, myCts);
             if (ReferenceEquals(previous, myCts))
             {
-                previous!.Dispose();
+                myCts.Dispose();
                 IsScanning = false;
                 CanScan = true;
             }
@@ -168,12 +184,91 @@ public partial class FolderBrowserViewModel : BaseViewModel
     }
 
     /// <summary>
-    /// Cancels the in-progress scan, if any. Thread-safe: a concurrent re-entry guard
-    /// invocation is also routed through here. Raises a "Scan cancelled." status so the
-    /// consolidated status bar reports the outcome.
+    /// Refreshes the stored media metadata (duration, dimensions, codec) for the files that are
+    /// already in the active project. This is intentionally distinct from <see cref="AddVideoFilesAsync"/>
+    /// — it never adds new files, it only re-reads ffprobe metadata for existing ones.
     /// </summary>
-    [RelayCommand(CanExecute = nameof(CanCancel))]
-    public async Task CancelScanAsync()
+    public async Task RefreshMetadataAsync(string? projectRoot, DbContextOptions<ProductionContext> databaseOptions)
+    {
+        if (_scanCts is not null)
+        {
+            RaiseStatus("Wait for the current media scan to finish first.");
+            return;
+        }
+
+        // Only refresh files that are already in the active project; the scan skips anything not
+        // already present in refresh mode.
+        var filePaths = ScannedFiles
+            .Where(entry => !entry.IsUnavailable)
+            .Select(entry => entry.FilePath)
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .ToList();
+
+        if (filePaths.Count == 0)
+        {
+            RaiseStatus("There are no media files in this project to refresh.");
+            return;
+        }
+
+        var myCts = new CancellationTokenSource();
+        _scanCts = myCts;
+        IsScanning = true;
+        CanScan = false;
+        RaiseStatus("Refreshing media metadata...");
+
+        try
+        {
+            var result = await Task.Run(
+                () => Scanner.ScanFilesAsync(
+                    filePaths, myCts.Token, projectRoot, databaseOptions, ScanMode.Refresh),
+                myCts.Token);
+            if (myCts.IsCancellationRequested)
+                throw new OperationCanceledException(myCts.Token);
+
+            var entries = await Scanner.LoadFilesAsync(databaseOptions, projectRoot, myCts.Token);
+            ReplaceScannedFiles(entries);
+
+            RaiseStatus(
+                $"Refreshed metadata for {result.AlreadyPresentIds.Count} media file(s).");
+        }
+        catch (OperationCanceledException)
+        {
+            RaiseStatus("Metadata refresh was cancelled.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to refresh media metadata.");
+            RaiseStatus($"Could not refresh media metadata: {ex.Message}");
+        }
+        finally
+        {
+            var previous = Interlocked.CompareExchange(ref _scanCts, null, myCts);
+            if (ReferenceEquals(previous, myCts))
+            {
+                myCts.Dispose();
+                IsScanning = false;
+                CanScan = true;
+            }
+        }
+    }
+
+    private void ReplaceScannedFiles(IEnumerable<FileEntry> entries)
+    {
+        ScannedFiles.Clear();
+        foreach (var entry in entries)
+            ScannedFiles.Add(entry);
+
+        HasFiles = ScannedFiles.Count > 0;
+        SelectedFile = null;
+    }
+ 
+     /// <summary>
+     /// Cancels the in-progress scan, if any. Thread-safe: a concurrent re-entry guard
+     /// invocation is also routed through here. Raises a "Scan cancelled." status so the
+     /// consolidated status bar reports the outcome.
+     /// </summary>
+     [RelayCommand(CanExecute = nameof(CanCancel))]
+     public async Task CancelScanAsync()
     {
         var cts = Interlocked.Exchange(ref _scanCts, null);
         if (cts is null)
@@ -196,32 +291,6 @@ public partial class FolderBrowserViewModel : BaseViewModel
         finally
         {
             cts.Dispose();
-        }
-    }
-
-    /// <summary>
-    /// Single-button dispatch for the folder-scanning toolbar. The button's label toggles
-    /// between "Scan Folder" and "Cancel Scan"; both states funnel through this one method,
-    /// which decides what to do based on <see cref="CanScan"/>:
-    /// <list type="bullet">
-    /// <item>when a scan can start (<see cref="CanScan"/> is <see langword="true"/>), it starts a scan of <paramref name="path"/>,</item>
-    /// <item>when a scan is already running (<see cref="CanScan"/> is <see langword="false"/>), it cancels the in-progress scan.</item>
-    /// </list>
-    /// This is a synchronous command so the bound button is never disabled by the command's
-    /// <see cref="System.Windows.Input.ICommand.CanExecute"/> state — unlike
-    /// <see cref="ScanFolderAsync"/>, which is an async command that reports "cannot execute"
-    /// while a scan is in flight and would otherwise gray out the button.
-    /// </summary>
-    [RelayCommand]
-    public void ToggleScan(string? path)
-    {
-        if (CanScan)
-        {
-            _ = ScanFolderAsync(path ?? string.Empty);
-        }
-        else
-        {
-            _ = CancelScanAsync();
         }
     }
 

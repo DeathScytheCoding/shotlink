@@ -1,0 +1,28 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Shotlink.Desktop.Views.Dialogs.AboutDialog"
+        Title="About Shotlink"
+        CanResize="False"
+        SizeToContent="Width"
+        WindowStartupLocation="CenterOwner">
+    <Grid Margin="32,8,32,8" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto">
+        <TextBlock Grid.Row="0" Grid.Column="0" Text="Shotlink" FontSize="22" FontWeight="Bold" Margin="0,0,16,0"/>
+        <TextBlock x:Name="VersionText" Grid.Row="0" Grid.Column="1"
+                   VerticalAlignment="Center" Opacity="0.75" Margin="0,4,0,0"/>
+
+        <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2"
+                   Text="A desktop tool for organizing clips into reusable shots."
+                   TextWrapping="Wrap" Margin="0,12,0,0" Opacity="0.85"/>
+
+        <TextBlock Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2"
+                   Text="Shotlink is built on .NET and Avalonia."
+                   TextWrapping="Wrap" Margin="0,6,0,0" Opacity="0.85"/>
+
+        <Button x:Name="CloseButton" Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="2"
+                Content="OK"
+                Width="120"
+                Margin="0,20,0,0"
+                IsDefault="True"
+                VerticalAlignment="Center"/>
+    </Grid>
+</Window>

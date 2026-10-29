@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Shotlink.Core.Entities;
+using Shotlink.Core.Projects;
 using Shotlink.Core.Services;
 
 namespace Shotlink.Core.ViewModels;
@@ -15,24 +16,58 @@ namespace Shotlink.Core.ViewModels;
 public partial class MainWindowViewModel : BaseViewModel
 {
     private readonly DbContextOptions<ProductionContext> _dbOptions;
-    private readonly IFileScannerService _scanner;
+    private readonly IProjectService _projectService;
     private readonly ILogger<MainWindowViewModel> _logger;
+
+    /// <summary>
+    /// Gets or sets the active project's display name, shown in the window title.
+    /// </summary>
+    [ObservableProperty]
+    private string _activeProjectName = string.Empty;
 
     /// <summary>
     /// Gets or sets the window title.
     /// </summary>
     [ObservableProperty]
     private string _title = "ShotLink";
-
-    /// <summary>
-    /// Gets the shot list panel view model.
-    /// </summary>
-    public ShotListViewModel ShotList { get; }
-
-    /// <summary>
-    /// Gets the folder browser panel view model.
-    /// </summary>
-    public FolderBrowserViewModel FolderBrowser { get; }
+ 
+     /// <summary>
+     /// Gets or sets the active project's directory, used as the base for resolving media relative
+     /// hints. Null/empty means no project is open; scans then resolve against the media's absolute
+     /// path only and cannot populate a portable relative hint.
+     /// </summary>
+    [ObservableProperty]
+    private string? _projectRoot;
+ 
+     /// <summary>
+     /// Gets the shot list panel view model.
+     /// </summary>
+     public ShotListViewModel ShotList { get; }
+ 
+     /// <summary>
+     /// Gets the folder browser panel view model.
+     /// </summary>
+     public FolderBrowserViewModel FolderBrowser { get; }
+ 
+     /// <summary>
+     /// Gets the project bar view model that owns the project lifecycle commands (New/Open/Save/
+     /// Save-As/Close/Exit). The window delegates project-derived state (title, dirty, open state)
+     /// to this view model so there is a single source of truth.
+     /// </summary>
+     public ProjectBarViewModel ProjectBar { get; }
+ 
+     /// <summary>
+     /// Gets or sets a value indicating whether a project is currently open.
+     /// </summary>
+     [ObservableProperty]
+     private bool _isProjectOpen;
+ 
+     /// <summary>
+     /// Gets or sets a value indicating whether the active project has unsaved changes. Drives the
+     /// Save command state.
+     /// </summary>
+     [ObservableProperty]
+     private bool _isDirty;
 
     /// <summary>
     /// Gets or sets the consolidated transient status bar message shown at bottom-center.
@@ -41,6 +76,13 @@ public partial class MainWindowViewModel : BaseViewModel
     /// </summary>
     [ObservableProperty]
     private string _statusBarMessage = string.Empty;
+
+    /// <summary>
+    /// Severity of the currently displayed status bar message. The Desktop layer binds the status
+    /// bar's appearance to this and holds warnings/errors longer than normal messages.
+    /// </summary>
+    [ObservableProperty]
+    private StatusBarSeverity _statusBarSeverityValue = StatusBarSeverity.Normal;
 
     /// <summary>
     /// Gets or sets a value indicating whether both panels have a selection,
@@ -57,28 +99,102 @@ public partial class MainWindowViewModel : BaseViewModel
     private bool _canEditShot;
 
     /// <summary>
+    /// Gets or sets the application version string, shown in the Help menu.
+    /// </summary>
+    [ObservableProperty]
+    private string _version = "1.0.0";
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the media-files pane is visible. Bound to the
+    /// "Show Media Files" View-menu toggle and used by the Reset Layout command.
+    /// </summary>
+    [ObservableProperty]
+    private bool _showMediaFiles = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the shots pane is visible. Bound to the "Show Shots"
+    /// View-menu toggle and used by the Reset Layout command.
+    /// </summary>
+    [ObservableProperty]
+    private bool _showShots = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the recent-project submenu currently has any items to
+    /// display. Bound to the "Open Recent" menu item's IsEnabled state.
+    /// </summary>
+    [ObservableProperty]
+    private bool _hasRecentProjects;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="MainWindowViewModel"/> class.
     /// </summary>
     public MainWindowViewModel(
         DbContextOptions<ProductionContext> dbOptions,
-        IFileScannerService scanner,
+        IServiceProvider serviceProvider,
+        IProjectService projectService,
         ILogger<MainWindowViewModel> logger,
         ILogger<ShotListViewModel> shotListLogger,
-        ILogger<FolderBrowserViewModel> folderBrowserLogger)
+        ILogger<FolderBrowserViewModel> folderBrowserLogger,
+        ILogger<ProjectBarViewModel> projectBarLogger)
     {
         _dbOptions = dbOptions;
-        _scanner = scanner;
+        _projectService = projectService;
         _logger = logger;
-        ShotList = new ShotListViewModel(dbOptions, shotListLogger);
-        FolderBrowser = new FolderBrowserViewModel(scanner, folderBrowserLogger);
+        ShotList = new ShotListViewModel(dbOptions, shotListLogger, projectService);
+        FolderBrowser = new FolderBrowserViewModel(serviceProvider, folderBrowserLogger);
+        ProjectBar = new ProjectBarViewModel(projectService, projectBarLogger);
+
+        // Keep the shot list pointed at the active project's store and refresh the title.
+        _projectService.ProjectChanged += OnProjectChanged;
+        _projectService.DirtyChanged += OnDirtyChanged;
+        // Substitutes and partially configured hosts may expose a placeholder session whose
+        // options are not initialized. A real session is only valid once its store options exist.
+        var activeProject = _projectService.ActiveProject;
+        if (activeProject?.Options is not null)
+            OnProjectChanged(activeProject);
 
         // Funnel child status messages into the single transient bottom-center status bar.
         ShotList.StatusChanged += ShowTransientStatus;
         FolderBrowser.StatusChanged += ShowTransientStatus;
 
+        // Route child severity signals into the severity host. These do not set a message; they
+        // only update the displayed severity so the Desktop auto-clear timer can hold warnings and
+        // errors longer than normal messages.
+        ShotList.StatusSeverityChanged += ShowTransientStatus;
+        FolderBrowser.StatusSeverityChanged += ShowTransientStatus;
+
         // Refresh the Link Clip enabled state whenever either panel selection changes.
         ShotList.PropertyChanged += OnPanelSelectionChanged;
         FolderBrowser.PropertyChanged += OnPanelSelectionChanged;
+    }
+
+    /// <summary>
+    /// Re-points the shot list at the active project's store and loads its shots. Called whenever
+    /// the active project changes (including when it becomes <c>null</c>) so the shot list always
+    /// reflects the current <c>.shotlink</c> file. When no project is open, the shot list is
+    /// cleared rather than loading the production database's seed data.
+    /// </summary>
+    public async Task SetProjectSessionAsync(IProjectSession? session)
+    {
+        if (session is null)
+        {
+            ShotList.ClearShots();
+            FolderBrowser.ClearProjectFiles();
+            return;
+        }
+
+        if (session.Options is null)
+            return;
+
+        ShotList.DbOptions = session.Options;
+        await Task.WhenAll(
+            ShotList.LoadShotsAsync(),
+            FolderBrowser.LoadProjectFilesAsync(session.Options, session.ProjectRoot));
+    }
+
+    private void OnDirtyChanged()
+    {
+        IsDirty = _projectService.ActiveProject?.IsDirty ?? false;
     }
 
     /// <summary>
@@ -88,12 +204,56 @@ public partial class MainWindowViewModel : BaseViewModel
     public void ShowTransientStatus(string message) => StatusBarMessage = message;
 
     /// <summary>
+    /// Shows a message in the consolidated bottom-center transient status bar with the given
+    /// <see cref="StatusBarSeverity"/>. Warnings and errors are held on screen longer than normal
+    /// messages by the Desktop layer's auto-clear timer.
+    /// </summary>
+    public void ShowTransientStatus(string message, StatusBarSeverity severity)
+    {
+        StatusBarMessage = message;
+        ShowTransientStatus(severity);
+    }
+
+    /// <summary>
+    /// Records the severity of the currently displayed status bar message so the Desktop layer's
+    /// auto-clear timer can hold warnings and errors longer. A no-op when the bar is empty.
+    /// </summary>
+    public void ShowTransientStatus(StatusBarSeverity severity)
+    {
+        if (string.IsNullOrWhiteSpace(StatusBarMessage))
+        {
+            // Clearing the bar resets the severity too so the next message starts clean.
+            if (StatusBarSeverityValue != severity)
+                StatusBarSeverityValue = StatusBarSeverity.Normal;
+            return;
+        }
+
+        StatusBarSeverityValue = severity;
+    }
+
+    /// <summary>
     /// Called after the window is shown to load initial data.
     /// </summary>
     public async Task InitializeAsync()
     {
         await ShotList.LoadShotsAsync();
     }
+
+    private async void OnProjectChanged(IProjectSession? session)
+    {
+        ActiveProjectName = session?.Name ?? string.Empty;
+        Title = session is null
+            ? "ShotLink"
+            : $"ShotLink — {session.Name} — {session.ProjectPath ?? "Unsaved project"}";
+        ProjectRoot = session?.ProjectRoot;
+
+        await SetProjectSessionAsync(session);
+    }
+
+    /// <summary>
+    /// The application version string, shown in the About dialog and Help menu.
+    /// </summary>
+    public string GetVersion() => Version;
 
     /// <summary>
     /// Links the currently selected media file (clip) to the currently selected shot.
@@ -129,4 +289,104 @@ public partial class MainWindowViewModel : BaseViewModel
             CanEditShot = ShotList.SelectedShot is not null;
         }
     }
-}
+ 
+    /// <summary>Adds selected media files to the active project database.</summary>
+    public Task AddVideoFilesAsync(IReadOnlyList<string> filePaths)
+    {
+        var project = _projectService.ActiveProject;
+        if (project?.Options is null)
+        {
+            ShowTransientStatus("Open a project before adding media files.");
+            return Task.CompletedTask;
+        }
+
+        return FolderBrowser.AddVideoFilesAsync(filePaths, project.ProjectRoot, project.Options);
+    }
+
+    /// <summary>
+    /// Refreshes the stored media metadata for files already in the active project. The toolbar
+    /// button invokes this after a scan; the active project's options are resolved here so the
+    /// metadata is written to the opened project's .shotlink file.
+    /// </summary>
+    public Task RefreshMetadata()
+    {
+        var project = _projectService.ActiveProject;
+        if (project?.Options is null)
+        {
+            ShowTransientStatus("Open a project before refreshing media metadata.");
+            return Task.CompletedTask;
+        }
+
+        return FolderBrowser.RefreshMetadataAsync(project.ProjectRoot, project.Options);
+    }
+
+     /// <summary>
+     /// Loads the recent-project history into the project bar's submenu. Called once after the
+     /// window's project commands are wired up.
+     /// </summary>
+     public async Task LoadRecentAsync()
+     {
+         await ProjectBar.LoadRecentAsync();
+     }
+ 
+     /// <summary>
+     /// Deletes the currently selected shot. Maps to the Edit menu's "Delete Shot" command.
+     /// </summary>
+     [RelayCommand]
+     public async Task DeleteShotAsync()
+     {
+         var shot = ShotList.SelectedShot;
+         if (shot is null) return;
+ 
+         await ShotList.DeleteShotAsync(shot.ShotId);
+     }
+ 
+     /// <summary>
+     /// Unlinks the first clip linked to the currently selected shot. Maps to the Edit menu's
+     /// "Unlink Clip" command.
+     /// </summary>
+     [RelayCommand]
+     public async Task UnlinkClipAsync()
+     {
+         var shot = ShotList.SelectedShot;
+         if (shot is null || shot.LinkedClips.Count == 0) return;
+ 
+         var clip = shot.LinkedClips[0];
+         await ShotList.UnlinkClipFromShotAsync(shot.ShotId, clip.ClipId);
+     }
+ 
+     /// <summary>
+     /// Selects all items in whichever pane currently has focus. No-op when neither pane has items.
+     /// </summary>
+     [RelayCommand]
+     public void SelectAll()
+     {
+         // With compiled bindings there is no direct way to target the focused pane's selection from
+         // the view model; the Desktop code-behind forwards the Select All shortcut to whichever pane
+         // currently has keyboard focus. This Core command exists so the menu item binds to a command.
+         ShowTransientStatus("Focus a list to select all.");
+     }
+ 
+     /// <summary>
+     /// Toggles the media-files pane. Maps to the View menu's "Show Media Files" toggle.
+     /// </summary>
+     [RelayCommand]
+     public void ToggleShowMediaFiles() => ShowMediaFiles = !ShowMediaFiles;
+ 
+     /// <summary>
+     /// Toggles the shots pane. Maps to the View menu's "Show Shots" toggle.
+     /// </summary>
+     [RelayCommand]
+     public void ToggleShowShots() => ShowShots = !ShowShots;
+ 
+     /// <summary>
+     /// Resets both panes to their default (visible) layout. Maps to the View menu's "Reset Layout"
+     /// command.
+     /// </summary>
+     [RelayCommand]
+     public void ResetLayout()
+     {
+         ShowMediaFiles = true;
+         ShowShots = true;
+     }
+ }

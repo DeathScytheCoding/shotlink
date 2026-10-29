@@ -23,11 +23,11 @@ public class DatabaseServiceTests
     [Fact]
     public async Task InitializeAsync_CreatesSchemaAndSeedsDefaultProject()
     {
-        // Arrange: use the real initialization path (EnsureCreated + default-seed) against a
-        // temp database, rather than bypassing it.
+        // Arrange: exercise the DatabaseService.InitializeAsync core directly against a temp
+        // database (startup no longer calls this; it now runs lazily via ProjectService).
         using var db = new TestDatabase();
 
-        // Act
+        // Act: first call creates the schema and seeds exactly one default shot.
         await DatabaseService.InitializeAsync(db.Options);
 
         // Assert: the schema was created and exactly one default shot was seeded.

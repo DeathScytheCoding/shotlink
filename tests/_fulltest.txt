@@ -1,0 +1,50 @@
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+e:\Software Projects\shotlink\src\Shotlink.Core\ViewModels\ShotListViewModel.cs(83,12): warning CS8618: Non-nullable field '_dbOptions' must contain a non-null value when exiting constructor. Consider adding the 'required' modifier or declaring the field as nullable. [e:\Software Projects\shotlink\src\Shotlink.Core\Shotlink.Core.csproj]
+e:\Software Projects\shotlink\src\Shotlink.Core\ViewModels\ShotListViewModel.cs(436,26): warning CS8604: Possible null reference argument for parameter 'item' in 'bool Collection<ShotItemViewModel>.Remove(ShotItemViewModel item)'. [e:\Software Projects\shotlink\src\Shotlink.Core\Shotlink.Core.csproj]
+  Shotlink.Core -> e:\Software Projects\shotlink\src\Shotlink.Core\bin\Debug\net10.0\Shotlink.Core.dll
+  Shotlink.Tests -> e:\Software Projects\shotlink\tests\Shotlink.Tests\bin\Debug\net10.0\Shotlink.Tests.dll
+Test run for e:\Software Projects\shotlink\tests\Shotlink.Tests\bin\Debug\net10.0\Shotlink.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+e:\Software Projects\shotlink\tests\Shotlink.Tests\bin\Debug\net10.0\Shotlink.Tests.dll
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.0.2+dd36e86129 (64-bit .NET 10.0.13)
+[xUnit.net 00:00:00.15]   Discovering: Shotlink.Tests
+[xUnit.net 00:00:00.20]   Discovered:  Shotlink.Tests
+[xUnit.net 00:00:00.22]   Starting:    Shotlink.Tests
+[xUnit.net 00:00:01.10]     Shotlink.Tests.MainWindowViewModelTests.InitializeAsync_LoadsShots_IntoShotList [FAIL]
+[xUnit.net 00:00:01.10]       System.Exception : LoadShotsAsync threw: System.NullReferenceException: Object reference not set to an instance of an object.
+[xUnit.net 00:00:01.10]          at Microsoft.EntityFrameworkCore.DbContext..ctor(DbContextOptions options)
+[xUnit.net 00:00:01.10]          at Shotlink.Core.Entities.ProductionContext..ctor(DbContextOptions`1 options) in e:\Software Projects\shotlink\src\Shotlink.Core\Entities\ProductionContext.cs:line 35
+[xUnit.net 00:00:01.10]          at Shotlink.Core.ViewModels.ShotListViewModel.LoadShotsAsync() in e:\Software Projects\shotlink\src\Shotlink.Core\ViewModels\ShotListViewModel.cs:line 117
+[xUnit.net 00:00:01.10]       ---- System.NullReferenceException : Object reference not set to an instance of an object.
+[xUnit.net 00:00:01.10]       Stack Trace:
+[xUnit.net 00:00:01.10]         e:\Software Projects\shotlink\src\Shotlink.Core\ViewModels\ShotListViewModel.cs(164,0): at Shotlink.Core.ViewModels.ShotListViewModel.LoadShotsAsync()
+[xUnit.net 00:00:01.10]         e:\Software Projects\shotlink\src\Shotlink.Core\ViewModels\MainWindowViewModel.cs(190,0): at Shotlink.Core.ViewModels.MainWindowViewModel.InitializeAsync()
+[xUnit.net 00:00:01.10]         e:\Software Projects\shotlink\tests\Shotlink.Tests\MainWindowViewModelTests.cs(48,0): at Shotlink.Tests.MainWindowViewModelTests.InitializeAsync_LoadsShots_IntoShotList()
+[xUnit.net 00:00:01.10]         --- End of stack trace from previous location ---
+[xUnit.net 00:00:01.10]         ----- Inner Stack Trace -----
+[xUnit.net 00:00:01.10]            at Microsoft.EntityFrameworkCore.DbContext..ctor(DbContextOptions options)
+[xUnit.net 00:00:01.10]         e:\Software Projects\shotlink\src\Shotlink.Core\Entities\ProductionContext.cs(35,0): at Shotlink.Core.Entities.ProductionContext..ctor(DbContextOptions`1 options)
+[xUnit.net 00:00:01.10]         e:\Software Projects\shotlink\src\Shotlink.Core\ViewModels\ShotListViewModel.cs(117,0): at Shotlink.Core.ViewModels.ShotListViewModel.LoadShotsAsync()
+[xUnit.net 00:00:01.11]   Finished:    Shotlink.Tests
+  Failed Shotlink.Tests.MainWindowViewModelTests.InitializeAsync_LoadsShots_IntoShotList [851 ms]
+  Error Message:
+   System.Exception : LoadShotsAsync threw: System.NullReferenceException: Object reference not set to an instance of an object.
+   at Microsoft.EntityFrameworkCore.DbContext..ctor(DbContextOptions options)
+   at Shotlink.Core.Entities.ProductionContext..ctor(DbContextOptions`1 options) in e:\Software Projects\shotlink\src\Shotlink.Core\Entities\ProductionContext.cs:line 35
+   at Shotlink.Core.ViewModels.ShotListViewModel.LoadShotsAsync() in e:\Software Projects\shotlink\src\Shotlink.Core\ViewModels\ShotListViewModel.cs:line 117
+---- System.NullReferenceException : Object reference not set to an instance of an object.
+  Stack Trace:
+     at Shotlink.Core.ViewModels.ShotListViewModel.LoadShotsAsync() in e:\Software Projects\shotlink\src\Shotlink.Core\ViewModels\ShotListViewModel.cs:line 164
+   at Shotlink.Core.ViewModels.MainWindowViewModel.InitializeAsync() in e:\Software Projects\shotlink\src\Shotlink.Core\ViewModels\MainWindowViewModel.cs:line 190
+   at Shotlink.Tests.MainWindowViewModelTests.InitializeAsync_LoadsShots_IntoShotList() in e:\Software Projects\shotlink\tests\Shotlink.Tests\MainWindowViewModelTests.cs:line 48
+--- End of stack trace from previous location ---
+----- Inner Stack Trace -----
+   at Microsoft.EntityFrameworkCore.DbContext..ctor(DbContextOptions options)
+   at Shotlink.Core.Entities.ProductionContext..ctor(DbContextOptions`1 options) in e:\Software Projects\shotlink\src\Shotlink.Core\Entities\ProductionContext.cs:line 35
+   at Shotlink.Core.ViewModels.ShotListViewModel.LoadShotsAsync() in e:\Software Projects\shotlink\src\Shotlink.Core\ViewModels\ShotListViewModel.cs:line 117
+
+Test Run Failed.
+Total tests: 1
+     Failed: 1
+ Total time: 2.2238 Seconds
