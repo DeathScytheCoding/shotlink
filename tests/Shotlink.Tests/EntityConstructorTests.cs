@@ -86,4 +86,21 @@ public sealed class FileEntryIsMissingTests : IDisposable
         // Assert
         Assert.False(missing);
     }
+
+    [Fact]
+    public void IsMissing_NullProjectRoot_WithRelativeHint_AbsolutePathExists_ReturnsFalse()
+    {
+        // Arrange: an unsaved session has no project root, but the stored absolute FilePath still
+        // exists. This is the regression guard for the absolute-path fallback in FileEntry.IsMissing
+        // (before the fallback, the null-root guard returned true and hid the media).
+        var filePath = Path.Combine(_tempDir, "present.mp4");
+        File.WriteAllText(filePath, "x");
+        var entry = new FileEntry { FilePath = filePath, RelativePathHint = "clip.mp4" };
+
+        // Act
+        var missing = entry.IsMissing(projectRoot: null);
+
+        // Assert
+        Assert.False(missing);
+    }
 }

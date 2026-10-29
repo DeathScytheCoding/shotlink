@@ -74,29 +74,31 @@ public class FileEntry
      public ICollection<ShotClip> Clips { get; set; } = new List<ShotClip>();
  
      /// <summary>
-     /// Determines whether this file entry points to a clip that cannot be located relative to
-     /// <paramref name="projectRoot"/>. A file is missing when it has a relative hint but the
-     /// resolved path does not exist, or when it has no relative hint and its absolute path does
-     /// not exist. Used to surface missing media during a relink scan.
+     /// Determines whether this file entry points to a clip that cannot be located. A file is
+     /// missing when neither its relative hint (resolved against <paramref name="projectRoot"/>,
+     /// when present) nor its stored absolute <see cref="FilePath"/> points to an existing file.
+     /// The absolute path is always used as a fallback, so an unsaved session with no project root
+     /// still finds media that exists at its stored absolute path. Used to surface missing media
+     /// during a relink scan.
      /// </summary>
      /// <param name="projectRoot">The project directory used as the base for relative hints.</param>
      public bool IsMissing(string? projectRoot)
      {
          if (!string.IsNullOrWhiteSpace(RelativePathHint))
          {
-             // No usable project root means the relative hint cannot be resolved — treat the file
-             // as missing rather than attempting Path.Combine(null, ...) and mis-reporting.
-             if (string.IsNullOrWhiteSpace(projectRoot))
-                 return true;
+             var relativePath = projectRoot is { } root
+                 ? Path.GetFullPath(Path.Combine(root, RelativePathHint!))
+                 : null;
 
-             var relativePath = Path.GetFullPath(Path.Combine(projectRoot!, RelativePathHint!));
-             if (File.Exists(relativePath))
+             // If a relative hint resolves to a location that exists, the media is present.
+             if (relativePath is { } resolved && File.Exists(resolved))
                  return false;
 
-             // The relative hint resolves to a wrong/missing location (for example the project
-             // moved but the media is still at the stored absolute path). Fall back to the
-             // absolute path before concluding the entry is missing, so the media is not hidden
-             // from a metadata refresh.
+             // No usable project root (an unsaved session with no project root) or a relative hint
+             // that points to a wrong/missing location (for example the project moved but the media
+             // is still at the stored absolute path). Either way, fall back to the absolute
+             // <see cref="FilePath"/> before concluding the entry is missing, so the media is not
+             // hidden from a metadata refresh.
              return !File.Exists(FilePath);
          }
 
