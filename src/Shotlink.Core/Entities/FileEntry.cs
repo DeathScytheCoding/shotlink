@@ -83,8 +83,18 @@ public class FileEntry
      public bool IsMissing(string? projectRoot)
      {
          if (!string.IsNullOrWhiteSpace(RelativePathHint))
-             return !File.Exists(Path.GetFullPath(Path.Combine(projectRoot!, RelativePathHint!)));
- 
+         {
+             var relativePath = Path.GetFullPath(Path.Combine(projectRoot!, RelativePathHint!));
+             if (File.Exists(relativePath))
+                 return false;
+
+             // The relative hint resolves to a wrong/missing location (for example the project
+             // moved but the media is still at the stored absolute path). Fall back to the
+             // absolute path before concluding the entry is missing, so the media is not hidden
+             // from a metadata refresh.
+             return !File.Exists(FilePath);
+         }
+
          return !File.Exists(FilePath);
      }
 

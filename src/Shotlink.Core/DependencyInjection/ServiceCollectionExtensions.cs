@@ -22,9 +22,6 @@ public static class ServiceCollectionExtensions
         // DbContextOptions is a stable, immutable configuration object — safe as a singleton.
         services.AddSingleton(DatabaseService.CreateDbContextOptions());
 
-        // The scanner is stateless and thread-safe; a singleton avoids re-creating it per resolution.
-        services.AddSingleton<IFileScannerService, FileScannerService>();
-
         // Recent-project history is app-wide state; a singleton persists it across sessions.
         services.AddSingleton<IRecentProjectStore, RecentProjectStore>();
 

@@ -16,7 +16,6 @@ namespace Shotlink.Core.ViewModels;
 public partial class MainWindowViewModel : BaseViewModel
 {
     private readonly DbContextOptions<ProductionContext> _dbOptions;
-    private readonly IFileScannerService _scanner;
     private readonly IProjectService _projectService;
     private readonly ILogger<MainWindowViewModel> _logger;
 
@@ -131,7 +130,7 @@ public partial class MainWindowViewModel : BaseViewModel
     /// </summary>
     public MainWindowViewModel(
         DbContextOptions<ProductionContext> dbOptions,
-        IFileScannerService scanner,
+        IServiceProvider serviceProvider,
         IProjectService projectService,
         ILogger<MainWindowViewModel> logger,
         ILogger<ShotListViewModel> shotListLogger,
@@ -139,11 +138,10 @@ public partial class MainWindowViewModel : BaseViewModel
         ILogger<ProjectBarViewModel> projectBarLogger)
     {
         _dbOptions = dbOptions;
-        _scanner = scanner;
         _projectService = projectService;
         _logger = logger;
         ShotList = new ShotListViewModel(dbOptions, shotListLogger, projectService);
-        FolderBrowser = new FolderBrowserViewModel(scanner, folderBrowserLogger);
+        FolderBrowser = new FolderBrowserViewModel(serviceProvider, folderBrowserLogger);
         ProjectBar = new ProjectBarViewModel(projectService, projectBarLogger);
 
         // Keep the shot list pointed at the active project's store and refresh the title.
@@ -292,30 +290,6 @@ public partial class MainWindowViewModel : BaseViewModel
         }
     }
  
-     /// <summary>
-    /// Toggles the folder scan, threading the active project's directory and database options
-    /// through to the scanner. Discovered FileEntries are therefore persisted to the opened
-    /// project's .shotlink file. Bound to the folder panel's toggle button.
-     /// </summary>
-     [RelayCommand]
-     public void ToggleScan(string? path)
-     {
-         if (string.IsNullOrWhiteSpace(path))
-         {
-             ShowTransientStatus("Please enter a folder path.");
-             return;
-         }
-
-        var project = _projectService.ActiveProject;
-        if (project?.Options is null)
-        {
-            ShowTransientStatus("Open a project before scanning a folder.");
-            return;
-        }
-
-        _ = FolderBrowser.ScanFolderWithHintAsync(path, project.ProjectRoot, project.Options);
-     }
-
     /// <summary>Adds selected media files to the active project database.</summary>
     public Task AddVideoFilesAsync(IReadOnlyList<string> filePaths)
     {
@@ -346,11 +320,6 @@ public partial class MainWindowViewModel : BaseViewModel
         return FolderBrowser.RefreshMetadataAsync(project.ProjectRoot, project.Options);
     }
 
-     /// <summary>
-     /// Whether the toolbar scan button can run: a folder path must be provided.
-     /// </summary>
-     public bool CanScan(string? path) => !string.IsNullOrWhiteSpace(path);
- 
      /// <summary>
      /// Loads the recent-project history into the project bar's submenu. Called once after the
      /// window's project commands are wired up.

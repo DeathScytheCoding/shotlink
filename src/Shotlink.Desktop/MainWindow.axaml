@@ -36,7 +36,7 @@
                 <KeyGesture x:Key="SelectAllGesture">Ctrl+A</KeyGesture>
             </Window.Resources>
 
-    <DockPanel IsEnabled="{Binding ProjectBar.IsProjectOpen}">
+    <DockPanel>
         <!-- Menu bar -->
         <Menu DockPanel.Dock="Top"
               Background="{DynamicResource SystemControlBackgroundAcrylicNormalForegroundBrush}">
@@ -109,11 +109,10 @@
                 <Button Content="_Open" ToolTip.Tip="Open Project (Ctrl+O)" Command="{Binding ProjectBar.OpenProjectCommand}"/>
                 <Button Content="_Save" ToolTip.Tip="Save Project (Ctrl+S)" IsEnabled="{Binding ProjectBar.IsDirty}" Command="{Binding ProjectBar.SaveCommand}"/>
                 <Separator/>
-                <Button Content="_Scan" ToolTip.Tip="Scan the media folder" Command="{Binding ToggleScanCommand}" CommandParameter="{Binding FolderBrowser.FolderPathInput}"/>
             </StackPanel>
         </Border>
 
-        <Grid RowDefinitions="*, Auto">
+        <Grid IsEnabled="{Binding ProjectBar.IsProjectOpen}" RowDefinitions="*, Auto">
         <!-- Main content: file list | link button | shot list -->
         <Grid Grid.Row="0" ColumnDefinitions="*, Auto, *">
 

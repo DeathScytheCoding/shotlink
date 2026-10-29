@@ -8,25 +8,6 @@ namespace Shotlink.Core.Services;
 /// </summary>
 public interface IFileScannerService
 {
-    /// <summary>
-    /// Scans a folder for video files, extracts metadata, and persists FileEntry records.
-    /// </summary>
-    /// <param name="folderPath">The absolute or relative path to the folder to scan.</param>
-    /// <param name="cancellationToken">Token to cancel the scan.</param>
-    /// <param name="projectRoot">
-    /// The active project's directory used as the base for the relative hint. When provided, each
-    /// persisted FileEntry's <see cref="Entities.FileEntry.RelativePathHint"/> is populated so the
-    /// clip resolves relative to the project file even if the project (with its media) is moved.
-    /// </param>
-    /// <param name="databaseOptions">The active project's database options. Production scans pass
-    /// the opened project's options so FileEntry records are saved in that project's .shotlink file.</param>
-    /// <returns>Information about the files discovered or updated.</returns>
-    Task<FileScanResult> ScanFolderAsync(
-        string folderPath,
-        CancellationToken cancellationToken = default,
-        string? projectRoot = null,
-        DbContextOptions<ProductionContext>? databaseOptions = null);
-
     /// <summary>Scans and persists only the selected video files to the active project database.</summary>
     /// <remarks>
     /// Files that already exist in the active project are refreshed in place but are NOT reported as

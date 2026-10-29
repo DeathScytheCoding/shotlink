@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Shotlink.Core.Entities;
@@ -21,9 +22,16 @@ public class MainWindowViewModelTests
     {
         var projectService = Substitute.For<IProjectService>();
         projectService.ActiveProject.Returns((IProjectSession?)null);
+
+        // FolderBrowserViewModel resolves the stateless IFileScannerService from this provider. No
+        // test exercises a scan, so the mock's behavior is never exercised here.
+        var services = new ServiceCollection();
+        services.AddSingleton(Substitute.For<IFileScannerService>());
+        var serviceProvider = services.BuildServiceProvider();
+
         return new MainWindowViewModel(
             options,
-            Substitute.For<IFileScannerService>(),
+            serviceProvider,
             projectService,
             NullLogger<MainWindowViewModel>.Instance,
             NullLogger<ShotListViewModel>.Instance,
@@ -124,35 +132,6 @@ public class MainWindowViewModelTests
         Assert.Equal(initialStatus, vm.StatusBarMessage);
         await using var context = new ProductionContext(db.Options);
         Assert.Equal(0, await context.ShotClips.CountAsync());
-    }
-
-    [Fact]
-    public async Task ChildStatusMessages_FunnelIntoSingleStatusBar()
-    {
-        // Arrange: a stub scanner that reports one discovered file.
-        using var db = new TestDatabase();
-        var scanner = Substitute.For<IFileScannerService>();
-        var projectService = Substitute.For<IProjectService>();
-        projectService.ActiveProject.Returns((IProjectSession?)null);
-        var entry = new FileEntry { FileName = "a.mp4" };
-        scanner.ScanFolderAsync("/some/path", Arg.Any<CancellationToken>())
-            .Returns(new FileScanResult(new[] { entry }, Array.Empty<Guid>()));
-
-        var vm = new MainWindowViewModel(
-            db.Options,
-            scanner,
-            projectService,
-            NullLogger<MainWindowViewModel>.Instance,
-            NullLogger<ShotListViewModel>.Instance,
-            NullLogger<FolderBrowserViewModel>.Instance,
-            NullLogger<ProjectBarViewModel>.Instance);
-
-        // Act: scan from the child folder browser. The child raises its StatusChanged event,
-        // which MainWindow subscribes to and writes into the single status bar.
-        await vm.FolderBrowser.ScanFolderAsync("/some/path");
-
-        // Assert: the consolidated bottom-center bar shows the child's message.
-        Assert.Equal("Found 1 file(s).", vm.StatusBarMessage);
     }
 
     [Fact]

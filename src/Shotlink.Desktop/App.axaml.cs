@@ -73,7 +73,7 @@ public partial class App : Application
             // Resolve the ViewModel from DI so dependencies are injected.
             var vm = new MainWindowViewModel(
                 Services.GetRequiredService<DbContextOptions<ProductionContext>>(),
-                Services.GetRequiredService<IFileScannerService>(),
+                Services,
                 Services.GetRequiredService<IProjectService>(),
                 Services.GetRequiredService<ILogger<MainWindowViewModel>>(),
                 Services.GetRequiredService<ILogger<ShotListViewModel>>(),

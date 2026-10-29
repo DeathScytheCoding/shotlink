@@ -118,10 +118,13 @@ public sealed class ProjectService : IProjectService
 
             await using (var open = new ProductionContext(options))
             {
-                // MigrateAsync applies pending migrations and validates the file is a usable store.
-                // Throws on a corrupt or non-SQLite file, which we surface to the user.
-                await open.Database.MigrateAsync();
-                await open.SaveChangesAsync();
+                // Open the store WITHOUT applying pending migrations. Legacy stores carry schema
+                // this build can upgrade, but we must not alter the file until the user accepts the
+                // upgrade — a declined upgrade should keep the store compatible with older Shotlink.
+                // Reading a baseline table validates the file is a usable SQLite store (a corrupt
+                // or non-SQLite file throws here, which we surface); pending migrations run on
+                // UpgradeAsync instead.
+                await open.Shots.AsNoTracking().AnyAsync();
             }
 
             // D14: detect a store whose manifest declares an older format version (or has no

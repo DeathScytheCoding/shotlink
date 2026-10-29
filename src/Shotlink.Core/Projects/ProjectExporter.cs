@@ -39,30 +39,133 @@ public sealed class ProjectExporter
     /// <returns><c>true</c> when the copy succeeded; otherwise <c>false</c>.</returns>
     public bool CopyAndStamp(string sourcePath, string newPath, Guid projectId, string name)
     {
+        var absoluteNew = Path.GetFullPath(newPath);
+
+        // Build the export in a sibling temp file so the previous destination stays intact until
+        // the very end. If the copy or manifest stamping fails, only the temp file is lost; an
+        // existing destination is never left deleted or partially replaced.
+        var tempPath = CreateTempFileInDirectory(absoluteNew);
+
         try
         {
-            var absoluteNew = Path.GetFullPath(newPath);
+            Copy(sourcePath, tempPath);
+            StampManifest(tempPath, projectId, name);
 
-            // Remove a stale target so the copy never races with an existing file.
-            if (File.Exists(absoluteNew))
-            {
-                try { File.Delete(absoluteNew); }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Could not remove existing file at {Path} before copy.", absoluteNew);
-                    return false;
-                }
-            }
+            // The full export succeeded; atomically swap the freshly stamped copy onto the
+            // destination. The previous destination remains valid until this replace completes.
+            if (!ReplaceDestination(tempPath, absoluteNew))
+                return false;
 
-            Copy(sourcePath, absoluteNew);
-
-            StampManifest(absoluteNew, projectId, name);
+            FixupSourcePathHint(absoluteNew);
             return true;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to export project from {Source} to {Target}.", sourcePath, newPath);
             return false;
+        }
+        finally
+        {
+            // Remove the temporary copy unless ReplaceDestination moved it onto the destination.
+            try
+            {
+                if (!string.Equals(tempPath, absoluteNew, StringComparison.OrdinalIgnoreCase) && File.Exists(tempPath))
+                    File.Delete(tempPath);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not remove temporary export file {Temp}.", tempPath);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Creates a uniquely named temporary export file beside <paramref name="absoluteNew"/> when
+    /// that directory is writable, falling back to the system temp folder. Creating the temp file
+    /// in the destination's directory keeps the final replace on the same volume.
+    /// </summary>
+    private static string CreateTempFileInDirectory(string absoluteNew)
+    {
+        var directory = Path.GetDirectoryName(absoluteNew);
+        if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
+            directory = Path.GetTempPath();
+
+        while (true)
+        {
+            var candidate = Path.Combine(directory, $".shotlink-temp-{Guid.NewGuid():N}.shotlink");
+            if (!File.Exists(candidate))
+                return candidate;
+        }
+    }
+
+    /// <summary>
+    /// Atomically replaces <paramref name="absoluteNew"/> with <paramref name="tempPath"/>. The
+    /// existing destination is renamed aside rather than deleted, and restored if the final move
+    /// fails, so the previous file survives any failure of the swap itself.
+    /// </summary>
+    private bool ReplaceDestination(string tempPath, string absoluteNew)
+    {
+        var backupPath = absoluteNew + ".old";
+        var didBackup = false;
+
+        try
+        {
+            if (File.Exists(absoluteNew))
+            {
+                File.Move(absoluteNew, backupPath, overwrite: false);
+                didBackup = true;
+            }
+
+            File.Move(tempPath, absoluteNew, overwrite: true);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to replace destination {Target}; restoring previous file.", absoluteNew);
+            if (didBackup)
+            {
+                try { File.Move(backupPath, absoluteNew, overwrite: true); }
+                catch (Exception moveEx)
+                {
+                    _logger.LogError(moveEx, "Could not restore previous destination {Target}.", absoluteNew);
+                }
+            }
+            return false;
+        }
+        finally
+        {
+            if (didBackup && File.Exists(backupPath))
+            {
+                try { File.Delete(backupPath); }
+                catch { /* best-effort backup cleanup */ }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Re-points the stamped manifest's source-path hint from the temporary export file onto the
+    /// destination. <see cref="StampManifest(string, Guid, string)"/> stamps the hint against the
+    /// file it writes; because that file is now the destination after the swap, the hint must be
+    /// updated so it records the project's real path rather than the deleted temporary file.
+    /// </summary>
+    private void FixupSourcePathHint(string absoluteNew)
+    {
+        try
+        {
+            var options = BuildOptions(absoluteNew);
+            using var ctx = new ProductionContext(options);
+            var manifest = ctx.ProjectManifests.FirstOrDefault();
+            System.Console.WriteLine($"DEBUG Fixup manifest={(manifest is null ? "null" : manifest.SourcePathHint)} exists={File.Exists(manifest?.SourcePathHint)} absoluteNew={absoluteNew}");
+            if (manifest is null)
+                return;
+
+            manifest.SourcePathHint = absoluteNew;
+            ctx.SaveChanges();
+        }
+        catch (Exception ex)
+        {
+            System.Console.Error.WriteLine("DEBUG Fixup threw: " + ex.ToString());
+            _logger.LogWarning(ex, "Could not update manifest source-path hint for {Path}.", absoluteNew);
         }
     }
 
@@ -99,13 +202,20 @@ public sealed class ProjectExporter
     /// <summary>
     /// Validates that a store's manifest format version is understood. Throws only when a manifest
     /// declares a format version greater than <see cref="ShotlinkProjectManifest.CurrentFormatVersion"/>
-    /// (future files cannot be opened). A store without a manifest is treated as a legacy store and
-    /// is allowed to open; its manifest is stamped on the next save/save-as.
+    /// (future files cannot be opened). A store without a manifest (or whose manifest table has not
+    /// been created yet by a pending migration) is treated as a legacy store and is allowed to open;
+    /// its manifest is stamped on upgrade or the next save/save-as. This does not apply migrations.
     /// </summary>
     public void ValidateFormatVersion(string path)
     {
         var options = BuildOptions(path);
         using var ctx = new ProductionContext(options);
+
+        // A legacy store may still have pending migrations, so its manifest table might not exist
+        // yet. Query the catalog directly so we can distinguish "no manifest" (legacy) from "a
+        // manifest declaring a future version" (rejected) without catching the exception we throw.
+        if (!ManifestTableExists(ctx))
+            return;
 
         var manifest = ctx.ProjectManifests.AsNoTracking().FirstOrDefault();
         if (manifest is null)
@@ -117,16 +227,53 @@ public sealed class ProjectExporter
     }
 
     /// <summary>
+    /// Reports whether the manifest table exists in the store opened by <paramref name="ctx"/>
+    /// without applying any migrations. A legacy store that still has pending migrations has not
+    /// yet created this table, so its absence signals a store that has not been upgraded.
+    /// </summary>
+    private static bool ManifestTableExists(ProductionContext ctx)
+    {
+        var connection = ctx.Database.GetDbConnection();
+        var wasOpen = connection.State == System.Data.ConnectionState.Open;
+        if (!wasOpen)
+            connection.Open();
+
+        try
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText =
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ProjectManifests';";
+            return command.ExecuteScalar() is not null;
+        }
+        finally
+        {
+            if (!wasOpen)
+                connection.Close();
+        }
+    }
+
+    /// <summary>
     /// Detects whether a store's manifest declares a format version older than the one this app
     /// writes (<see cref="ShotlinkProjectManifest.CurrentFormatVersion"/>). This is the D14 signal:
     /// an older project that a future upgrade would make unavailable to older ShotLink versions. A
     /// store without a manifest (never stamped) is treated as a legacy store. Returns <c>false</c>
     /// for stores this app has already written.
     /// </summary>
+    /// <remarks>
+    /// This intentionally does NOT apply pending migrations: detecting a legacy store must not
+    /// alter the on-disk schema. Migration happens only when the user accepts the upgrade in
+    /// <see cref="ProjectService.UpgradeAsync"/>. A store whose manifest table does not yet exist
+    /// (a legacy store with pending migrations that has never been upgraded) is treated as legacy.
+    /// </remarks>
     public bool DetectLegacyProject(string path)
     {
         var options = BuildOptions(path);
         using var ctx = new ProductionContext(options);
+
+        // The manifest table may not exist yet for a store that still has pending migrations; that
+        // is exactly the legacy case, so a missing table is treated as legacy.
+        if (!ManifestTableExists(ctx))
+            return true;
 
         var manifest = ctx.ProjectManifests.AsNoTracking().FirstOrDefault();
         if (manifest is null)

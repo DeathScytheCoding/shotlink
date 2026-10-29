@@ -58,43 +58,6 @@ public sealed class FileScannerService : IFileScannerService
          _pathResolver = pathResolver;
      }
 
-    /// <summary>
-    /// Scans a folder for video files, extracts metadata, and persists <see cref="FileEntry"/> records.
-    /// </summary>
-    /// <param name="folderPath">The path to the folder to scan.</param>
-    /// <param name="cancellationToken">Token used to cancel the scan.</param>
-    /// <returns>The list of <see cref="FileEntry"/> records discovered or updated.</returns>
-    /// <exception cref="ArgumentException">Thrown when <paramref name="folderPath"/> is null or blank.</exception>
-    /// <exception cref="DirectoryNotFoundException">Thrown when <paramref name="folderPath"/> does not exist or is not a directory.</exception>
-    public async Task<FileScanResult> ScanFolderAsync(
-        string folderPath,
-        CancellationToken cancellationToken = default,
-        string? projectRoot = null,
-        DbContextOptions<ProductionContext>? databaseOptions = null)
-    {
-        if (string.IsNullOrWhiteSpace(folderPath))
-        {
-            throw new ArgumentException("Folder path must be provided.", nameof(folderPath));
-        }
-
-        var absolutePath = Path.GetFullPath(folderPath);
-
-        // Directory.Exists returns true only for directories, so this also validates
-        // that the path is not a file.
-        if (!Directory.Exists(absolutePath))
-        {
-            throw new DirectoryNotFoundException($"The folder does not exist or is not a directory: {absolutePath}.");
-        }
-
-        // Recursively enumerate files without following symlinks/reparse points
-        // to prevent infinite directory traversal.
-        var files = EnumerateVideoFiles(absolutePath, cancellationToken)
-            .OrderBy(f => f, StringComparer.Ordinal)
-            .ToArray();
-
-        return await ScanFilesCoreAsync(files, cancellationToken, projectRoot, databaseOptions ?? _dbOptions);
-    }
-
     /// <inheritdoc />
     public Task<FileScanResult> ScanFilesAsync(
         IEnumerable<string> filePaths,
@@ -112,19 +75,8 @@ public sealed class FileScannerService : IFileScannerService
             .ToArray();
 
         return mode == ScanMode.Refresh
-            ? RefreshFilesAsync(files, cancellationToken, projectRoot, databaseOptions)
+            ? ScanFilesCoreAsync(files, cancellationToken, projectRoot, databaseOptions, ScanMode.Refresh)
             : ScanFilesCoreAsync(files, cancellationToken, projectRoot, databaseOptions);
-    }
-
-    /// <inheritdoc />
-    public Task<FileScanResult> RefreshFilesAsync(
-        IReadOnlyCollection<string> filePaths,
-        CancellationToken cancellationToken,
-        string? projectRoot,
-        DbContextOptions<ProductionContext> databaseOptions)
-    {
-        return ScanFilesCoreAsync(
-            filePaths, cancellationToken, projectRoot, databaseOptions, ScanMode.Refresh);
     }
 
     /// <inheritdoc />
