@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Shotlink.Core.Database;
 using Shotlink.Core.Entities;
@@ -21,26 +22,33 @@ public class DatabaseServiceTests
     }
 
     [Fact]
-    public async Task InitializeAsync_CreatesSchemaAndSeedsDefaultProject()
+    public async Task InitializeAsync_CreatesSchemaViaMigration_NoSeeding()
     {
         // Arrange: exercise the DatabaseService.InitializeAsync core directly against a temp
         // database (startup no longer calls this; it now runs lazily via ProjectService).
         using var db = new TestDatabase();
 
-        // Act: first call creates the schema and seeds exactly one default shot.
+        // Act: first call applies the schema via the migration pipeline.
         await DatabaseService.InitializeAsync(db.Options);
 
-        // Assert: the schema was created and exactly one default shot was seeded.
+        // Assert: the schema exists and no default data is seeded (seeding was removed).
         await using var context = new ProductionContext(db.Options);
-        var defaultProject = await context.Shots.FirstOrDefaultAsync(s => s.Name == "Default Project");
-        Assert.NotNull(defaultProject);
-        Assert.Equal(ShotStatus.Missing, defaultProject.Status);
-        Assert.Equal(1, await context.Shots.CountAsync());
+        Assert.Equal(0, await context.Shots.CountAsync()); // no seeded default rows
 
-        // Act: a second call must not create a second default shot.
+        // Verify the "Shots" table exists by inspecting the SQLite schema directly against the
+        // temp database file (avoids relying on a provider-agnostic connection-string form).
+        using var conn = new SqliteConnection($"Data Source={db.DatabasePath}");
+        conn.Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText =
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'Shots'";
+        var tableExists = Convert.ToInt32(cmd.ExecuteScalar()) > 0;
+        Assert.True(tableExists); // schema present (shots table exists)
+
+        // Act: a second call must be a no-op (idempotent migrations).
         await DatabaseService.InitializeAsync(db.Options);
 
-        // Assert: idempotent seeding.
-        Assert.Equal(1, await context.Shots.CountAsync());
+        // Assert: still no seeded rows.
+        Assert.Equal(0, await context.Shots.CountAsync());
     }
 }

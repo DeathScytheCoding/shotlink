@@ -189,7 +189,8 @@ public sealed class ProjectService : IProjectService
     {
         _activeProject = null;
         _isSwitching = false;
-        await _recentStore.ClearAsync();
+        // Do NOT touch the recent-projects list: the closed project should remain in history so it
+        // can be reopened later. Use ClearRecentAsync() explicitly when clearing is desired.
         ProjectChanged?.Invoke(null);
     }
 
@@ -309,18 +310,6 @@ public sealed class ProjectService : IProjectService
     public async Task ClearRecentAsync()
     {
         await _recentStore.ClearAsync();
-    }
-
-    /// <inheritdoc />
-    public void MarkDirty(Guid projectId)
-    {
-        if (_activeProject is not null && _activeProject.ProjectId == projectId)
-        {
-            var wasDirty = _activeProject.IsDirty;
-            _activeProject.MarkDirty();
-            if (_activeProject.IsDirty != wasDirty)
-                DirtyChanged?.Invoke();
-        }
     }
 
     /// <inheritdoc />

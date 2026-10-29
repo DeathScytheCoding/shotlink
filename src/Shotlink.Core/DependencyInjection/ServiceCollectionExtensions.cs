@@ -33,6 +33,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<PathResolver>();
         services.AddSingleton<ProjectExporter>();
 
+        // The file scanner is stateless and thread-safe; a singleton keeps a single shared instance.
+        services.AddSingleton<IFileScannerService, FileScannerService>();
+
         return services;
     }
 }

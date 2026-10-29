@@ -84,6 +84,11 @@ public class FileEntry
      {
          if (!string.IsNullOrWhiteSpace(RelativePathHint))
          {
+             // No usable project root means the relative hint cannot be resolved — treat the file
+             // as missing rather than attempting Path.Combine(null, ...) and mis-reporting.
+             if (string.IsNullOrWhiteSpace(projectRoot))
+                 return true;
+
              var relativePath = Path.GetFullPath(Path.Combine(projectRoot!, RelativePathHint!));
              if (File.Exists(relativePath))
                  return false;

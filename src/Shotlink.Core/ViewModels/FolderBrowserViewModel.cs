@@ -98,7 +98,7 @@ public partial class FolderBrowserViewModel : BaseViewModel
     {
         try
         {
-            var entries = await _scanner.LoadFilesAsync(databaseOptions, projectRoot);
+            var entries = await Scanner.LoadFilesAsync(databaseOptions, projectRoot);
             ReplaceScannedFiles(entries);
         }
         catch (Exception ex)

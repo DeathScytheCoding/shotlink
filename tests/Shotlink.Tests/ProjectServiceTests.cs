@@ -308,7 +308,7 @@ public sealed class ProjectServiceTests : IDisposable
         var svc = CreateProjectService();
         svc.SetActive(session);
 
-        svc.MarkDirty(session.ProjectId);
+        svc.MarkDirty();
         Assert.True(session.IsDirty);
 
         await svc.SaveAsync();
@@ -339,6 +339,25 @@ public sealed class ProjectServiceTests : IDisposable
         await svc.CloseAsync();
 
         Assert.Null(svc.ActiveProject);
+    }
+
+    [Fact]
+    public async Task CloseAsync_KeepsRecentProjectHistory()
+    {
+        // Arrange: create a project (which adds it to recent history), then close it.
+        var svc = CreateProjectService();
+        var result = await svc.CreateAsync("Recent Project", _tempDir);
+        Assert.True(result.Success);
+        var path = result.Session!.ProjectPath!;
+
+        // Act
+        await svc.CloseAsync();
+
+        // Assert: the closed project remains in recent history (reopenable), and the active
+        // project is cleared.
+        Assert.Null(svc.ActiveProject);
+        var recent = await svc.LoadRecentAsync();
+        Assert.Contains(recent, r => r.Path == path);
     }
 
     [Fact]

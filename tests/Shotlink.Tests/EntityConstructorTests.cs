@@ -34,3 +34,56 @@ public class EntityConstructorTests
         Assert.InRange(shot.CreatedAt, before, after);
     }
 }
+
+public sealed class FileEntryIsMissingTests : IDisposable
+{
+    private readonly string _tempDir;
+
+    public FileEntryIsMissingTests()
+    {
+        _tempDir = Directory.CreateTempSubdirectory().FullName;
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_tempDir, recursive: true);
+        }
+        catch
+        {
+            // Best-effort cleanup.
+        }
+    }
+
+    [Fact]
+    public void IsMissing_NullProjectRoot_WithRelativeHint_ReturnsTrue()
+    {
+        // Arrange: a relative hint exists but the absolute file is absent, and there is no usable
+        // project root to resolve it against. This is the regression guard for the null-root guard
+        // in FileEntry.IsMissing (before the guard, Path.Combine(null, hint) would mis-report).
+        var filePath = Path.Combine(_tempDir, "does-not-exist.mp4");
+        var entry = new FileEntry { FilePath = filePath, RelativePathHint = "clip.mp4" };
+
+        // Act
+        var missing = entry.IsMissing(projectRoot: null);
+
+        // Assert
+        Assert.True(missing);
+    }
+
+    [Fact]
+    public void IsMissing_ExistingFile_ReturnsFalse()
+    {
+        // Arrange: the absolute file exists, so it is not missing regardless of the project root.
+        var filePath = Path.Combine(_tempDir, "present.mp4");
+        File.WriteAllText(filePath, "x");
+        var entry = new FileEntry { FilePath = filePath, RelativePathHint = "present.mp4" };
+
+        // Act
+        var missing = entry.IsMissing(projectRoot: _tempDir);
+
+        // Assert
+        Assert.False(missing);
+    }
+}

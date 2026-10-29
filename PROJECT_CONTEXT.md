@@ -162,11 +162,22 @@ Media path resolution anchored to the directory containing the `.shotlink` file.
 
 ## Code Health (2026-10-28)
 
-A code-health review identified issues; the user approved fixes. **Nothing implemented yet.**
+A code-health review identified issues; the user approved fixes. **Both phases implemented and green (2026-10-29).**
 - Action plan: [`docs/code-health-plan.md`](docs/code-health-plan.md) — Phase 1 = A1–A4 correctness fixes; Phase 2 = B2–B3 dead-code cleanup.
 - Deferred: [`docs/deferred-work.md`](docs/deferred-work.md) — B1 `MediaFolderHint` (user will reinvestigate), C1 `FindInRoot` perf, C2 DTO refactor, C3 parallel ffprobe.
-- Test impact to expect when running B2/B3: `DatabaseServiceTests.InitializeAsync_CreatesSchemaAndSeedsDefaultProject` (B2) and `ProjectServiceTests.MarkDirty_TogglesDirtyFlagOnActiveProject` (B3) both exercise the code being removed — update/delete them.
-- Open design question in A4: how to keep the shot-status self-heal persisting after switching the load to `AsNoTracking()` — a tracked reload of only the drifted shots is the recommended approach.
+
+### Implemented — Phase 1 (A1–A4)
+- **1A** `ProjectService.CloseAsync()` no longer wipes recent history (removed `_recentStore.ClearAsync()`); added `ProjectServiceTests.CloseAsync_KeepsRecentProjectHistory`.
+- **1B** `FileEntry.IsMissing()` guards a null/empty `projectRoot` when a relative hint is present (returns `true`); added `FileEntryIsMissingTests` (null-root → `true`, existing file → `false`).
+- **1C** `ShotListViewModel.LoadShotsAsync()` catch no longer rethrows (the caller awaits it directly, so a throw would abort a project switch / crash the UI). It logs via `ILogger` and raises a `StatusChanged` Error status instead. Updated `LoadShotsAsync_ResetsIsLoading_Finally_WhenLoadThrows` to assert no-throw + error status.
+- **1D** `LoadShotsAsync()` reads with `AsNoTracking()` (VM display) and self-heals status drift by persisting via a separate tracked reload of only the drifted shots. Guarded against the stale-VM bug by updating `.Status` on the untracked copy in the first loop.
+
+### Implemented — Phase 2 (B2–B3)
+- **2A (B2)** Removed obsolete "Default Project" seeding: the inline seeding block and the no-arg `DatabaseService.InitializeAsync()` overload are gone; migration-driven `InitializeAsync(DbContextOptions)` is the sole entry point. Renamed `DatabaseServiceTests.InitializeAsync_CreatesSchemaAndSeedsDefaultProject` → `InitializeAsync_CreatesSchemaViaMigration_NoSeeding` (verifies the "Shots" table exists via the SQLite schema + 0 seeded rows; a second call is a no-op).
+- **2B (B3)** Removed the unused `MarkDirty(Guid projectId)` overload from `IProjectService` and `ProjectService`; the zero-arg `MarkDirty()` on `ProjectSession` is retained. Updated `ProjectServiceTests.MarkDirty_TogglesDirtyFlagOnActiveProject` to call the zero-arg overload.
+
+### Test status
+Baseline: 117 passing. After phases: **120 passing, 0 failing**, 3 pre-existing nullable warnings (unchanged, unrelated to this work).
 
 ## Inspection Review 2026-10-25 (full-plan verification)
 
