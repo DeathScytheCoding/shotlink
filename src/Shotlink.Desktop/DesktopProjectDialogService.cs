@@ -108,8 +108,8 @@ public sealed class DesktopProjectDialogService : IDesktopProjectDialogService
                 return null;
             }
 
-            var activeProject = (owner.DataContext as Shotlink.Core.ViewModels.MainWindowViewModel)?.ProjectBar;
-            var suggestedName = activeProject?.ActiveProjectName;
+            var activeProject = (owner!.DataContext as Shotlink.Core.ViewModels.MainWindowViewModel)?.ProjectBar;
+            var suggestedName = activeProject?.ActiveProjectName ?? "Project";
             if (string.IsNullOrWhiteSpace(suggestedName))
                 suggestedName = "Project";
             if (!suggestedName.EndsWith(".shotlink", StringComparison.OrdinalIgnoreCase))

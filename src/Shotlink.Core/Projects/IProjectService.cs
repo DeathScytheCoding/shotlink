@@ -90,12 +90,6 @@ public interface IProjectService
     Task ClearRecentAsync();
 
     /// <summary>
-    /// Marks the active project (identified by <paramref name="projectId"/>) as dirty. Called after
-    /// any operation that changes the project's data.
-    /// </summary>
-    void MarkDirty(Guid projectId);
-
-    /// <summary>
     /// Marks the currently active project as dirty. No-op when no project is open. Raises
     /// <see cref="DirtyChanged"/> when the dirty flag actually flips.
     /// </summary>

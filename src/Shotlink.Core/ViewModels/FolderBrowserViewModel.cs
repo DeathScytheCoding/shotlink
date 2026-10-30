@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shotlink.Core.Entities;
@@ -39,7 +40,7 @@ public partial class FolderBrowserViewModel : BaseViewModel
     /// constructible in isolation, where no service provider is available.
     /// </summary>
     private IFileScannerService Scanner =>
-        _scanner ??= (IFileScannerService)_serviceProvider.GetService(typeof(IFileScannerService))
+        _scanner ??= _serviceProvider.GetService<IFileScannerService>()
             ?? throw new InvalidOperationException(
                 "IFileScannerService was not registered in the application's DI container.");
 
@@ -98,7 +99,7 @@ public partial class FolderBrowserViewModel : BaseViewModel
     {
         try
         {
-            var entries = await _scanner.LoadFilesAsync(databaseOptions, projectRoot);
+            var entries = await Scanner.LoadFilesAsync(databaseOptions, projectRoot);
             ReplaceScannedFiles(entries);
         }
         catch (Exception ex)

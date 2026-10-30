@@ -300,13 +300,20 @@ public class ShotListViewModelTests
     {
         // Arrange
         var brokenVm = new ShotListViewModel(GetInvalidOptions(), NullLogger<ShotListViewModel>.Instance);
+        var captured = new List<string>();
+        brokenVm.StatusChanged += captured.Add;
 
         // Act: the in-memory store has no schema, so the query fails after context creation.
         Assert.False(brokenVm.IsLoading);
-        await Assert.ThrowsAsync<Exception>(() => brokenVm.LoadShotsAsync());
+        // A load failure must NOT throw (the caller awaits this directly); it logs and surfaces an
+        // error status instead.
+        await brokenVm.LoadShotsAsync();
 
-        // Assert: even on failure, the guard resets IsLoading in the finally block.
+        // Assert: even on failure, the guard resets IsLoading in the finally block, and the error
+        // was surfaced through the status channel rather than thrown.
         Assert.False(brokenVm.IsLoading);
+        Assert.Single(captured);
+        Assert.Contains(captured, m => m.Contains("Failed to load shots"));
     }
 
     private static DbContextOptions<ProductionContext> GetInvalidOptions()

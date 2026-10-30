@@ -116,7 +116,11 @@ public partial class ShotListViewModel : BaseViewModel
         {
             await using var context = new ProductionContext(_dbOptions);
 
+            // Read-only load: AsNoTracking keeps this a pure projection for the UI. The self-heal
+            // below runs against a separate tracked query (only the drifted shots) so the repair
+            // actually persists.
             var shots = await context.Shots
+                .AsNoTracking()
                 .Include(s => s.Clips)
                 .OrderBy(s => s.CreatedAt)
                 .ToListAsync();
@@ -128,19 +132,37 @@ public partial class ShotListViewModel : BaseViewModel
                 .ToDictionaryAsync(fe => fe.Id, fe => fe.FileName);
 
             // Self-heal: recompute every shot's status via the calculator and persist any drift.
-            bool anyDrift = false;
+            // The read above is untracked, so update the displayed shots in place for the VM, and
+            // repair the stored value through a tracked query limited to the shots that drifted.
+            var driftedIds = new List<Guid>();
             foreach (var shot in shots)
             {
                 var computed = ShotStatusCalculator.Calculate(shot.Clips.Count, shot.MinimumClipsWanted);
                 if (computed != shot.Status)
                 {
                     shot.Status = computed;
-                    anyDrift = true;
+                    driftedIds.Add(shot.Id);
                 }
             }
 
-            if (anyDrift)
+            if (driftedIds.Count > 0)
+            {
+                // Reload the drifted shots *tracked* (and with their clips) so the corrected status
+                // persists. The read-only load above is untracked, so this tracked query is what
+                // actually writes the repaired status back to the database.
+                var trackedDrift = await context.Shots
+                    .Include(s => s.Clips)
+                    .Where(s => driftedIds.Contains(s.Id))
+                    .AsTracking()
+                    .ToListAsync();
+
+                foreach (var shot in trackedDrift)
+                {
+                    shot.Status = ShotStatusCalculator.Calculate(shot.Clips.Count, shot.MinimumClipsWanted);
+                }
+
                 await context.SaveChangesAsync();
+            }
 
             // Rebuild the collection on the caller's context (UI thread when called from UI).
             Shots.Clear();
@@ -161,7 +183,10 @@ public partial class ShotListViewModel : BaseViewModel
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to load shots from the database.");
-            throw new System.Exception("LoadShotsAsync threw: " + ex, ex);
+            // Do NOT rethrow: the caller (InitializeAsync / SetProjectSessionAsync) awaits this
+            // directly, and a throw would abort a project switch and crash the UI. Log the detail
+            // and surface a readable error through the transient-status channel instead.
+            RaiseStatus($"Failed to load shots: {ex.Message}", StatusBarSeverity.Error);
         }
         finally
         {
