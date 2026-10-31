@@ -151,10 +151,10 @@
                             chrome:WindowDecorationProperties.ElementRole="MinimizeButton"
                             Click="OnCaptionButtonClicked">
                         <Button.Resources>
-                            <SolidColorBrush x:Key="ButtonPointerOverBackground" Color="#26000000"/>
-                            <SolidColorBrush x:Key="ButtonPointerOverBorder" Color="#26000000"/>
-                            <SolidColorBrush x:Key="ButtonPressedBackground" Color="#33000000"/>
-                            <SolidColorBrush x:Key="ButtonPressedBorder" Color="#33000000"/>
+                            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#26000000"/>
+                            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#26000000"/>
+                            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#33000000"/>
+                            <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#33000000"/>
                         </Button.Resources>
                     </Button>
                     <Button x:Name="MaximizeButton"
@@ -165,10 +165,10 @@
                             chrome:WindowDecorationProperties.ElementRole="MaximizeButton"
                             Click="OnCaptionButtonClicked">
                         <Button.Resources>
-                            <SolidColorBrush x:Key="ButtonPointerOverBackground" Color="#26000000"/>
-                            <SolidColorBrush x:Key="ButtonPointerOverBorder" Color="#26000000"/>
-                            <SolidColorBrush x:Key="ButtonPressedBackground" Color="#33000000"/>
-                            <SolidColorBrush x:Key="ButtonPressedBorder" Color="#33000000"/>
+                            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#26000000"/>
+                            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#26000000"/>
+                            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#33000000"/>
+                            <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#33000000"/>
                         </Button.Resources>
                     </Button>
                     <Button x:Name="CloseButton"
@@ -179,10 +179,10 @@
                             chrome:WindowDecorationProperties.ElementRole="CloseButton"
                             Click="OnCaptionButtonClicked">
                         <Button.Resources>
-                            <SolidColorBrush x:Key="ButtonPointerOverBackground" Color="#E81123"/>
-                            <SolidColorBrush x:Key="ButtonPointerOverBorder" Color="#E81123"/>
-                            <SolidColorBrush x:Key="ButtonPressedBackground" Color="#C1101E"/>
-                            <SolidColorBrush x:Key="ButtonPressedBorder" Color="#C1101E"/>
+                            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#E81123"/>
+                            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#E81123"/>
+                            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#C1101E"/>
+                            <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#C1101E"/>
                         </Button.Resources>
                     </Button>
                 </StackPanel>
