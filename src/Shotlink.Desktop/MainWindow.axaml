@@ -47,7 +47,8 @@
              and the right column holds the minimize/maximize/restore/close caption buttons. -->
         <Border DockPanel.Dock="Top"
                 Background="#6e0087"
-                Height="40">
+                Height="40"
+                PointerPressed="OnTitleBarPointerPressed">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>

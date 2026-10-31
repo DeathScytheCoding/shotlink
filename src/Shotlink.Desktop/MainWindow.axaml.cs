@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.VisualTree;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -149,6 +150,21 @@ public partial class MainWindow : Window
     {
         if (DataContext is not MainWindowViewModel vm) return;
         await vm.RefreshMetadata();
+    }
+
+    // --- Window dragging ---
+
+    // The custom title bar replaces the native title bar (WindowDecorations="BorderOnly"), so the
+    // OS no longer moves the window when the title bar region is dragged. With the native
+    // ElementRole="TitleBar" drag handling unreliable on the installed Avalonia version, this
+    // handler restores drag behavior by invoking BeginMoveDrag on the left button press. The
+    // title bar's look and layout are unchanged; this is the only functional addition.
+
+    private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        // Only start a window move for the left mouse button; other buttons pass through.
+        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            BeginMoveDrag(e);
     }
 
     // --- Caption buttons (minimize, maximize/restore, close) ---
