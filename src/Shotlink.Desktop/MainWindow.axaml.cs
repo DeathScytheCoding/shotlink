@@ -2,6 +2,8 @@ using Avalonia;
 using Avalonia.VisualTree;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Shotlink.Core.Projects;
@@ -24,13 +26,40 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+
+        // Build the caption button glyphs as Segoe MDL2 Assets icon fonts. These glyphs are drawn
+        // for the title-bar chrome so they stay centered, unlike the raw Unicode used before.
+        MinimizeButton.Content = CaptionGlyph("\uE921"); // ChromeMinimize
+        MaximizeButton.Content = CaptionGlyph("\uE922"); // ChromeMaximize
+        CloseButton.Content = CaptionGlyph("\uE894");    // ChromeClose
+
+        // Keep the maximize/restore caption button glyph in sync with the window state.
+        PropertyChanged += OnWindowPropertyChanged;
     }
 
-    /// <summary>
-    /// Wires the Core ProjectBarViewModel's project commands to the Desktop dialogs. Called by
-    /// <see cref="App"/> after the window's <see cref="DataContext"/> is assigned. The Core view model
-    /// owns all command logic and reporting; this only supplies the dialog entry points.
-    /// </summary>
+    // Returns a Segoe MDL2 Assets icon font for the given glyph code point, sized to the caption
+    // bar. Uses a TextBlock with an explicit FontFamily so the glyph renders centered against the
+    // button's Foreground (white).
+    private static TextBlock CaptionGlyph(string glyph) => new()
+    {
+        FontFamily = new FontFamily("Segoe MDL2 Assets"),
+        Text = glyph,
+        FontSize = 12,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+    };
+
+    private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        // Swap the maximize/restore glyph whenever the window state flips. The button's base content
+        // is a Segoe MDL2 Assets icon font; this only swaps the glyph code point so the icon stays
+        // centered in the title bar.
+        MaximizeButton.Content = CaptionGlyph(WindowState == WindowState.Maximized ? "\uE923" : "\uE922");
+    }
+
+    // Wires the Core ProjectBarViewModel's project commands to the Desktop dialogs. Called by
+    // App after the window's DataContext is assigned. The Core view model owns all command logic
+    // and reporting; this only supplies the dialog entry points.
     public void WireProjectDialogs(IDesktopProjectDialogService dialogService)
     {
         var vm = DataContext as MainWindowViewModel;
@@ -46,11 +75,9 @@ public partial class MainWindow : Window
         vm.ProjectBar.OpenRecentProjectHandler = () => dialogService.ShowOpenProjectDialogAsync(this);
     }
 
-    /// <summary>
-    /// Surfaces the D14 older-project warning before opening a legacy store. Returns <c>true</c>
-    /// when the user chooses to open anyway (the project opens), or <c>false</c> when they cancel
-    /// (the ViewModel reverts to the previous project). Runs on the UI thread.
-    /// </summary>
+    // Surfaces the D14 older-project warning before opening a legacy store. Returns true when
+    // the user chooses to open anyway (the project opens), or false when they cancel (the
+    // ViewModel reverts to the previous project). Runs on the UI thread.
     private async Task<bool> OnLegacyProjectWarningAsync(IProjectResult result)
     {
         var modal = new OlderProjectWarningModal();
@@ -58,10 +85,8 @@ public partial class MainWindow : Window
         return accepted;
     }
 
-    /// <summary>
-    /// Wires up the 10-second transient status bar auto-clear. Called by App after the
-    /// window's DataContext is assigned, since the ViewModel is created via DI there.
-    /// </summary>
+    // Wires up the 10-second transient status bar auto-clear. Called by App after the window's
+    // DataContext is assigned, since the ViewModel is created via DI there.
     public void StartStatusBarAutoClear(MainWindowViewModel vm)
     {
         vm.PropertyChanged += OnStatusBarMessageChanged;
@@ -124,6 +149,28 @@ public partial class MainWindow : Window
     {
         if (DataContext is not MainWindowViewModel vm) return;
         await vm.RefreshMetadata();
+    }
+
+    // --- Caption buttons (minimize, maximize/restore, close) ---
+
+    private void OnCaptionButtonClicked(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button) return;
+
+        switch (button)
+        {
+            case Button _ when ReferenceEquals(button, MinimizeButton):
+                WindowState = WindowState.Minimized;
+                break;
+            case Button _ when ReferenceEquals(button, MaximizeButton):
+                WindowState = WindowState == WindowState.Maximized
+                    ? WindowState.Normal
+                    : WindowState.Maximized;
+                break;
+            case Button _ when ReferenceEquals(button, CloseButton):
+                Close();
+                break;
+        }
     }
 
     // --- Add Shot dialog (UI-specific: modal window) ---

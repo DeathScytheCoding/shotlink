@@ -28,7 +28,8 @@ public partial class ProjectBarViewModel : BaseViewModel
     public void ShowTransientStatus(string message) => StatusBarMessage = message;
 
     /// <summary>
-    /// Gets or sets the window title.
+    /// Gets or sets the window title. This is the native OS title and the text shown in the custom
+    /// title bar; it contains only the active project name (or a concise fallback).
     /// </summary>
     [ObservableProperty]
     private string _title = "ShotLink";
@@ -165,9 +166,9 @@ public partial class ProjectBarViewModel : BaseViewModel
     private void OnProjectChanged(IProjectSession? session)
     {
         ActiveProjectName = session?.Name ?? string.Empty;
-        Title = session is null
-            ? "ShotLink"
-            : $"ShotLink — {session.Name} — {session.ProjectPath ?? "Unsaved project"}";
+        // The native window title and custom title bar show only the active project name; the
+        // file path and app prefix are no longer exposed in the title.
+        Title = session?.Name ?? "ShotLink";
         ProjectRoot = session?.ProjectRoot;
         IsProjectOpen = session is not null;
         IsDirty = session?.IsDirty ?? false;
