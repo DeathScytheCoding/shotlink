@@ -37,6 +37,7 @@
         <KeyGesture x:Key="CloseGesture">Ctrl+W</KeyGesture>
         <KeyGesture x:Key="DeleteShotGesture">Delete</KeyGesture>
         <KeyGesture x:Key="SelectAllGesture">Ctrl+A</KeyGesture>
+
     </Window.Resources>
 
     <DockPanel>
@@ -54,14 +55,17 @@
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
-                <!-- Left: File, Edit, View, Help menus -->
+                <!-- Left: File, Edit, View, Help menus. Padding is set directly so the top-level
+                     item hover highlight fills the full width to the window's left edge, matching
+                     the caption buttons on the right. -->
                 <Menu Grid.Column="0"
                       VerticalAlignment="Center"
                       Background="Transparent"
-                      Foreground="White">
+                      Foreground="White"
+                      Margin="0">
 
                     <!-- File -->
-                    <MenuItem Header="_File" Foreground="White">
+                    <MenuItem Header="_File" Foreground="White" Margin="0" Padding="10,4">
                         <MenuItem Header="_New Project" InputGesture="{StaticResource NewGesture}" Command="{Binding ProjectBar.NewProjectCommand}"/>
                         <MenuItem Header="_Open Project…" InputGesture="{StaticResource OpenGesture}" Command="{Binding ProjectBar.OpenProjectCommand}"/>
                         <MenuItem Header="_Open Recent" IsEnabled="{Binding ProjectBar.HasRecentProjects}">
@@ -70,7 +74,7 @@
                             </MenuItem.ItemsSource>
                             <MenuItem.ItemContainerTheme>
                                 <ControlTheme x:DataType="projects:RecentProject" TargetType="MenuItem"
-                                              BasedOn="{StaticResource {x:Type MenuItem}}">
+                                               BasedOn="{StaticResource {x:Type MenuItem}}">
                                     <Setter Property="Header" Value="{Binding Name}"/>
                                     <Setter Property="IsEnabled"
                                             Value="{Binding Path, Converter={StaticResource PathExistsToBool}}"/>
@@ -91,7 +95,7 @@
                     </MenuItem>
 
                     <!-- Edit -->
-                    <MenuItem Header="_Edit" Foreground="White">
+                    <MenuItem Header="_Edit" Foreground="White" Margin="0" Padding="10,4">
                         <MenuItem Header="_Delete Shot" InputGesture="{StaticResource DeleteShotGesture}" Command="{Binding DeleteShotCommand}"/>
                         <MenuItem Header="Unlink _Clip" Command="{Binding UnlinkClipCommand}"/>
                         <Separator/>
@@ -99,20 +103,20 @@
                     </MenuItem>
 
                     <!-- View -->
-                    <MenuItem Header="_View" Foreground="White">
+                    <MenuItem Header="_View" Foreground="White" Margin="0" Padding="10,4">
                         <MenuItem Header="_Show Media Files"
-                                  ToggleType="CheckBox"
-                                  IsChecked="{Binding ShowMediaFiles}"
-                                  Command="{Binding ToggleShowMediaFilesCommand}"/>
+                                   ToggleType="CheckBox"
+                                   IsChecked="{Binding ShowMediaFiles}"
+                                   Command="{Binding ToggleShowMediaFilesCommand}"/>
                         <MenuItem Header="Show _Shots"
-                                  ToggleType="CheckBox"
-                                  IsChecked="{Binding ShowShots}"
-                                  Command="{Binding ToggleShowShotsCommand}"/>
+                                   ToggleType="CheckBox"
+                                   IsChecked="{Binding ShowShots}"
+                                   Command="{Binding ToggleShowShotsCommand}"/>
                         <MenuItem Header="_Reset Layout" Command="{Binding ResetLayoutCommand}"/>
                     </MenuItem>
 
                     <!-- Help -->
-                    <MenuItem Header="_Help" Foreground="White">
+                    <MenuItem Header="_Help" Foreground="White" Margin="0" Padding="10,4">
                         <MenuItem Header="_About Shotlink" Command="{Binding ProjectBar.ShowAboutCommand}"/>
                     </MenuItem>
                 </Menu>
