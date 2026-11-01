@@ -7,6 +7,7 @@
         xmlns:projects="using:Shotlink.Core.Projects"
         xmlns:helpers="using:Shotlink.Desktop.Helpers"
         xmlns:chrome="using:Avalonia.Controls.Chrome"
+        xmlns:views="using:Shotlink.Desktop.Views"
         mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="600"
         x:Class="Shotlink.Desktop.MainWindow"
         x:Name="RootWindow"
@@ -28,6 +29,8 @@
         <helpers:PathExistsToBooleanConverter x:Key="PathExistsToBool"/>
         <helpers:FileMissingToBrushConverter x:Key="FileMissingBrush"/>
         <helpers:StatusBarSeverityToBrushConverter x:Key="StatusBarSeverityToBrushConverter"/>
+        <!-- Bug B fix: bridges the Core AppPage enum to per-TabItem IsSelected bindings. -->
+        <helpers:PageToIsSelectedConverter x:Key="PageToIsSelectedConverter"/>
 
         <!-- Input gestures for menu accelerators -->
         <KeyGesture x:Key="NewGesture">Ctrl+N</KeyGesture>
@@ -42,9 +45,9 @@
 
     <DockPanel>
         <!-- Custom title bar. The client area is extended into the title bar region so the
-              native title bar is removed and replaced with this custom chrome. The left column
-              holds the application menus, the centered column holds the draggable project name,
-              and the right column holds the minimize/maximize/restore/close caption buttons. -->
+             native title bar is removed and replaced with this custom chrome. The left column
+             holds the application menus, the centered column holds the draggable project name,
+             and the right column holds the minimize/maximize/restore/close caption buttons. -->
         <Border DockPanel.Dock="Top"
                 Background="#6e0087"
                 Height="40"
@@ -136,7 +139,7 @@
                            chrome:WindowDecorationProperties.ElementRole="TitleBar"/>
 
                 <!-- Right: minimize, maximize/restore, close caption buttons. The glyphs are built in
-                     code-behind as Segoe MDL2 Assets FontIcons so they render centered in the title
+                     code-behind as Segoe MDL2 Assets icon fonts so they render centered in the title
                      bar (the raw Unicode used before read as too high / left-offset). A transparent
                      hover overlay gives feedback; the close button uses red on hover per the Windows
                      convention. -->
@@ -190,11 +193,13 @@
             </Grid>
         </Border>
 
-        <!-- Main content: the whole app screen. Fills the single stretch row so the Link page has
-             room. The navigation tabs sit at the bottom of this area (TabStripPlacement="Bottom"). -->
-        <Grid IsEnabled="{Binding ProjectBar.IsProjectOpen}">
+        <!-- Navigation ribbon. Promoted to its own top-docked row so it sits as a fixed strip
+             between the title bar and the switched page content (Bug A fix: the content grid is
+             now the only stretch child, so the status bar stays pinned to the bottom). The
+             navigation tabs read as a bottom nav ribbon (TabStripPlacement="Bottom"). -->
+        <Border DockPanel.Dock="Top"
+                Background="{DynamicResource SystemControlBackgroundAltAcrylicWindowBordersBrush}">
             <TabControl TabStripPlacement="Bottom"
-                        SelectedItem="{Binding SelectedPage}"
                         Margin="0">
                 <TabControl.Styles>
                     <Style Selector="TabControl > TabItem">
@@ -212,16 +217,54 @@
                     </Style>
                 </TabControl.Styles>
 
-                <TabItem Header="Shot">
-                    <Grid>
-                        <TextBlock Text="Shot page coming soon."
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"
-                                   Opacity="0.6"/>
+                <!-- Bug B fix: per-TabItem IsSelected bound through PageToIsSelectedConverter so the
+                     Core AppPage enum actually selects the tab (an enum never equals a TabItem). -->
+                <TabItem Header="Shot"
+                         IsSelected="{Binding SelectedPage, Converter={StaticResource PageToIsSelectedConverter}, ConverterParameter=Shot}">
+                    <!-- Two columns: left = shared shot list, right = selected-shot editor. The pane
+                         is the same single control used by the Transfer page, so Shots and the
+                         selection are shared (one live pane, never a copy). -->
+                    <Grid ColumnDefinitions="*,Auto,*">
+                        <Grid Grid.Column="0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- Normal "+ Add Shot" button above the shared shot list. -->
+                            <StackPanel Grid.Row="0"
+                                        Orientation="Horizontal"
+                                        Spacing="8"
+                                        Margin="8,8,8,0">
+                                <Button Content="+ Add Shot" Padding="12,4" Click="OnAddShotClicked"/>
+                                <Button Content="Edit Shot" Padding="12,4" IsEnabled="{Binding CanEditShot}" Click="OnEditShotClicked"/>
+                            </StackPanel>
+
+                            <!-- Shared shot list (bound to the same ShotList view model). -->
+                            <views:ShotListPane Grid.Row="1"
+                                                DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}"/>
+                        </Grid>
+
+                        <!-- Divider. -->
+                        <Border Grid.Column="1"
+                                Width="1"
+                                VerticalAlignment="Stretch"
+                                Background="{DynamicResource SystemControlBorderBrush}"/>
+
+                        <!-- Selected-shot editor (right column). Placeholder for now. -->
+                        <Grid Grid.Column="2">
+                            <TextBlock Text="Shot editor"
+                                       TextWrapping="Wrap"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Opacity="0.5"
+                                       TextAlignment="Center"/>
+                        </Grid>
                     </Grid>
                 </TabItem>
 
-                <TabItem Header="Link">
+                <TabItem Header="Link"
+                         IsSelected="{Binding SelectedPage, Converter={StaticResource PageToIsSelectedConverter}, ConverterParameter=Link}">
                     <!-- Link page: file list | link button | shot list. Preserved exactly as the
                          original Link screen; all bindings, x:DataType, and code-behind handlers
                          (OnAddVideoFilesClicked, OnRefreshMetadataClicked, OnAddShotClicked,
@@ -395,19 +438,49 @@
                     </Grid>
                 </TabItem>
 
-                <TabItem Header="Transfer">
-                    <Grid>
-                        <TextBlock Text="Transfer page coming soon."
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"
-                                   Opacity="0.6"/>
+                <TabItem Header="Transfer"
+                         IsSelected="{Binding SelectedPage, Converter={StaticResource PageToIsSelectedConverter}, ConverterParameter=Transfer}">
+                    <!-- Two columns: left = shared shot list (same pane as the Shot page), right =
+                         clips linked to the selected shot. Selecting a shot in either page updates the
+                         same selection, so the right pane reflects the current selection. -->
+                    <Grid ColumnDefinitions="*,Auto,*">
+                        <Grid Grid.Column="0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Text="Shots" FontSize="16" FontWeight="SemiBold" Margin="8,8,0,0"/>
+
+                            <!-- Shared shot list (bound to the same ShotList view model). -->
+                            <views:ShotListPane Grid.Row="1"
+                                                DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}"/>
+                        </Grid>
+
+                        <!-- Divider. -->
+                        <Border Grid.Column="1"
+                                Width="1"
+                                VerticalAlignment="Stretch"
+                                Background="{DynamicResource SystemControlBorderBrush}"/>
+
+                        <!-- Clips linked to the selected shot (right column). Placeholder for now. -->
+                        <Grid Grid.Column="2">
+                            <TextBlock Text="Clips linked to the selected shot"
+                                       TextWrapping="Wrap"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Opacity="0.5"
+                                       TextAlignment="Center"/>
+                        </Grid>
                     </Grid>
                 </TabItem>
             </TabControl>
-        </Grid>
+        </Border>
 
-        <!-- Status bar. Stays pinned to the bottom (below the nav tabs) on every page. -->
-        <Border Background="{DynamicResource SystemControlBackgroundAltAcrylicWindowBordersBrush}"
+        <!-- Status bar. Pinned to the bottom (DockPanel.Dock="Bottom") below the nav ribbon on
+             every page. The content grid is the only stretch child, so this bar stays put. -->
+        <Border DockPanel.Dock="Bottom"
+                Background="{DynamicResource SystemControlBackgroundAltAcrylicWindowBordersBrush}"
                 BorderThickness="0,1,0,0">
             <Grid ColumnDefinitions="Auto,*,Auto">
                 <Border Grid.Column="0"

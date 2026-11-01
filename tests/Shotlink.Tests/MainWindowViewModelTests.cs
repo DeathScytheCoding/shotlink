@@ -245,4 +245,59 @@ public class MainWindowViewModelTests
         vm.SelectedPage = AppPage.Transfer;
         Assert.Equal(AppPage.Transfer, vm.SelectedPage);
     }
+
+    [Theory]
+    [InlineData(AppPage.Shot)]
+    [InlineData(AppPage.Link)]
+    [InlineData(AppPage.Transfer)]
+    public void SelectedPage_CanSwitchToEachPage(AppPage page)
+    {
+        var vm = CreateViewModel(new TestDatabase().Options);
+
+        vm.SelectedPage = page;
+
+        Assert.Equal(page, vm.SelectedPage);
+    }
+
+    [Theory]
+    [InlineData(AppPage.Shot)]
+    [InlineData(AppPage.Link)]
+    [InlineData(AppPage.Transfer)]
+    public void SwitchingPage_KeepsSameShotListInstance(AppPage page)
+    {
+        var vm = CreateViewModel(new TestDatabase().Options);
+
+        // The shot list is composed once at construction; switching pages must not replace it
+        // with a copy (the Shot and Transfer pages share the same pane/selection).
+        var original = vm.ShotList;
+
+        vm.SelectedPage = page;
+
+        Assert.Same(original, vm.ShotList);
+    }
+
+    [Theory]
+    [InlineData(AppPage.Shot)]
+    [InlineData(AppPage.Link)]
+    [InlineData(AppPage.Transfer)]
+    public async Task SwitchingPage_DoesNotResetSelectedShot(AppPage page)
+    {
+        using var db = new TestDatabase();
+        // Seed a shot so InitializeAsync has data to load.
+        await using (var context = new ProductionContext(db.Options))
+        {
+            context.Shots.Add(new Shot { Name = "Seeded Shot" });
+            await context.SaveChangesAsync();
+        }
+
+        var vm = CreateViewModel(db.Options);
+        await vm.InitializeAsync();
+        var shot = Assert.Single(vm.ShotList.Shots);
+        vm.ShotList.SelectedShot = shot;
+
+        // Switching pages must not clear or replace the current selection.
+        vm.SelectedPage = page;
+
+        Assert.Same(shot, vm.ShotList.SelectedShot);
+    }
 }
