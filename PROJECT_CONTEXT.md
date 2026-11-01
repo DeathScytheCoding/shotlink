@@ -1,7 +1,7 @@
 # Project Context
 
-> Last updated: 2026-10-31
-> Session: Custom title bar for the main window
+> Last updated: 2026-11-01
+> Session: Shot / Link / Transfer page navigation
 > Branch: `style/move-file-menu-to-title-bar` (working from `e:/Software Projects/shotlink`)
 
 ## What's In Progress
@@ -11,6 +11,18 @@ File/Edit/View/Help menus into the title bar, centering the active project name,
 native title bar with custom chrome (see the task spec in the conversation log).
 
 ## Current State
+
+Page navigation was added: the old New/Open/Save toolbar row was replaced with a
+`TabControl` whose bottom tab strip reads as a nav ribbon. Core now exposes `AppPage`
+(`Shot=0`, `Link=1`, `Transfer=2`) and `MainWindowViewModel.SelectedPage`
+(`[ObservableProperty]`, defaults to `AppPage.Link`). The Desktop layer binds
+`TabControl.SelectedItem` to `SelectedPage` (enum form, no magic index). The Link
+page content (media pane, Link Clip button, shot pane) lives inside the Link
+`TabItem`, preserving all bindings and code-behind handlers. Shot/Transfer tabs are
+centered "coming soon" placeholders. The status bar stays pinned to the bottom on
+every page. Project lifecycle (New/Open/Save/Save-As/Close/Exit) remains in the File
+menu; only the toolbar buttons were removed. Tests: 2 new `SelectedPage` tests
+(`MainWindowViewModelTests`) — 123 passing total.
 
 The title bar is implemented and the suite is green.
 

@@ -230,4 +230,19 @@ public class MainWindowViewModelTests
         Assert.True(vm.ShowMediaFiles);
         Assert.True(vm.ShowShots);
     }
+
+    [Fact]
+    public void SelectedPage_DefaultsToLink()
+    {
+        var vm = CreateViewModel(new TestDatabase().Options);
+        Assert.Equal(AppPage.Link, vm.SelectedPage);
+    }
+
+    [Fact]
+    public void SelectingPage_SetsSelectedPage()
+    {
+        var vm = CreateViewModel(new TestDatabase().Options);
+        vm.SelectedPage = AppPage.Transfer;
+        Assert.Equal(AppPage.Transfer, vm.SelectedPage);
+    }
 }

@@ -42,9 +42,9 @@
 
     <DockPanel>
         <!-- Custom title bar. The client area is extended into the title bar region so the
-             native title bar is removed and replaced with this custom chrome. The left column
-             holds the application menus, the centered column holds the draggable project name,
-             and the right column holds the minimize/maximize/restore/close caption buttons. -->
+              native title bar is removed and replaced with this custom chrome. The left column
+              holds the application menus, the centered column holds the draggable project name,
+              and the right column holds the minimize/maximize/restore/close caption buttons. -->
         <Border DockPanel.Dock="Top"
                 Background="#6e0087"
                 Height="40"
@@ -57,8 +57,8 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- Left: File, Edit, View, Help menus. The container has horizontal padding so the
-                     items sit in from the window's left edge, and each top-level item has rounded
-                     corners. The caption buttons on the right align within the same inset. -->
+                      items sit in from the window's left edge, and each top-level item has rounded
+                      corners. The caption buttons on the right align within the same inset. -->
                 <Menu Grid.Column="0"
                       VerticalAlignment="Center"
                       Background="Transparent"
@@ -190,193 +190,224 @@
             </Grid>
         </Border>
 
-        <!-- Toolbar: high-frequency buttons -->
-        <Border DockPanel.Dock="Top"
-                Margin="8,0,8,4"
-                CornerRadius="4"
-                BorderThickness="0,0,0,1"
-                BorderBrush="{DynamicResource SystemControlBorderBrush}">
-            <StackPanel Orientation="Horizontal" Spacing="4" Margin="4">
-                <Button Content="_New" ToolTip.Tip="New Project (Ctrl+N)" Command="{Binding ProjectBar.NewProjectCommand}"/>
-                <Button Content="_Open" ToolTip.Tip="Open Project (Ctrl+O)" Command="{Binding ProjectBar.OpenProjectCommand}"/>
-                <Button Content="_Save" ToolTip.Tip="Save Project (Ctrl+S)" IsEnabled="{Binding ProjectBar.IsDirty}" Command="{Binding ProjectBar.SaveCommand}"/>
-                <Separator/>
-            </StackPanel>
-        </Border>
+        <!-- Main content: the whole app screen. Fills the single stretch row so the Link page has
+             room. The navigation tabs sit at the bottom of this area (TabStripPlacement="Bottom"). -->
+        <Grid IsEnabled="{Binding ProjectBar.IsProjectOpen}">
+            <TabControl TabStripPlacement="Bottom"
+                        SelectedItem="{Binding SelectedPage}"
+                        Margin="0">
+                <TabControl.Styles>
+                    <Style Selector="TabControl > TabItem">
+                        <Setter Property="Padding" Value="14,6"/>
+                        <Setter Property="Margin" Value="2,0"/>
+                        <Setter Property="HorizontalAlignment" Value="Left"/>
+                    </Style>
+                    <Style Selector="TabControl > TabItem[IsSelected=true] TextBlock">
+                        <Setter Property="FontWeight" Value="SemiBold"/>
+                    </Style>
+                    <Style Selector="TabControl > TabItem[IsSelected=true]">
+                        <Setter Property="Background" Value="#6e0087"/>
+                        <Setter Property="Foreground" Value="White"/>
+                        <Setter Property="CornerRadius" Value="6,6,0,0"/>
+                    </Style>
+                </TabControl.Styles>
 
-        <Grid IsEnabled="{Binding ProjectBar.IsProjectOpen}" RowDefinitions="*, Auto">
-        <!-- Main content: file list | link button | shot list -->
-        <Grid Grid.Row="0" ColumnDefinitions="*, Auto, *">
-
-            <!-- Middle column: links the selected clip to the selected shot -->
-            <Button Grid.Column="1"
-                    Content="Link Clip"
-                    Padding="8,6"
-                    Margin="4,0"
-                    VerticalAlignment="Center"
-                    IsEnabled="{Binding CanLinkClip}"
-                    Command="{Binding LinkClipCommand}"
-                    ToolTip.Tip="Select a media file on the left and a shot on the right, then press this button to link them."/>
-
-            <!-- LEFT pane: Folder browser / scanned files -->
-            <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto,*" Margin="8">
-                <TextBlock Grid.Row="0" Text="Media Files" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4"/>
-
-                <StackPanel Grid.Row="1"
-                            Orientation="Horizontal"
-                            HorizontalAlignment="Left">
-                    <Button Content="Add Video Files…"
-                            Padding="12,4"
-                            Margin="0,0,8,0"
-                            Click="OnAddVideoFilesClicked"/>
-                    <Button Content="Refresh"
-                            Padding="12,4"
-                            ToolTip.Tip="Re-read media metadata for files already in this project."
-                            Click="OnRefreshMetadataClicked"/>
-                </StackPanel>
-
-                <!-- Scanned files list -->
-                <Border Grid.Row="2"
-                        BorderBrush="{DynamicResource SystemControlBorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="4"
-                        Margin="0,4,0,0">
-                    <Panel>
-                        <ListBox ItemsSource="{Binding FolderBrowser.ScannedFiles}"
-                                 SelectedItem="{Binding FolderBrowser.SelectedFile, Mode=TwoWay}">
-                            <ListBox.Styles>
-                                <Style Selector="ListBoxItem">
-                                    <Setter Property="Padding" Value="8,6"/>
-                                </Style>
-                            </ListBox.Styles>
-                            <ListBox.ItemTemplate>
-                                <DataTemplate x:DataType="entities:FileEntry">
-                                    <Grid ColumnDefinitions="*,Auto,Auto,Auto">
-                                        <Grid Grid.Column="0" ColumnDefinitions="*,Auto" Margin="0,0,12,0">
-                                            <TextBlock Grid.Column="0"
-                                                       Text="{Binding FileName}"
-                                                       Foreground="{Binding IsUnavailable, Converter={StaticResource FileMissingBrush}}"
-                                                       FontWeight="SemiBold"
-                                                       TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Text="File missing"
-                                                       Grid.Column="1"
-                                                       Foreground="#DC2626"
-                                                       FontSize="11"
-                                                       Margin="8,0,0,0"
-                                                       VerticalAlignment="Center"
-                                                       IsVisible="{Binding IsUnavailable}"/>
-                                        </Grid>
-                                        <TextBlock Grid.Column="1"
-                                                   Text="{Binding Duration, Converter={StaticResource DurationText}}"
-                                                   Opacity="0.75"
-                                                   Margin="0,0,12,0"/>
-                                        <TextBlock Grid.Column="2"
-                                                   Text="{Binding ., Converter={StaticResource ResolutionText}}"
-                                                   Opacity="0.75"
-                                                   Margin="0,0,12,0"/>
-                                        <TextBlock Grid.Column="3"
-                                                   Text="{Binding FileSize, Converter={StaticResource FileSizeText}}"
-                                                   Opacity="0.75"/>
-                                    </Grid>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
-
-                        <!-- Empty state: no files scanned yet -->
-                        <TextBlock Text="No video files yet.&#10;Click “Add Video Files…” to add clips to this project."
-                                   IsVisible="{Binding FolderBrowser.HasFiles, Converter={StaticResource InverseBoolToVis}}"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"
-                                   Opacity="0.6"
-                                   TextAlignment="Center"
-                                   TextWrapping="Wrap"/>
-                    </Panel>
-                </Border>
-
-            </Grid>
-
-            <!-- RIGHT pane: Shot list -->
-            <Grid Grid.Column="2" ColumnDefinitions="*" RowDefinitions="Auto,Auto,Auto,*" Margin="8">
-                <TextBlock Grid.Row="0" Text="Shots" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                <TextBlock Grid.Row="1"
-                           Text="Select a media file on the left, select a shot here, then press “Link Clip” between the panes."
-                           Opacity="0.6"
-                           FontSize="12"
-                           Margin="0,0,0,4"
-                           TextWrapping="Wrap"/>
-
-                <!-- Add / Edit Shot toolbar -->
-                <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="0,0,0,4">
-                    <Button Content="+ Add Shot" Padding="12,4" Click="OnAddShotClicked"/>
-                    <Button Content="Edit Shot" Padding="12,4" IsEnabled="{Binding CanEditShot}" Click="OnEditShotClicked"/>
-                </StackPanel>
-
-                <!-- Shot list -->
-                <Border Grid.Row="3"
-                        BorderBrush="{DynamicResource SystemControlBorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="4">
-                    <Panel>
-                        <ListBox ItemsSource="{Binding ShotList.Shots}"
-                                 SelectedItem="{Binding ShotList.SelectedShot, Mode=TwoWay}">
-                            <ListBox.Styles>
-                                <Style Selector="ListBoxItem">
-                                    <Setter Property="Padding" Value="8,6"/>
-                                </Style>
-                            </ListBox.Styles>
-                            <ListBox.ItemTemplate>
-                                <DataTemplate x:DataType="vm:ShotItemViewModel">
-                                    <StackPanel Spacing="4">
-                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
-                                        <TextBlock Text="{Binding Notes}"
-                                                   FontSize="12"
-                                                   Opacity="0.75"
-                                                   TextWrapping="Wrap"
-                                                   IsVisible="{Binding HasNotes}"/>
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <Border CornerRadius="9" Padding="6,2"
-                                                    Background="{Binding Status, Converter={StaticResource StatusBadge}}"
-                                                    VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding Status}" FontSize="10" Foreground="White" HorizontalAlignment="Center"/>
-                                            </Border>
-                                            <TextBlock Text="{Binding ClipCount, StringFormat='{}{0} clip(s)'}" Opacity="0.7" VerticalAlignment="Center"/>
-                                            <TextBlock Text="{Binding MinimumClipsWanted, StringFormat='Min {}{0}'}"
-                                                       FontSize="11" Opacity="0.75" VerticalAlignment="Center"
-                                                       IsVisible="{Binding HasMinimum}"/>
-                                        </StackPanel>
-
-                                        <!-- Linked clips with per-clip unlink -->
-                                        <ItemsControl ItemsSource="{Binding LinkedClips}">
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate x:DataType="vm:LinkedClip">
-                                                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2">
-                                                        <TextBlock Text="{Binding FileName}" Opacity="0.9" VerticalAlignment="Center"/>
-                                                        <Button Content="&#x2718;" Width="24" Height="24" Padding="0"
-                                                                ToolTip.Tip="Unlink this clip from the shot"
-                                                                Click="OnUnlinkClipClicked"/>
-                                                    </StackPanel>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                    </StackPanel>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
-
-                        <!-- Empty state: no shots -->
-                        <TextBlock Text="No shots yet."
-                                   IsVisible="{Binding ShotList.HasShots, Converter={StaticResource InverseBoolToVis}}"
+                <TabItem Header="Shot">
+                    <Grid>
+                        <TextBlock Text="Shot page coming soon."
                                    HorizontalAlignment="Center"
                                    VerticalAlignment="Center"
                                    Opacity="0.6"/>
-                    </Panel>
-                </Border>
-            </Grid>
+                    </Grid>
+                </TabItem>
+
+                <TabItem Header="Link">
+                    <!-- Link page: file list | link button | shot list. Preserved exactly as the
+                         original Link screen; all bindings, x:DataType, and code-behind handlers
+                         (OnAddVideoFilesClicked, OnRefreshMetadataClicked, OnAddShotClicked,
+                         OnEditShotClicked, OnUnlinkClipClicked) are unchanged. -->
+                    <Grid ColumnDefinitions="*, Auto, *">
+
+                        <!-- Middle column: links the selected clip to the selected shot -->
+                        <Button Grid.Column="1"
+                                Content="Link Clip"
+                                Padding="8,6"
+                                Margin="4,0"
+                                VerticalAlignment="Center"
+                                IsEnabled="{Binding CanLinkClip}"
+                                Command="{Binding LinkClipCommand}"
+                                ToolTip.Tip="Select a media file on the left and a shot on the right, then press this button to link them."/>
+
+                        <!-- LEFT pane: Folder browser / scanned files -->
+                        <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto,*" Margin="8">
+                            <TextBlock Grid.Row="0" Text="Media Files" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4"/>
+
+                            <StackPanel Grid.Row="1"
+                                        Orientation="Horizontal"
+                                        HorizontalAlignment="Left">
+                                <Button Content="Add Video Files…"
+                                        Padding="12,4"
+                                        Margin="0,0,8,0"
+                                        Click="OnAddVideoFilesClicked"/>
+                                <Button Content="Refresh"
+                                        Padding="12,4"
+                                        ToolTip.Tip="Re-read media metadata for files already in this project."
+                                        Click="OnRefreshMetadataClicked"/>
+                            </StackPanel>
+
+                            <!-- Scanned files list -->
+                            <Border Grid.Row="2"
+                                    BorderBrush="{DynamicResource SystemControlBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="4"
+                                    Margin="0,4,0,0">
+                                <Panel>
+                                    <ListBox ItemsSource="{Binding FolderBrowser.ScannedFiles}"
+                                             SelectedItem="{Binding FolderBrowser.SelectedFile, Mode=TwoWay}">
+                                        <ListBox.Styles>
+                                            <Style Selector="ListBoxItem">
+                                                <Setter Property="Padding" Value="8,6"/>
+                                            </Style>
+                                        </ListBox.Styles>
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate x:DataType="entities:FileEntry">
+                                                <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+                                                    <Grid Grid.Column="0" ColumnDefinitions="*,Auto" Margin="0,0,12,0">
+                                                        <TextBlock Grid.Column="0"
+                                                                   Text="{Binding FileName}"
+                                                                   Foreground="{Binding IsUnavailable, Converter={StaticResource FileMissingBrush}}"
+                                                                   FontWeight="SemiBold"
+                                                                   TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Text="File missing"
+                                                                   Grid.Column="1"
+                                                                   Foreground="#DC2626"
+                                                                   FontSize="11"
+                                                                   Margin="8,0,0,0"
+                                                                   VerticalAlignment="Center"
+                                                                   IsVisible="{Binding IsUnavailable}"/>
+                                                    </Grid>
+                                                    <TextBlock Grid.Column="1"
+                                                               Text="{Binding Duration, Converter={StaticResource DurationText}}"
+                                                               Opacity="0.75"
+                                                               Margin="0,0,12,0"/>
+                                                    <TextBlock Grid.Column="2"
+                                                               Text="{Binding ., Converter={StaticResource ResolutionText}}"
+                                                               Opacity="0.75"
+                                                               Margin="0,0,12,0"/>
+                                                    <TextBlock Grid.Column="3"
+                                                               Text="{Binding FileSize, Converter={StaticResource FileSizeText}}"
+                                                               Opacity="0.75"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+
+                                    <!-- Empty state: no files scanned yet -->
+                                    <TextBlock Text="No video files yet.&#10;Click “Add Video Files…” to add clips to this project."
+                                               IsVisible="{Binding FolderBrowser.HasFiles, Converter={StaticResource InverseBoolToVis}}"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"
+                                               Opacity="0.6"
+                                               TextAlignment="Center"
+                                               TextWrapping="Wrap"/>
+                                </Panel>
+                            </Border>
+
+                        </Grid>
+
+                        <!-- RIGHT pane: Shot list -->
+                        <Grid Grid.Column="2" ColumnDefinitions="*" RowDefinitions="Auto,Auto,Auto,*" Margin="8">
+                            <TextBlock Grid.Row="0" Text="Shots" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                            <TextBlock Grid.Row="1"
+                                       Text="Select a media file on the left, select a shot here, then press “Link Clip” between the panes."
+                                       Opacity="0.6"
+                                       FontSize="12"
+                                       Margin="0,0,0,4"
+                                       TextWrapping="Wrap"/>
+
+                            <!-- Add / Edit Shot toolbar -->
+                            <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="0,0,0,4">
+                                <Button Content="+ Add Shot" Padding="12,4" Click="OnAddShotClicked"/>
+                                <Button Content="Edit Shot" Padding="12,4" IsEnabled="{Binding CanEditShot}" Click="OnEditShotClicked"/>
+                            </StackPanel>
+
+                            <!-- Shot list -->
+                            <Border Grid.Row="3"
+                                    BorderBrush="{DynamicResource SystemControlBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="4">
+                                <Panel>
+                                    <ListBox ItemsSource="{Binding ShotList.Shots}"
+                                             SelectedItem="{Binding ShotList.SelectedShot, Mode=TwoWay}">
+                                        <ListBox.Styles>
+                                            <Style Selector="ListBoxItem">
+                                                <Setter Property="Padding" Value="8,6"/>
+                                            </Style>
+                                        </ListBox.Styles>
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:ShotItemViewModel">
+                                                <StackPanel Spacing="4">
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                                                    <TextBlock Text="{Binding Notes}"
+                                                               FontSize="12"
+                                                               Opacity="0.75"
+                                                               TextWrapping="Wrap"
+                                                               IsVisible="{Binding HasNotes}"/>
+                                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                                        <Border CornerRadius="9" Padding="6,2"
+                                                                Background="{Binding Status, Converter={StaticResource StatusBadge}}"
+                                                                VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding Status}" FontSize="10" Foreground="White" HorizontalAlignment="Center"/>
+                                                        </Border>
+                                                        <TextBlock Text="{Binding ClipCount, StringFormat='{}{0} clip(s)'}" Opacity="0.7" VerticalAlignment="Center"/>
+                                                        <TextBlock Text="{Binding MinimumClipsWanted, StringFormat='Min {}{0}'}"
+                                                                   FontSize="11" Opacity="0.75" VerticalAlignment="Center"
+                                                                   IsVisible="{Binding HasMinimum}"/>
+                                                    </StackPanel>
+
+                                                    <!-- Linked clips with per-clip unlink -->
+                                                    <ItemsControl ItemsSource="{Binding LinkedClips}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate x:DataType="vm:LinkedClip">
+                                                                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2">
+                                                                    <TextBlock Text="{Binding FileName}" Opacity="0.9" VerticalAlignment="Center"/>
+                                                                    <Button Content="&#x2718;" Width="24" Height="24" Padding="0"
+                                                                            ToolTip.Tip="Unlink this clip from the shot"
+                                                                            Click="OnUnlinkClipClicked"/>
+                                                                </StackPanel>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+
+                                    <!-- Empty state: no shots -->
+                                    <TextBlock Text="No shots yet."
+                                               IsVisible="{Binding ShotList.HasShots, Converter={StaticResource InverseBoolToVis}}"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"
+                                               Opacity="0.6"/>
+                                </Panel>
+                            </Border>
+                        </Grid>
+                    </Grid>
+                </TabItem>
+
+                <TabItem Header="Transfer">
+                    <Grid>
+                        <TextBlock Text="Transfer page coming soon."
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   Opacity="0.6"/>
+                    </Grid>
+                </TabItem>
+            </TabControl>
         </Grid>
 
-        <!-- Status bar -->
-        <Border Grid.Row="1"
-                Background="{DynamicResource SystemControlBackgroundAltAcrylicWindowBordersBrush}"
+        <!-- Status bar. Stays pinned to the bottom (below the nav tabs) on every page. -->
+        <Border Background="{DynamicResource SystemControlBackgroundAltAcrylicWindowBordersBrush}"
                 BorderThickness="0,1,0,0">
             <Grid ColumnDefinitions="Auto,*,Auto">
                 <Border Grid.Column="0"
@@ -391,6 +422,5 @@
                            Padding="8" />
             </Grid>
         </Border>
-    </Grid>
     </DockPanel>
 </Window>
