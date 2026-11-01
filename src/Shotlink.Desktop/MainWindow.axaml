@@ -6,11 +6,14 @@
         xmlns:entities="using:Shotlink.Core.Entities"
         xmlns:projects="using:Shotlink.Core.Projects"
         xmlns:helpers="using:Shotlink.Desktop.Helpers"
+        xmlns:chrome="using:Avalonia.Controls.Chrome"
         mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="600"
         x:Class="Shotlink.Desktop.MainWindow"
         x:Name="RootWindow"
         x:DataType="vm:MainWindowViewModel"
-        Title="{Binding Title}">
+        Title="{Binding Title}"
+        WindowDecorations="BorderOnly"
+        ExtendClientAreaToDecorationsHint="True">
 
     <Design.DataContext>
         <vm:MainWindowViewModel />
@@ -26,77 +29,166 @@
         <helpers:FileMissingToBrushConverter x:Key="FileMissingBrush"/>
         <helpers:StatusBarSeverityToBrushConverter x:Key="StatusBarSeverityToBrushConverter"/>
 
-                <!-- Input gestures for menu accelerators -->
-                <KeyGesture x:Key="NewGesture">Ctrl+N</KeyGesture>
-                <KeyGesture x:Key="OpenGesture">Ctrl+O</KeyGesture>
-                <KeyGesture x:Key="SaveGesture">Ctrl+S</KeyGesture>
-                <KeyGesture x:Key="SaveAsGesture">Ctrl+Shift+S</KeyGesture>
-                <KeyGesture x:Key="CloseGesture">Ctrl+W</KeyGesture>
-                <KeyGesture x:Key="DeleteShotGesture">Delete</KeyGesture>
-                <KeyGesture x:Key="SelectAllGesture">Ctrl+A</KeyGesture>
-            </Window.Resources>
+        <!-- Input gestures for menu accelerators -->
+        <KeyGesture x:Key="NewGesture">Ctrl+N</KeyGesture>
+        <KeyGesture x:Key="OpenGesture">Ctrl+O</KeyGesture>
+        <KeyGesture x:Key="SaveGesture">Ctrl+S</KeyGesture>
+        <KeyGesture x:Key="SaveAsGesture">Ctrl+Shift+S</KeyGesture>
+        <KeyGesture x:Key="CloseGesture">Ctrl+W</KeyGesture>
+        <KeyGesture x:Key="DeleteShotGesture">Delete</KeyGesture>
+        <KeyGesture x:Key="SelectAllGesture">Ctrl+A</KeyGesture>
+
+    </Window.Resources>
 
     <DockPanel>
-        <!-- Menu bar -->
-        <Menu DockPanel.Dock="Top"
-              Background="{DynamicResource SystemControlBackgroundAcrylicNormalForegroundBrush}">
+        <!-- Custom title bar. The client area is extended into the title bar region so the
+             native title bar is removed and replaced with this custom chrome. The left column
+             holds the application menus, the centered column holds the draggable project name,
+             and the right column holds the minimize/maximize/restore/close caption buttons. -->
+        <Border DockPanel.Dock="Top"
+                Background="#6e0087"
+                Height="40"
+                PointerPressed="OnTitleBarPointerPressed">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
 
-            <!-- File -->
-            <MenuItem Header="_File">
-                <MenuItem Header="_New Project" InputGesture="{StaticResource NewGesture}" Command="{Binding ProjectBar.NewProjectCommand}"/>
-                <MenuItem Header="_Open Project…" InputGesture="{StaticResource OpenGesture}" Command="{Binding ProjectBar.OpenProjectCommand}"/>
-                <MenuItem Header="_Open Recent" IsEnabled="{Binding ProjectBar.HasRecentProjects}">
-                    <MenuItem.ItemsSource>
-                        <Binding Path="ProjectBar.RecentProjects"/>
-                    </MenuItem.ItemsSource>
-                    <MenuItem.ItemContainerTheme>
-                        <ControlTheme x:DataType="projects:RecentProject" TargetType="MenuItem"
-                                      BasedOn="{StaticResource {x:Type MenuItem}}">
-                            <Setter Property="Header" Value="{Binding Name}"/>
-                            <Setter Property="IsEnabled"
-                                    Value="{Binding Path, Converter={StaticResource PathExistsToBool}}"/>
-                            <Setter Property="Command"
-                                    Value="{Binding DataContext.ProjectBar.OpenRecentProjectCommand,
-                                        ElementName=RootWindow}"/>
-                            <Setter Property="CommandParameter" Value="{Binding}"/>
-                        </ControlTheme>
-                    </MenuItem.ItemContainerTheme>
-                </MenuItem>
-                <Separator/>
-                <MenuItem Header="_Save" InputGesture="{StaticResource SaveGesture}" Command="{Binding ProjectBar.SaveCommand}"/>
-                <MenuItem Header="Save Project _As…" InputGesture="{StaticResource SaveAsGesture}" Command="{Binding ProjectBar.SaveAsCommand}"/>
-                <Separator/>
-                <MenuItem Header="_Close Project" InputGesture="{StaticResource CloseGesture}" Command="{Binding ProjectBar.CloseProjectCommand}"/>
-                <Separator/>
-                <MenuItem Header="E_xit" Command="{Binding ProjectBar.ExitCommand}"/>
-            </MenuItem>
+                <!-- Left: File, Edit, View, Help menus. The container has horizontal padding so the
+                     items sit in from the window's left edge, and each top-level item has rounded
+                     corners. The caption buttons on the right align within the same inset. -->
+                <Menu Grid.Column="0"
+                      VerticalAlignment="Center"
+                      Background="Transparent"
+                      Foreground="White"
+                      Padding="12,0,12,0"
+                      Margin="0">
 
-            <!-- Edit -->
-            <MenuItem Header="_Edit">
-                <MenuItem Header="_Delete Shot" InputGesture="{StaticResource DeleteShotGesture}" Command="{Binding DeleteShotCommand}"/>
-                <MenuItem Header="Unlink _Clip" Command="{Binding UnlinkClipCommand}"/>
-                <Separator/>
-                <MenuItem Header="Select _All" InputGesture="{StaticResource SelectAllGesture}" Command="{Binding SelectAllCommand}"/>
-            </MenuItem>
+                    <!-- File -->
+                    <MenuItem Header="_File" Foreground="White" Margin="0" Padding="10,4" CornerRadius="6">
+                        <MenuItem Header="_New Project" InputGesture="{StaticResource NewGesture}" Command="{Binding ProjectBar.NewProjectCommand}"/>
+                        <MenuItem Header="_Open Project…" InputGesture="{StaticResource OpenGesture}" Command="{Binding ProjectBar.OpenProjectCommand}"/>
+                        <MenuItem Header="_Open Recent" IsEnabled="{Binding ProjectBar.HasRecentProjects}">
+                            <MenuItem.ItemsSource>
+                                <Binding Path="ProjectBar.RecentProjects"/>
+                            </MenuItem.ItemsSource>
+                            <MenuItem.ItemContainerTheme>
+                                <ControlTheme x:DataType="projects:RecentProject" TargetType="MenuItem"
+                                               BasedOn="{StaticResource {x:Type MenuItem}}">
+                                    <Setter Property="Header" Value="{Binding Name}"/>
+                                    <Setter Property="IsEnabled"
+                                            Value="{Binding Path, Converter={StaticResource PathExistsToBool}}"/>
+                                    <Setter Property="Command"
+                                            Value="{Binding DataContext.ProjectBar.OpenRecentProjectCommand,
+                                                ElementName=RootWindow}"/>
+                                    <Setter Property="CommandParameter" Value="{Binding}"/>
+                                </ControlTheme>
+                            </MenuItem.ItemContainerTheme>
+                        </MenuItem>
+                        <Separator/>
+                        <MenuItem Header="_Save" InputGesture="{StaticResource SaveGesture}" Command="{Binding ProjectBar.SaveCommand}"/>
+                        <MenuItem Header="Save Project _As…" InputGesture="{StaticResource SaveAsGesture}" Command="{Binding ProjectBar.SaveAsCommand}"/>
+                        <Separator/>
+                        <MenuItem Header="_Close Project" InputGesture="{StaticResource CloseGesture}" Command="{Binding ProjectBar.CloseProjectCommand}"/>
+                        <Separator/>
+                        <MenuItem Header="E_xit" Command="{Binding ProjectBar.ExitCommand}"/>
+                    </MenuItem>
 
-            <!-- View -->
-            <MenuItem Header="_View">
-                <MenuItem Header="_Show Media Files"
-                          ToggleType="CheckBox"
-                          IsChecked="{Binding ShowMediaFiles}"
-                          Command="{Binding ToggleShowMediaFilesCommand}"/>
-                <MenuItem Header="Show _Shots"
-                          ToggleType="CheckBox"
-                          IsChecked="{Binding ShowShots}"
-                          Command="{Binding ToggleShowShotsCommand}"/>
-                <MenuItem Header="_Reset Layout" Command="{Binding ResetLayoutCommand}"/>
-            </MenuItem>
+                    <!-- Edit -->
+                    <MenuItem Header="_Edit" Foreground="White" Margin="0" Padding="10,4" CornerRadius="6">
+                        <MenuItem Header="_Delete Shot" InputGesture="{StaticResource DeleteShotGesture}" Command="{Binding DeleteShotCommand}"/>
+                        <MenuItem Header="Unlink _Clip" Command="{Binding UnlinkClipCommand}"/>
+                        <Separator/>
+                        <MenuItem Header="Select _All" InputGesture="{StaticResource SelectAllGesture}" Command="{Binding SelectAllCommand}"/>
+                    </MenuItem>
 
-            <!-- Help -->
-            <MenuItem Header="_Help">
-                <MenuItem Header="_About Shotlink" Command="{Binding ProjectBar.ShowAboutCommand}"/>
-            </MenuItem>
-        </Menu>
+                    <!-- View -->
+                    <MenuItem Header="_View" Foreground="White" Margin="0" Padding="10,4" CornerRadius="6">
+                        <MenuItem Header="_Show Media Files"
+                                   ToggleType="CheckBox"
+                                   IsChecked="{Binding ShowMediaFiles}"
+                                   Command="{Binding ToggleShowMediaFilesCommand}"/>
+                        <MenuItem Header="Show _Shots"
+                                   ToggleType="CheckBox"
+                                   IsChecked="{Binding ShowShots}"
+                                   Command="{Binding ToggleShowShotsCommand}"/>
+                        <MenuItem Header="_Reset Layout" Command="{Binding ResetLayoutCommand}"/>
+                    </MenuItem>
+
+                    <!-- Help -->
+                    <MenuItem Header="_Help" Foreground="White" Margin="0" Padding="10,4" CornerRadius="6">
+                        <MenuItem Header="_About Shotlink" Command="{Binding ProjectBar.ShowAboutCommand}"/>
+                    </MenuItem>
+                </Menu>
+
+                <!-- Center: project name. Marked as the title-bar drag region so it moves the window
+                     and supports native double-click-to-maximize. Menus and caption buttons sit in
+                     the side columns and are excluded from drag behavior. -->
+                <TextBlock Grid.Column="1"
+                           Text="{Binding Title}"
+                           Foreground="White"
+                           VerticalAlignment="Center"
+                           HorizontalAlignment="Center"
+                           FontSize="13"
+                           Margin="0,0,0,2"
+                           chrome:WindowDecorationProperties.ElementRole="TitleBar"/>
+
+                <!-- Right: minimize, maximize/restore, close caption buttons. The glyphs are built in
+                     code-behind as Segoe MDL2 Assets FontIcons so they render centered in the title
+                     bar (the raw Unicode used before read as too high / left-offset). A transparent
+                     hover overlay gives feedback; the close button uses red on hover per the Windows
+                     convention. -->
+                <StackPanel Grid.Column="2"
+                             Orientation="Horizontal"
+                             VerticalAlignment="Center"
+                             HorizontalAlignment="Right">
+                    <Button x:Name="MinimizeButton"
+                            Width="44" Height="40"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Foreground="White"
+                            chrome:WindowDecorationProperties.ElementRole="MinimizeButton"
+                            Click="OnCaptionButtonClicked">
+                        <Button.Resources>
+                            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#26000000"/>
+                            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#26000000"/>
+                            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#33000000"/>
+                            <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#33000000"/>
+                        </Button.Resources>
+                    </Button>
+                    <Button x:Name="MaximizeButton"
+                            Width="44" Height="40"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Foreground="White"
+                            chrome:WindowDecorationProperties.ElementRole="MaximizeButton"
+                            Click="OnCaptionButtonClicked">
+                        <Button.Resources>
+                            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#26000000"/>
+                            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#26000000"/>
+                            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#33000000"/>
+                            <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#33000000"/>
+                        </Button.Resources>
+                    </Button>
+                    <Button x:Name="CloseButton"
+                            Width="44" Height="40"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Foreground="White"
+                            chrome:WindowDecorationProperties.ElementRole="CloseButton"
+                            Click="OnCaptionButtonClicked">
+                        <Button.Resources>
+                            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#E81123"/>
+                            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#E81123"/>
+                            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#C1101E"/>
+                            <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#C1101E"/>
+                        </Button.Resources>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
 
         <!-- Toolbar: high-frequency buttons -->
         <Border DockPanel.Dock="Top"

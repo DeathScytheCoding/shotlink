@@ -102,6 +102,10 @@ public partial class App : Application
             // the bound submenu after it finishes.
             _ = vm.ProjectBar.LoadRecentAsync();
 
+            // Wire the Core Exit command to closing the window. The command fires and raises
+            // ExitRequested, but nothing handled it, so File > Exit did nothing.
+            vm.ProjectBar.ExitRequested += () => mainWindow.Close();
+
             // Wire up the Desktop-side transient status bar auto-clear (10 seconds).
             mainWindow.StartStatusBarAutoClear(vm);
 
