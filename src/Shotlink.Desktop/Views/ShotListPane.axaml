@@ -16,6 +16,12 @@
          MainWindow/LauncherModal only, not in this pane's resource scope. -->
     <UserControl.Resources>
         <helpers:InverseBooleanConverter x:Key="InverseBoolToVis"/>
+        <!-- The shot-list item template paints the ShotStatus badge with this converter. It was
+             referenced as {StaticResource StatusBadge} but only declared in MainWindow's window
+             resources, which the item template could not reliably reach — causing a
+             KeyNotFoundException when navigating to the Shot/Transfer pages. Declared locally here so
+             the template resolves it, reusing the existing red/amber/green badge converter. -->
+        <helpers:StatusToBadgeBrushConverter x:Key="StatusBadge"/>
     </UserControl.Resources>
 
     <Border BorderBrush="{DynamicResource SystemControlBorderBrush}"

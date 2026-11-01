@@ -8,6 +8,7 @@
         xmlns:helpers="using:Shotlink.Desktop.Helpers"
         xmlns:chrome="using:Avalonia.Controls.Chrome"
         xmlns:views="using:Shotlink.Desktop.Views"
+        xmlns:input="using:Avalonia.Input"
         mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="600"
         x:Class="Shotlink.Desktop.MainWindow"
         x:Name="RootWindow"
@@ -206,20 +207,49 @@
                         <Setter Property="Padding" Value="14,6"/>
                         <Setter Property="Margin" Value="2,0"/>
                         <Setter Property="HorizontalAlignment" Value="Left"/>
+                        <!-- Hand cursor whenever the pointer is over a tab. The Cursor property
+                             needs a real Cursor instance, so construct one from the StandardCursorType
+                             via x:Arguments (the enum alone is not a valid Cursor value). -->
+                        <Setter Property="Cursor">
+                            <Setter.Value>
+                                <Cursor>
+                                    <x:Arguments>
+                                        <input:StandardCursorType>Hand</input:StandardCursorType>
+                                    </x:Arguments>
+                                </Cursor>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                    <!-- Hover highlight: a hovered tab gets the purple fill (reuses the active
+                         tab's #6e0087). The visual header is a TabStripItem created by the tab
+                         presenter, so the TabItem's own Background is painted only by the
+                         theme's PART_LayoutRoot control template. Target that template part
+                         (via /template/) with ThemeStyle priority so the theme's own pointer-over
+                         setter does not clobber it. -->
+                    <Style Selector="TabControl > TabItem:pointerover /template/ Border#PART_LayoutRoot">
+                        <Setter Property="Background" Value="#6e0087"/>
+                        <Setter Property="TextElement.Foreground" Value="White"/>
                     </Style>
                     <Style Selector="TabControl > TabItem[IsSelected=true] TextBlock">
                         <Setter Property="FontWeight" Value="SemiBold"/>
                     </Style>
+                    <!-- Active tab keeps its purple underline only; the purple background was moved
+                         to the hover state above. Previously the active tab had a purple background
+                         that vanished on hover. Note: no CornerRadius is set here — the theme's
+                         PART_SelectedPipe underline is clipped by the theme's ControlCornerRadius,
+                         so rounding the TabItem would cut off the underline on non-Link tabs. -->
                     <Style Selector="TabControl > TabItem[IsSelected=true]">
-                        <Setter Property="Background" Value="#6e0087"/>
                         <Setter Property="Foreground" Value="White"/>
-                        <Setter Property="CornerRadius" Value="6,6,0,0"/>
                     </Style>
                 </TabControl.Styles>
 
                 <!-- Bug B fix: per-TabItem IsSelected bound through PageToIsSelectedConverter so the
                      Core AppPage enum actually selects the tab (an enum never equals a TabItem). -->
-                <TabItem Header="Shot"
+                <!-- Remove the 2px left inset from the shared TabItem style so this leftmost Shot tab sits
+                     flush against the window edge; the 2px right gap still separates it from Link. -->
+                <TabItem x:Name="ShotNavItem"
+                         Header="Shot"
+                         Margin="0,0,2,0"
                          IsSelected="{Binding SelectedPage, Converter={StaticResource PageToIsSelectedConverter}, ConverterParameter=Shot}">
                     <!-- Two columns: left = shared shot list, right = selected-shot editor. The pane
                          is the same single control used by the Transfer page, so Shots and the
