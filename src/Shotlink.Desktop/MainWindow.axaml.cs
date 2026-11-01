@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.VisualTree;
 using Avalonia.Controls;
+using Avalonia.Controls.Chrome;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -11,6 +12,7 @@ using Shotlink.Core.Projects;
 using Shotlink.Core.ViewModels;
 using Shotlink.Desktop.Views.Dialogs;
 using System;
+using System.Collections.Generic;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System.ComponentModel;
@@ -162,9 +164,10 @@ public partial class MainWindow : Window
     // handler restores drag behavior by invoking BeginMoveDrag on the left button press. The
     // title bar's look and layout are unchanged; this is the only functional addition.
     //
-    // The Menu lives inside this border, so a press on a menu item would otherwise bubble up here
-    // and start a window-move drag that cancels the item's click. Skip the drag when the press
-    // originates inside a MenuItem (or any nested control).
+    // The Menu and the caption buttons both live inside this border, so a press on either a menu
+    // item or a caption button (minimize/maximize/restore/close) would otherwise bubble up here and
+    // start a window-move drag that cancels the button's click. Skip the drag when the press
+    // originates inside a MenuItem or a caption button (or any nested control).
 
     private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
     {
@@ -172,23 +175,41 @@ public partial class MainWindow : Window
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
             return;
 
-        // Don't start a window drag when the press is on a menu item — that would swallow the
-        // click and make the menu unusable.
-        if (IsInsideMenuItem(e.Source))
+        // Don't start a window drag when the press is on a menu item or caption button — that would
+        // swallow the click and make the title-bar controls unusable.
+        if (IsInsideCaptionChrome(e.Source))
             return;
 
         BeginMoveDrag(e);
     }
 
-    // True when the pressed element is a MenuItem (or nested inside one). Menu items live inside
-    // the title-bar border, so we must not start a window drag for them.
-    private static bool IsInsideMenuItem(object? source)
+    // The caption buttons expose their native role through this attached property, so a press on the
+    // minimize/maximize/restore/close buttons is easy to recognize even when the source is the glyph
+    // TextBlock nested inside a caption button.
+    private static readonly HashSet<WindowDecorationsElementRole> CaptionButtonRoles = new()
+    {
+        WindowDecorationsElementRole.MinimizeButton,
+        WindowDecorationsElementRole.MaximizeButton,
+        WindowDecorationsElementRole.CloseButton,
+    };
+
+    // True when the pressed element is part of the custom title-bar chrome that must never start a
+    // window drag: a caption button (minimize/maximize/restore/close) or a menu item. The pressed
+    // element's source may be the glyph TextBlock inside a caption button, so walk the visual tree
+    // and bail out when we reach a Button carrying a caption-element role or any nested MenuItem.
+    private static bool IsInsideCaptionChrome(object? source)
     {
         var element = source as Avalonia.Controls.Control;
         while (element is not null)
         {
             if (element is MenuItem)
                 return true;
+
+            if (element is Button button &&
+                button.GetValue(WindowDecorationProperties.ElementRoleProperty) is WindowDecorationsElementRole role &&
+                CaptionButtonRoles.Contains(role))
+                return true;
+
             element = element.GetVisualParent() as Avalonia.Controls.Control;
         }
         return false;
