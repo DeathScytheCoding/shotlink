@@ -11,6 +11,8 @@ using Shotlink.Core.Projects;
 using Shotlink.Core.ViewModels;
 using Shotlink.Desktop.Views.Dialogs;
 using System;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -159,12 +161,37 @@ public partial class MainWindow : Window
     // ElementRole="TitleBar" drag handling unreliable on the installed Avalonia version, this
     // handler restores drag behavior by invoking BeginMoveDrag on the left button press. The
     // title bar's look and layout are unchanged; this is the only functional addition.
+    //
+    // The Menu lives inside this border, so a press on a menu item would otherwise bubble up here
+    // and start a window-move drag that cancels the item's click. Skip the drag when the press
+    // originates inside a MenuItem (or any nested control).
 
     private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        // Only start a window move for the left mouse button; other buttons pass through.
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-            BeginMoveDrag(e);
+        // Other buttons pass through; only the left mouse button starts a window move.
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            return;
+
+        // Don't start a window drag when the press is on a menu item — that would swallow the
+        // click and make the menu unusable.
+        if (IsInsideMenuItem(e.Source))
+            return;
+
+        BeginMoveDrag(e);
+    }
+
+    // True when the pressed element is a MenuItem (or nested inside one). Menu items live inside
+    // the title-bar border, so we must not start a window drag for them.
+    private static bool IsInsideMenuItem(object? source)
+    {
+        var element = source as Avalonia.Controls.Control;
+        while (element is not null)
+        {
+            if (element is MenuItem)
+                return true;
+            element = element.GetVisualParent() as Avalonia.Controls.Control;
+        }
+        return false;
     }
 
     // --- Caption buttons (minimize, maximize/restore, close) ---
