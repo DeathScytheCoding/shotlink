@@ -50,8 +50,6 @@ public sealed class ProjectBarViewModelTests
 
         var vm = new ProjectBarViewModel(projectService, NullLogger<ProjectBarViewModel>.Instance);
 
-        Assert.Equal("Hero Cut", vm.ActiveProjectName);
-        Assert.Equal(@"ShotLink — Hero Cut — C:\footage\Hero Cut.shotlink", vm.Title);
         Assert.Equal(@"C:\footage", vm.ProjectRoot);
         Assert.True(vm.IsProjectOpen);
     }

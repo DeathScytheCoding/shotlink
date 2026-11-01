@@ -215,3 +215,33 @@ public sealed class StatusBarSeverityToBrushConverter : IValueConverter
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         => throw new NotSupportedException();
 }
+
+/// <summary>
+/// Maps a window <see cref="WindowState"/> to the caption button path geometry. Returns a
+/// rectangle (maximize glyph) in the normal state and a pair of overlapping rectangles (restore
+/// glyph) when the window is maximized. Used by the custom title bar's maximize/restore button so
+/// it reflects the current window state.
+/// </summary>
+public sealed class WindowStateToMaximizeGlyphConverter : IValueConverter
+{
+    private static readonly Geometry MaximizeGlyph = Geometry.Parse(
+        "M0,0 L14,0 L14,12 L0,12 Z");
+
+    private static readonly Geometry RestoreGlyph = Geometry.Parse(
+        "M3,0 L9,0 L9,2 L12,2 L12,5 L14,5 L14,12 L2,12 L2,10 L0,10 L0,3 Z");
+
+    /// <inheritdoc/>
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        if (value is WindowState state)
+        {
+            return state == WindowState.Maximized ? RestoreGlyph : MaximizeGlyph;
+        }
+
+        return MaximizeGlyph;
+    }
+
+    /// <inheritdoc/>
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => throw new NotSupportedException();
+}
