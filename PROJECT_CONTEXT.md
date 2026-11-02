@@ -1,48 +1,33 @@
 # Project Context
 
-> Last updated: 2026-11-01 (08:29 UTC)
-> Session: Bug fix — status bar pinning + enum tab selection + shared shot list
-> Branch: `style/move-file-menu-to-title-bar` (working from `e:/Software Projects/shotlink`)
+> Last updated: 2026-11-02 (04:10 UTC)
+> Session: Shot page editor (Add/Import buttons + selection-driven editor)
+> Branch: `feature/shot-page` (working from `e:/Software Projects/shotlink`)
 
 ## What's In Progress
 
-None — the current task (fixing status-bar pinning and enum tab selection on the
-Shot/Link/Transfer pages) is complete and green.
+Planned (NOT implemented) the Shot page editor — replace the current Shot-page `+ Add Shot` /
+`Edit Shot` toolbar with a "Shots" title + **Add**/**Import** buttons, and a right-pane editor that
+populates on shot selection. Full plan: `plans/shot-page-editor.md`.
 
 ## Current State
 
-Bug fixes applied to `MainWindow.axaml` and the page layout is now correct:
-
-- **Bug A (status bar no longer pinned):** the root `<DockPanel>` now has exactly one stretch
-  child. New child order: title bar (`DockPanel.Dock="Top"`), nav ribbon (`DockPanel.Dock="Top"`),
-  status bar (`DockPanel.Dock="Bottom"`), then the content `Grid` as the last child with no dock
-  → fills only the strip between nav ribbon and status bar.
-- **Bug B (enum never selected a tab):** replaced `SelectedItem="{Binding SelectedPage}"` with
-  per-`TabItem` `IsSelected` via a new `PageToIsSelectedConverter` (Desktop/Helpers). Converter maps
-  `ConverterParameter` ("Shot"/"Link"/"Transfer") ↔ `AppPage`. The enum stays in Core.
-- **Shared shot list:** added `src/Shotlink.Desktop/Views/ShotListPane.axaml` (+ `.cs`), a single
-  reusable pane whose DataContext is `ShotListViewModel` (`ItemsSource="{Binding Shots}"`,
-  `SelectedItem="{Binding SelectedShot, Mode=TwoWay}"`, existing `ShotItemViewModel` template and
-  `OnUnlinkClipClicked` code-behind). Wired into BOTH the Shot and Transfer TabItems so selection is
-  shared (one live pane, not copies). Shot page: left = `ShotListPane` (+ normal "+ Add Shot" above),
-  right = editor placeholder. Transfer page: left = `ShotListPane`, right = "clips linked to selected
-  shot" placeholder.
-- **Link page unchanged** (byte-for-byte original three-pane layout).
-- Deleted repo scratch files `tmp_orig_axaml.txt` and `tmp_inspect/`.
-
-Tests: added 6 new `MainWindowViewModelTests` (3 page-switch `[Theory]` + 3 shared-selection
-guards — same instance, selection preserved). Suite green.
+The prior bug-fix task (status-bar pinning, enum tab selection, shared shot list) is complete and
+green. Nothing else implemented yet.
 
 ## Recent Decisions
 
-- **Enum → tab selection:** per-tab `IsSelected` driven by a `PageToIsSelectedConverter`. `SelectedPage`
-  stays an `AppPage` enum in Core; the converter lives in `src/Shotlink.Desktop/Helpers`.
-- **Link page:** keep its body EXACTLY as the current original three-pane (media clips | Link Clip |
-  shot list). Do NOT refactor Link onto a shared control.
-- **Shared pane:** Shot and Transfer share the SAME `ShotList.Shots` and `ShotList.SelectedShot` via a
-  single `ShotListPane` control (Avalonia keeps all static TabItem content in the visual tree, so it's
-  inherently a single live selection). Shot/Transfer right-side content may remain clearly-labeled
-  placeholders, but the pane layout and shared selection must reflect the design.
+- **Shot page editor (DRAFT, not coded):**
+  - **Edit-only** right pane — a shot must be selected to populate the editor; creation happens only
+    via the **Add** button/dialog. No create-in-pane.
+  - **Import** button: rendered but **disabled**, tooltip "Coming soon" (deferred).
+  - Editor fields: **Name, Notes, Minimum Clips** only — reuse existing `ShotListViewModel.UpdateShotAsync`.
+  - **Populated once on selection** (NOT live-bound); Save commits a batch update.
+  - **Save** enabled only when a shot is selected (`CanSaveEditor`); **Cancel** clears the fields.
+  - `CanSaveEditor` state lives on `ShotListViewModel` (UI-agnostic/testable).
+  - No new Core tests — purely UI composition.
+  - See `plans/shot-page-editor.md` for the full per-file change list (`ShotListViewModel`,
+    new `ShotEditorPane.axaml`/`.cs`, `MainWindow.axaml` Shot `<TabItem>`).
 
 ## Landmines
 
@@ -54,17 +39,24 @@ guards — same instance, selection preserved). Suite green.
   to restore it, then `write_to_file` the whole file — don't retry the same `apply_diff`.
 - **`apply_diff` marker collision:** `PROJECT_CONTEXT.md` bullet points contain `=======` lines,
   which collide with the diff separator. Rewrite the file with `write_to_file` when editing it.
-- **Test assertion drift:** `ProjectBarViewModelTests.Constructor_RefreshesTitle_WhenProjectAlreadyOpen`
-  asserted the old `"ShotLink — <name> — <path>"` title. The `Assert.Equal` for `vm.Title` was
-  removed (the test still checks `ProjectRoot` and `IsProjectOpen`). If you want to lock in the new
-  format, add `Assert.Equal("Hero Cut", vm.Title)` there.
+- **`apply_diff` and Shot page XAML:** the Shot `<TabItem>` in `MainWindow.axaml` is a large block
+  (~lines 244-289). Prefer `git checkout -- MainWindow.axaml` + `write_to_file` for the restructure
+  over a surgical diff.
 
 ## Resume Here
 
-1. The bug-fix task is complete and green. No pending work unless the user asks for more.
-2. Optional follow-ups (not done — left to user): fill in the Shot/Transfer right-side editor
-   placeholders with real selected-shot editors; add the `Assert.Equal("Hero Cut", vm.Title)`
-   assertion to the title test; commit everything on `style/move-file-menu-to-title-bar`.
+1. Implement the Shot page editor per `plans/shot-page-editor.md`:
+   - `ShotListViewModel`: add `[NotifyPropertyChangedFor(nameof(CanSaveEditor))]` on `_selectedShot`
+     and a `CanSaveEditor` computed property.
+   - Create `src/Shotlink.Desktop/Views/ShotEditorPane.axaml` + `.cs` (3 fields, populated on
+     selection, Save/Cancel, empty-state placeholder; reuses `ShotFormHelper`).
+   - Rework the Shot `<TabItem>` in `MainWindow.axaml`: "Shots" title + **Add** (existing
+     `OnAddShotClicked`) / disabled **Import** header over the shared `ShotListPane`, plus
+     `ShotEditorPane` in the right column. Link page untouched.
+2. Build `dotnet build Shotlink.slnx`; test `dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj`.
+3. Note: the editor pane's status-message reporting currently needs a small visual-tree walk to reach
+   the `MainWindowViewModel` transient status — flagged as optional in the plan (Save can rely on the
+   returned `(Success, Message)` alone).
 
 ## Environment & Setup
 
