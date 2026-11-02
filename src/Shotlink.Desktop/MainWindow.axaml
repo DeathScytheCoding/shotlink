@@ -7,6 +7,7 @@
         xmlns:projects="using:Shotlink.Core.Projects"
         xmlns:helpers="using:Shotlink.Desktop.Helpers"
         xmlns:chrome="using:Avalonia.Controls.Chrome"
+        xmlns:controls="using:Avalonia.Controls"
         xmlns:views="using:Shotlink.Desktop.Views"
         xmlns:input="using:Avalonia.Input"
         mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="600"
@@ -274,10 +275,18 @@
                                         Click="OnAddShotClicked"
                                         IsEnabled="{Binding ProjectBar.IsProjectOpen}"
                                         ToolTip.Tip="Create a new shot."/>
-                                <Button Content="Import"
-                                        Padding="12,4"
-                                        IsEnabled="False"
-                                        ToolTip.Tip="Import clips into the selected shot. Coming soon."/>
+                                <DropDownButton x:Name="ImportButton"
+                                                Content="Import"
+                                                Padding="12,4"
+                                                MinHeight="0"
+                                                IsEnabled="{Binding ProjectBar.IsProjectOpen}"
+                                                ToolTip.Tip="Import shots from a file.">
+                                    <DropDownButton.Flyout>
+                                        <MenuFlyout>
+                                            <MenuItem x:Name="ImportCsvMenuItem" Header="CSV…" Click="OnImportCsvClicked"/>
+                                        </MenuFlyout>
+                                    </DropDownButton.Flyout>
+                                </DropDownButton>
                             </StackPanel>
 
                             <!-- Shared shot list (bound to the same ShotList view model). -->
