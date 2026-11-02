@@ -1,62 +1,78 @@
 # Project Context
 
-> Last updated: 2026-11-02 (04:10 UTC)
-> Session: Shot page editor (Add/Import buttons + selection-driven editor)
+> Last updated: 2026-11-02 (07:30 UTC)
+> Session: Shot page editor — polish (Save fix, margins, button reorg) + width-matching
 > Branch: `feature/shot-page` (working from `e:/Software Projects/shotlink`)
 
 ## What's In Progress
 
-Planned (NOT implemented) the Shot page editor — replace the current Shot-page `+ Add Shot` /
-`Edit Shot` toolbar with a "Shots" title + **Add**/**Import** buttons, and a right-pane editor that
-populates on shot selection. Full plan: `plans/shot-page-editor.md`.
+The Shot page editor is implemented, green, and polished. The remaining open item is a **width
+normalization** task (see "Resume Here") — making the Shot-page editor the same width as the
+Link-page Media Files pane so content doesn't resize when switching pages. Unstarted.
 
 ## Current State
 
-The prior bug-fix task (status-bar pinning, enum tab selection, shared shot list) is complete and
-green. Nothing else implemented yet.
+Shot page editor is implemented and green (132 tests passing, build clean). Additional polish done
+this session:
+
+- **Save-button bug fixed:** the Save/Cancel buttons in `ShotEditorPane.axaml` had no `Click`
+  handlers wired, so edits were never persisted. Added `Click="OnSaveClicked"` /
+  `Click="OnCancelClicked"` (code-behind methods already existed).
+- **Shot page margins** now match the Link page (distance from window edge, inter-element spacing).
+- **Link page Media Files buttons** ("Add Video Files"/"Refresh") moved to the **right** side
+  (`HorizontalAlignment Left → Right`); subtitle under "Media Files" removed, buttons right-aligned.
+- **Shot page left pane** reorganized into 3 rows: "Shots" title on top, right-aligned Add/Import
+  buttons below it, then the shared `ShotListPane`.
 
 ## Recent Decisions
 
-- **Shot page editor (DRAFT, not coded):**
-  - **Edit-only** right pane — a shot must be selected to populate the editor; creation happens only
-    via the **Add** button/dialog. No create-in-pane.
-  - **Import** button: rendered but **disabled**, tooltip "Coming soon" (deferred).
-  - Editor fields: **Name, Notes, Minimum Clips** only — reuse existing `ShotListViewModel.UpdateShotAsync`.
-  - **Populated once on selection** (NOT live-bound); Save commits a batch update.
-  - **Save** enabled only when a shot is selected (`CanSaveEditor`); **Cancel** clears the fields.
-  - `CanSaveEditor` state lives on `ShotListViewModel` (UI-agnostic/testable).
-  - No new Core tests — purely UI composition.
-  - See `plans/shot-page-editor.md` for the full per-file change list (`ShotListViewModel`,
-    new `ShotEditorPane.axaml`/`.cs`, `MainWindow.axaml` Shot `<TabItem>`).
+- **Shot page editor is edit-only** (per `plans/shot-page-editor.md`): a shot must be selected to
+  populate the editor; creation is via the **Add** dialog only. **Import** is rendered disabled
+  ("Coming soon"). Fields: Name / Notes / Minimum Clips only. Populated once on selection (not
+  live-bound); Save commits a batch update. `CanSaveEditor` state lives on `ShotListViewModel`.
+- **Status reporting** for Save goes through a visual-tree walk in
+  `src/Shotlink.Desktop/Helpers/MainWindowHelper.cs` to reach `MainWindowViewModel.ShowTransientStatus`.
 
 ## Landmines
 
+- **Shot page editor Save needs XAML `Click` wiring:** the Save/Cancel `Button`s must declare
+  `Click="OnSaveClicked"` / `Click="OnCancelClicked"` in XAML — the code-behind methods exist but
+  are NOT subscribed automatically. Without the XAML Click wiring, Save does nothing.
 - **`AvaloniaPropertyChangedEventArgs` API:** this Avalonia build does NOT expose `PropertyId` on
-  the event args. Don't try to filter on `e.PropertyId == Window.WindowStateProperty` — refresh the
-  glyph unconditionally instead.
-- **`ApplyDiff` is unreliable here:** it silently fails (no error message) and can leave partial
-  edits in place. When a target file has been touched repeatedly, prefer `git checkout -- <file>`
-  to restore it, then `write_to_file` the whole file — don't retry the same `apply_diff`.
-- **`apply_diff` marker collision:** `PROJECT_CONTEXT.md` bullet points contain `=======` lines,
-  which collide with the diff separator. Rewrite the file with `write_to_file` when editing it.
-- **`apply_diff` and Shot page XAML:** the Shot `<TabItem>` in `MainWindow.axaml` is a large block
-  (~lines 244-289). Prefer `git checkout -- MainWindow.axaml` + `write_to_file` for the restructure
-  over a surgical diff.
+  the event args. Refresh the glyph unconditionally instead of filtering.
+- **`apply_diff` is unreliable here:** it silently fails and can leave partial edits. When a target
+  file has been touched repeatedly, prefer `git checkout -- <file>` + `write_to_file` the whole
+  file rather than retrying the same `apply_diff`.
+- **`apply_diff` marker collision:** `PROJECT_CONTEXT.md` bullet points contain `=======` lines that
+  collide with the diff separator. Rewrite it with `write_to_file` when editing.
+- **Shot `<TabItem>` in `MainWindow.axaml`** is a large block (~lines 244-289). Prefer
+  `git checkout -- MainWindow.axaml` + `write_to_file` for restructures over a surgical diff.
+- **`DbContextOptions<ProductionContext>` is a singleton**; ViewModels create a short-lived
+  `ProductionContext` per operation. Never share a context across calls/tasks.
 
 ## Resume Here
 
-1. Implement the Shot page editor per `plans/shot-page-editor.md`:
-   - `ShotListViewModel`: add `[NotifyPropertyChangedFor(nameof(CanSaveEditor))]` on `_selectedShot`
-     and a `CanSaveEditor` computed property.
-   - Create `src/Shotlink.Desktop/Views/ShotEditorPane.axaml` + `.cs` (3 fields, populated on
-     selection, Save/Cancel, empty-state placeholder; reuses `ShotFormHelper`).
-   - Rework the Shot `<TabItem>` in `MainWindow.axaml`: "Shots" title + **Add** (existing
-     `OnAddShotClicked`) / disabled **Import** header over the shared `ShotListPane`, plus
-     `ShotEditorPane` in the right column. Link page untouched.
-2. Build `dotnet build Shotlink.slnx`; test `dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj`.
-3. Note: the editor pane's status-message reporting currently needs a small visual-tree walk to reach
-   the `MainWindowViewModel` transient status — flagged as optional in the plan (Save can rely on the
-   returned `(Success, Message)` alone).
+1. **Width normalization (unstarted):** make the Shot-page editor (`ShotEditorPane` column) the same
+   width as the Link-page Media Files pane, so the shared content doesn't resize when switching
+   between pages. Inspect `MainWindow.axaml` — the Link page Media Files pane and the Shot page
+   editor currently have different widths. Keep margins aligned with the rest of the page.
+2. Build `dotnet build Shotlink.slnx`; test
+   `dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj`.
+
+## Completed
+
+**Shot page editor** (per `plans/shot-page-editor.md`):
+- `ShotListViewModel.CanSaveEditor` + `[NotifyPropertyChangedFor(nameof(CanSaveEditor))]` on
+  `_selectedShot` (Core).
+- `src/Shotlink.Desktop/Views/ShotEditorPane.axaml` + `.cs` — 3 fields (Name / Notes / Minimum
+  Clips), populated once on selection, Save/Cancel (with XAML `Click` wiring), empty-state
+  placeholder; reuses `ShotFormHelper`.
+- `src/Shotlink.Desktop/Helpers/MainWindowHelper.cs` — visual-tree walk to the owning `MainWindow`
+  for transient status reporting.
+- `MainWindow.axaml` Shot `<TabItem>`: "Shots" title + right-aligned **Add** (existing
+  `OnAddShotClicked`) / disabled **Import** header over the shared `ShotListPane`, plus
+  `ShotEditorPane` in the right column. Link page Media Files buttons moved right; subtitle removed.
+- Build clean (0 warnings / 0 errors); 132 tests passing.
 
 ## Environment & Setup
 

@@ -61,8 +61,16 @@ public partial class ShotListViewModel : BaseViewModel
     /// Gets or sets the currently selected shot.
     /// Bound two-way to the shot list selection; used as the target when linking a clip.
     /// </summary>
+    [NotifyPropertyChangedFor(nameof(CanSaveEditor))]
     [ObservableProperty]
     private ShotItemViewModel? _selectedShot;
+
+    /// <summary>
+    /// Gets a value indicating whether a shot is currently selected so the shot editor's Save
+    /// button may be used. Derived from <see cref="SelectedShot"/> so it updates automatically on
+    /// selection change.
+    /// </summary>
+    public bool CanSaveEditor => SelectedShot is not null;
 
     /// <summary>
     /// Gets or sets a value indicating whether the view model is busy loading.
