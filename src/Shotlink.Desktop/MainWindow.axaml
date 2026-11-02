@@ -44,14 +44,13 @@
 
     </Window.Resources>
 
-    <DockPanel>
+    <Grid RowDefinitions="40,*,32">
         <!-- Custom title bar. The client area is extended into the title bar region so the
              native title bar is removed and replaced with this custom chrome. The left column
              holds the application menus, the centered column holds the draggable project name,
              and the right column holds the minimize/maximize/restore/close caption buttons. -->
-        <Border DockPanel.Dock="Top"
+        <Border Grid.Row="0"
                 Background="#6e0087"
-                Height="40"
                 PointerPressed="OnTitleBarPointerPressed">
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -194,14 +193,9 @@
             </Grid>
         </Border>
 
-        <!-- Navigation ribbon. Promoted to its own top-docked row so it sits as a fixed strip
-             between the title bar and the switched page content (Bug A fix: the content grid is
-             now the only stretch child, so the status bar stays pinned to the bottom). The
-             navigation tabs read as a bottom nav ribbon (TabStripPlacement="Bottom"). -->
-        <Border DockPanel.Dock="Top"
-                Background="{DynamicResource SystemControlBackgroundAltAcrylicWindowBordersBrush}">
-            <TabControl TabStripPlacement="Bottom"
-                        Margin="0">
+        <!-- The TabControl fills the fixed page row. Its content gets a stable viewport and its
+             bottom tab strip sits directly above the shared status footer. -->
+            <TabControl Grid.Row="1" TabStripPlacement="Bottom" Margin="0">
                 <TabControl.Styles>
                     <Style Selector="TabControl > TabItem">
                         <Setter Property="Padding" Value="14,6"/>
@@ -505,11 +499,9 @@
                     </Grid>
                 </TabItem>
             </TabControl>
-        </Border>
 
-        <!-- Status bar. Pinned to the bottom (DockPanel.Dock="Bottom") below the nav ribbon on
-             every page. The content grid is the only stretch child, so this bar stays put. -->
-        <Border DockPanel.Dock="Bottom"
+        <!-- Shared fixed-height status footer. -->
+        <Border Grid.Row="2"
                 Background="{DynamicResource SystemControlBackgroundAltAcrylicWindowBordersBrush}"
                 BorderThickness="0,1,0,0">
             <Grid ColumnDefinitions="Auto,*,Auto">
@@ -525,5 +517,5 @@
                            Padding="8" />
             </Grid>
         </Border>
-    </DockPanel>
+    </Grid>
 </Window>
