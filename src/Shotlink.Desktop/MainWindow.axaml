@@ -260,7 +260,8 @@
                                         Orientation="Horizontal"
                                         Spacing="8"
                                         Margin="8,8,8,0">
-                                <Button Content="+ Add Shot" Padding="12,4" Click="OnAddShotClicked"/>
+                                <Button Content="+ Add Shot" Padding="12,4" Click="OnAddShotClicked"
+                                        IsEnabled="{Binding ProjectBar.IsProjectOpen}"/>
                                 <Button Content="Edit Shot" Padding="12,4" IsEnabled="{Binding CanEditShot}" Click="OnEditShotClicked"/>
                             </StackPanel>
 
@@ -315,11 +316,13 @@
                                 <Button Content="Add Video Files…"
                                         Padding="12,4"
                                         Margin="0,0,8,0"
-                                        Click="OnAddVideoFilesClicked"/>
+                                        Click="OnAddVideoFilesClicked"
+                                        IsEnabled="{Binding ProjectBar.IsProjectOpen}"/>
                                 <Button Content="Refresh"
                                         Padding="12,4"
                                         ToolTip.Tip="Re-read media metadata for files already in this project."
-                                        Click="OnRefreshMetadataClicked"/>
+                                        Click="OnRefreshMetadataClicked"
+                                        IsEnabled="{Binding ProjectBar.IsProjectOpen}"/>
                             </StackPanel>
 
                             <!-- Scanned files list -->
@@ -394,7 +397,8 @@
 
                             <!-- Add / Edit Shot toolbar -->
                             <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="0,0,0,4">
-                                <Button Content="+ Add Shot" Padding="12,4" Click="OnAddShotClicked"/>
+                                <Button Content="+ Add Shot" Padding="12,4" Click="OnAddShotClicked"
+                                        IsEnabled="{Binding ProjectBar.IsProjectOpen}"/>
                                 <Button Content="Edit Shot" Padding="12,4" IsEnabled="{Binding CanEditShot}" Click="OnEditShotClicked"/>
                             </StackPanel>
 

@@ -36,5 +36,26 @@ public sealed class PageToIsSelectedConverter : IValueConverter
 
     /// <inheritdoc/>
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => throw new NotSupportedException();
+    {
+        // IsSelected is two-way by default, so a tab click writes back through here. Map a
+        // *selected* tab (value == true) to its AppPage so SelectedPage tracks the visible tab.
+        // On *deselection* (value == false) return DoNothing: the tab the user switched *to* sets
+        // SelectedPage via its own binding, so writing the current tab's enum here would clobber
+        // it and leave SelectedPage pointing at the tab being left.
+        if (value is bool isSelected && parameter is string tabName)
+        {
+            if (!isSelected)
+                return BindingOperations.DoNothing;
+
+            return tabName switch
+            {
+                "Shot" => AppPage.Shot,
+                "Link" => AppPage.Link,
+                "Transfer" => AppPage.Transfer,
+                _ => BindingOperations.DoNothing,
+            };
+        }
+
+        return BindingOperations.DoNothing;
+    }
 }
