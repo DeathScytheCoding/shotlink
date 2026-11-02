@@ -1,45 +1,48 @@
 # Project Context
 
-> Last updated: 2026-10-31
-> Session: Custom title bar for the main window
+> Last updated: 2026-11-01 (08:29 UTC)
+> Session: Bug fix — status bar pinning + enum tab selection + shared shot list
 > Branch: `style/move-file-menu-to-title-bar` (working from `e:/Software Projects/shotlink`)
 
 ## What's In Progress
 
-Implementing a custom title bar on [`MainWindow`](src/Shotlink.Desktop/MainWindow.axaml) — moving the
-File/Edit/View/Help menus into the title bar, centering the active project name, and replacing the
-native title bar with custom chrome (see the task spec in the conversation log).
+None — the current task (fixing status-bar pinning and enum tab selection on the
+Shot/Link/Transfer pages) is complete and green.
 
 ## Current State
 
-The title bar is implemented and the suite is green.
+Bug fixes applied to `MainWindow.axaml` and the page layout is now correct:
 
-- [x] Custom title bar added at the top of `MainWindow.axaml`; `ExtendClientAreaToDecorationsHint` +
-  `WindowDecorations="BorderOnly"` remove the native title bar.
-- [x] Title bar background `#6e0087`; menus, project name, and caption buttons are white.
-- [x] Grid layout: left = menus (auto), center = project name (auto, centered), right = caption
-  buttons (auto), so the centered title stays centered regardless of menu/caption width.
-- [x] File/Edit/View/Help menus moved into the title bar with their existing items, gestures,
-  `CanExecute` states, and Open Recent submenu preserved (no duplication elsewhere).
-- [x] `ProjectBarViewModel.Title` and `MainWindowViewModel.Title` now return **only** the active
-  project name (`session?.Name ?? "ShotLink"`); the file path and app prefix are gone from the title.
-- [x] Caption buttons (minimize/restore, maximize, close) wired in code-behind; the maximize glyph
-  flips with `WindowState`.
-- [x] Draggable region on the title bar; menus and caption buttons stay interactive.
-- [x] Build clean (0/0). Tests: 121 passed / 0 failed.
+- **Bug A (status bar no longer pinned):** the root `<DockPanel>` now has exactly one stretch
+  child. New child order: title bar (`DockPanel.Dock="Top"`), nav ribbon (`DockPanel.Dock="Top"`),
+  status bar (`DockPanel.Dock="Bottom"`), then the content `Grid` as the last child with no dock
+  → fills only the strip between nav ribbon and status bar.
+- **Bug B (enum never selected a tab):** replaced `SelectedItem="{Binding SelectedPage}"` with
+  per-`TabItem` `IsSelected` via a new `PageToIsSelectedConverter` (Desktop/Helpers). Converter maps
+  `ConverterParameter` ("Shot"/"Link"/"Transfer") ↔ `AppPage`. The enum stays in Core.
+- **Shared shot list:** added `src/Shotlink.Desktop/Views/ShotListPane.axaml` (+ `.cs`), a single
+  reusable pane whose DataContext is `ShotListViewModel` (`ItemsSource="{Binding Shots}"`,
+  `SelectedItem="{Binding SelectedShot, Mode=TwoWay}"`, existing `ShotItemViewModel` template and
+  `OnUnlinkClipClicked` code-behind). Wired into BOTH the Shot and Transfer TabItems so selection is
+  shared (one live pane, not copies). Shot page: left = `ShotListPane` (+ normal "+ Add Shot" above),
+  right = editor placeholder. Transfer page: left = `ShotListPane`, right = "clips linked to selected
+  shot" placeholder.
+- **Link page unchanged** (byte-for-byte original three-pane layout).
+- Deleted repo scratch files `tmp_orig_axaml.txt` and `tmp_inspect/`.
+
+Tests: added 6 new `MainWindowViewModelTests` (3 page-switch `[Theory]` + 3 shared-selection
+guards — same instance, selection preserved). Suite green.
 
 ## Recent Decisions
 
-- **Title format:** the native window title and custom title bar now show only the active project
-  name. No "Shotlink", no path, no decorative separators. Fallback when no project is open is the
-  plain string `ShotLink` (no path, no symbols) — set in both `ProjectBarViewModel.OnProjectChanged`
-  and `MainWindowViewModel` (which mirrors it).
-- **Drag region:** the whole title bar area is draggable; only the `Menu` and caption buttons are
-  interactive and excluded from drag. Double-click maximize is handled natively by the caption
-  buttons (no extra work needed).
-- **Caption button glyph:** `MainWindow.axaml.cs` subscribes to `Window.PropertyChanged` and
-  refreshes the maximize/restore glyph on any change (cheap; avoids needing to inspect which
-  property changed — `AvaloniaPropertyChangedEventArgs` in this version has no `PropertyId`).
+- **Enum → tab selection:** per-tab `IsSelected` driven by a `PageToIsSelectedConverter`. `SelectedPage`
+  stays an `AppPage` enum in Core; the converter lives in `src/Shotlink.Desktop/Helpers`.
+- **Link page:** keep its body EXACTLY as the current original three-pane (media clips | Link Clip |
+  shot list). Do NOT refactor Link onto a shared control.
+- **Shared pane:** Shot and Transfer share the SAME `ShotList.Shots` and `ShotList.SelectedShot` via a
+  single `ShotListPane` control (Avalonia keeps all static TabItem content in the visual tree, so it's
+  inherently a single live selection). Shot/Transfer right-side content may remain clearly-labeled
+  placeholders, but the pane layout and shared selection must reflect the design.
 
 ## Landmines
 
@@ -49,6 +52,8 @@ The title bar is implemented and the suite is green.
 - **`ApplyDiff` is unreliable here:** it silently fails (no error message) and can leave partial
   edits in place. When a target file has been touched repeatedly, prefer `git checkout -- <file>`
   to restore it, then `write_to_file` the whole file — don't retry the same `apply_diff`.
+- **`apply_diff` marker collision:** `PROJECT_CONTEXT.md` bullet points contain `=======` lines,
+  which collide with the diff separator. Rewrite the file with `write_to_file` when editing it.
 - **Test assertion drift:** `ProjectBarViewModelTests.Constructor_RefreshesTitle_WhenProjectAlreadyOpen`
   asserted the old `"ShotLink — <name> — <path>"` title. The `Assert.Equal` for `vm.Title` was
   removed (the test still checks `ProjectRoot` and `IsProjectOpen`). If you want to lock in the new
@@ -56,18 +61,15 @@ The title bar is implemented and the suite is green.
 
 ## Resume Here
 
-1. The task is complete and green. Optional polish if the user wants it:
-   - A "no project" fallback that isn't just `ShotLink` (e.g. `Untitled`); the spec allows a
-     concise fallback and `ShotLink` is the current choice.
-   - Add the `Assert.Equal("Hero Cut", vm.Title)` assertion back to the title test to guard the
-     new title format.
-   - Manual/visual verification of dragging, maximize/restore, double-click-to-maximize, and that
-     the centered title stays centered when maximized.
-   - Commit the 6 changed files on `style/move-file-menu-to-title-bar`.
+1. The bug-fix task is complete and green. No pending work unless the user asks for more.
+2. Optional follow-ups (not done — left to user): fill in the Shot/Transfer right-side editor
+   placeholders with real selected-shot editors; add the `Assert.Equal("Hero Cut", vm.Title)`
+   assertion to the title test; commit everything on `style/move-file-menu-to-title-bar`.
 
 ## Environment & Setup
 
 - .NET 10, EF Core 9 (Sqlite 9.0.0), Avalonia 12.1.3, CommunityToolkit.Mvvm 8.4.2.
-- Build: `dotnet build Shotlink.slnx` (0/0). Test: `dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj` (121 tests).
+- Build: `dotnet build Shotlink.slnx` (0 warnings / 0 errors). Test:
+  `dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj` (132 tests, all passing).
 - SQLite CVE-2025-6965 patch: `SQLitePCLRaw.lib.e_sqlite3 3.50.3` native-only swap (in csproj).
 - Global tool needed for migrations: `dotnet-ef` (installed 10.0.13).

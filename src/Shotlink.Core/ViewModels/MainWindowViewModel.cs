@@ -10,6 +10,12 @@ using Shotlink.Core.Services;
 namespace Shotlink.Core.ViewModels;
 
 /// <summary>
+/// The active application page. This enum is UI-agnostic and is consumed by the Desktop layer's
+/// page-navigation <c>TabControl</c>.
+/// </summary>
+public enum AppPage { Shot = 0, Link = 1, Transfer = 2 }
+
+/// <summary>
 /// ViewModel for the main application window.
 /// Composes the shot list and folder browser panels and coordinates clip-to-shot linking.
 /// </summary>
@@ -125,6 +131,13 @@ public partial class MainWindowViewModel : BaseViewModel
     /// </summary>
     [ObservableProperty]
     private bool _hasRecentProjects;
+
+    /// <summary>
+    /// The active application page. Bound by the bottom-left navigation in the Desktop layer. Defaults
+    /// to Link, which is the existing media/shot linking screen.
+    /// </summary>
+    [ObservableProperty]
+    private AppPage _selectedPage = AppPage.Link;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MainWindowViewModel"/> class.
