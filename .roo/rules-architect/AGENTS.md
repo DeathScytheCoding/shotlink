@@ -1,30 +1,7 @@
 # Project Architecture Rules (Non-Obvious Only)
 
-## Database Schema Changes
-**FileEntry identity rules are critical:**
-- FileEntry has a stable Guid matched using the normalized absolute file path, currently based on `Path.GetFullPath`.
-- Re-scanning a file should find the existing FileEntry, update it in place, and preserve its Guid.
-- Paths are used to locate files and match existing records; they must not replace database IDs as identities.
-- Preserve the current path-comparison and normalization behavior unless a change is explicitly required.
-
-## Services and Dependency Injection
-`FileScannerService` implements `IFileScannerService` and is intended to be stateless and registered as a singleton.
-
-Its known behavior:
-- Recursively scans a selected folder for video files with the extensions `.mp4`, `.mov`, `.mxf`, `.avi`, `.mkv`, `.webm`, and `.m4v`.
-- Skips reparse points, including symlinks and junctions, to avoid traversal loops.
-- Reads filesystem metadata through `FileInfo`.
-- Retrieves media duration, dimensions, and codec through an external `ffprobe` process, using JSON output and the first video stream.
-- Locates ffprobe through `FFPROBE_PATH`, then `PATH`.
-- Uses a 30-second per-file timeout.
-- A per-file metadata failure returns null metadata and must not abort the entire scan.
-
-The `AddShotlinkCore()` registration method is known to register `DbContextOptions<ProductionContext>` as a singleton and `IFileScannerService` as a singleton. `App.Services` is the static `IServiceProvider`.
-
-ViewModels receive the context options and create a new `ProductionContext` for each operation, typically using:
-
-```csharp
-await using var context = new ProductionContext(_dbOptions);
-```
-
-Preserve the short-lived DbContext pattern. Do not share a DbContext instance across unrelated operations or concurrent tasks.
+- Core is strictly UI-independent; Desktop is the only Avalonia project. Any new Core type must not depend on Avalonia.
+- Persistence uses short-lived `DbContext` instances created from a shared singleton `DbContextOptions<ProductionContext>`; the DB is lazily initialized via `MigrateAsync` (not at startup).
+- `FileEntry` identity is decoupled from filesystem location via a stable Guid matched by normalized absolute path — the schema stores the path as a match key, not as identity.
+- Relationship delete semantics are intentionally asymmetric: `Shot -> ShotClip` cascades; `FileEntry -> ShotClip` is `Restrict` (to preserve unrelated clips when a file is removed).
+- Services (`FileScannerService`, etc.) are stateless singletons; ViewModels are composition roots resolved from DI.
