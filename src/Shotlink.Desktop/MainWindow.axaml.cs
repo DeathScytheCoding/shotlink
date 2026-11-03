@@ -252,6 +252,41 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void OnImportCsvClicked(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel mainVm) return;
+
+        // Guard: a project must be open.
+        if (mainVm.ProjectBar.IsProjectOpen is false)
+            return;
+
+        var topLevel = TopLevel.GetTopLevel(this);
+        if (topLevel is null) return;
+
+        var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Import Shots from CSV",
+            AllowMultiple = false,
+            FileTypeFilter = new[]
+            {
+                new FilePickerFileType("CSV Files")
+                {
+                    Patterns = new[] { "*.csv" },
+                },
+            },
+        });
+
+        if (files.Count == 0) return;
+
+        var path = files[0].Path.LocalPath;
+        var (success, message) = await mainVm.ShotList.ImportShotsFromCsvAsync(path);
+
+        if (success)
+            mainVm.StatusBarMessage = message;
+        else
+            mainVm.ShowTransientStatus(message, StatusBarSeverity.Error);
+    }
+
     // --- Edit Shot dialog (UI-specific: modal window) ---
 
     private async void OnEditShotClicked(object? sender, RoutedEventArgs e)

@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Shotlink.Core.Entities;
+using Shotlink.Core.Import;
 using Shotlink.Core.Projects;
 
 namespace Shotlink.Core.ViewModels;
@@ -61,8 +62,16 @@ public partial class ShotListViewModel : BaseViewModel
     /// Gets or sets the currently selected shot.
     /// Bound two-way to the shot list selection; used as the target when linking a clip.
     /// </summary>
+    [NotifyPropertyChangedFor(nameof(CanSaveEditor))]
     [ObservableProperty]
     private ShotItemViewModel? _selectedShot;
+
+    /// <summary>
+    /// Gets a value indicating whether a shot is currently selected so the shot editor's Save
+    /// button may be used. Derived from <see cref="SelectedShot"/> so it updates automatically on
+    /// selection change.
+    /// </summary>
+    public bool CanSaveEditor => SelectedShot is not null;
 
     /// <summary>
     /// Gets or sets a value indicating whether the view model is busy loading.
@@ -379,6 +388,96 @@ public partial class ShotListViewModel : BaseViewModel
             _logger.LogError(ex, "Failed to create shot '{Name}'.", name);
             return (false, $"Error creating shot: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// Imports shots from a CSV file (columns: name, notes, minimum clips) and appends them below
+    /// the existing shots in CSV order. Duplicate names (already present or repeated in the file) are
+    /// skipped. Persists all new shots in a single transaction, then appends their view models.
+    /// Returns (success, message). Success is false only for a fatal failure (file/parse/DB); individual
+    /// skipped duplicates do not make the call fail.
+    /// </summary>
+    /// <param name="csvPath">The path to the CSV file to import.</param>
+    /// <returns>A tuple indicating success and a user-facing message.</returns>
+    public async Task<(bool Success, string Message)> ImportShotsFromCsvAsync(string csvPath)
+    {
+        await using var context = new ProductionContext(_dbOptions);
+
+        try
+        {
+            var content = await File.ReadAllTextAsync(csvPath);
+            var (rows, parseError) = CsvShotImporter.Parse(content);
+            if (parseError is not null)
+                return (false, parseError);
+
+            if (rows.Count == 0)
+                return (false, "The CSV file contains no shots to import.");
+
+            // Load existing names once to enforce dedupe (already-present + within-file).
+            var existingNames = (await context.Shots.Select(s => s.Name).ToListAsync())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var toAdd = new List<CsvShotRow>();
+            var skipped = 0;
+            foreach (var row in rows)
+            {
+                if (existingNames.Contains(row.Name))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                existingNames.Add(row.Name); // prevent duplicates within the CSV
+                toAdd.Add(row);
+            }
+
+            if (toAdd.Count == 0)
+                return (true, $"All {rows.Count} shot(s) were duplicates; nothing imported.");
+
+            var created = new List<Shot>();
+            foreach (var row in toAdd)
+            {
+                var minimum = ParseMinimum(row.RawMinimum);
+                var shot = new Shot
+                {
+                    Name = row.Name,
+                    Notes = string.IsNullOrWhiteSpace(row.Notes) ? null : row.Notes,
+                    Status = ShotStatus.Missing,
+                    MinimumClipsWanted = minimum
+                };
+                context.Shots.Add(shot);
+                created.Add(shot);
+            }
+
+            await context.SaveChangesAsync();
+            _projectService?.MarkDirty();
+
+            // Append view models in CSV order (after existing shots).
+            foreach (var shot in created)
+                Shots.Add(new ShotItemViewModel(shot, Enumerable.Empty<LinkedClip>(), this));
+            HasShots = true;
+
+            var message = skipped > 0
+                ? $"Imported {created.Count} shot(s); skipped {skipped} duplicate(s)."
+                : $"Imported {created.Count} shot(s).";
+            return (true, message);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to import shots from '{CsvPath}'.", csvPath);
+            return (false, $"Error importing shots: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Parses an optional minimum-clip value from a CSV field. The CSV parser already rejects
+    /// non-negative, non-numeric, or overflowing minimums as import errors, so any non-null
+    /// value here is a validated non-negative integer. Empty/whitespace is null (no minimum).
+    /// </summary>
+    private static int? ParseMinimum(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        return int.TryParse(raw.Trim(), out var parsed) && parsed >= 0 ? parsed : (int?)null;
     }
 
     /// <summary>

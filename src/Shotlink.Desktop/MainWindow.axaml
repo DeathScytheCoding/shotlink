@@ -7,6 +7,7 @@
         xmlns:projects="using:Shotlink.Core.Projects"
         xmlns:helpers="using:Shotlink.Desktop.Helpers"
         xmlns:chrome="using:Avalonia.Controls.Chrome"
+        xmlns:controls="using:Avalonia.Controls"
         xmlns:views="using:Shotlink.Desktop.Views"
         xmlns:input="using:Avalonia.Input"
         mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="600"
@@ -245,46 +246,71 @@
                          Header="Shot"
                          Margin="0,0,2,0"
                          IsSelected="{Binding SelectedPage, Converter={StaticResource PageToIsSelectedConverter}, ConverterParameter=Shot}">
-                    <!-- Two columns: left = shared shot list, right = selected-shot editor. The pane
-                         is the same single control used by the Transfer page, so Shots and the
-                         selection are shared (one live pane, never a copy). -->
-                    <Grid ColumnDefinitions="*,Auto,*">
-                        <Grid Grid.Column="0">
+                    <Grid ColumnDefinitions="*,120,*">
+                        <!-- LEFT: shot list with header. The middle column is widened from 1px to
+                             120px so the editor has enough room and the shot list width matches the
+                             Link page's. The divider moves to sit in this wider gap between the shot
+                             list and the editor. Margin="8" matches the Link page panes so the shot
+                             list sits the same distance from the window edge. -->
+                        <Grid Grid.Column="0" Margin="8">
                             <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
 
-                            <!-- Normal "+ Add Shot" button above the shared shot list. -->
-                            <StackPanel Grid.Row="0"
+                            <!-- Header: "Shots" title (top). -->
+                            <TextBlock Grid.Row="0"
+                                       Text="Shots"
+                                       FontSize="16"
+                                       FontWeight="SemiBold"
+                                       Margin="0,0,0,4"/>
+
+                            <!-- Add / Import buttons (right, below the title). The bottom margin
+                                 is kept small so the gap to the shot list matches the Link page's
+                                 toolbar-to-pane spacing instead of looking cramped. -->
+                            <StackPanel Grid.Row="1"
                                         Orientation="Horizontal"
+                                        HorizontalAlignment="Right"
                                         Spacing="8"
-                                        Margin="8,8,8,0">
-                                <Button Content="+ Add Shot" Padding="12,4" Click="OnAddShotClicked"
-                                        IsEnabled="{Binding ProjectBar.IsProjectOpen}"/>
-                                <Button Content="Edit Shot" Padding="12,4" IsEnabled="{Binding CanEditShot}" Click="OnEditShotClicked"/>
+                                        Margin="0,0,0,4">
+                                <Button x:Name="AddShotButton"
+                                        Content="Add"
+                                        Padding="12,4"
+                                        Click="OnAddShotClicked"
+                                        IsEnabled="{Binding ProjectBar.IsProjectOpen}"
+                                        ToolTip.Tip="Create a new shot."/>
+                                <DropDownButton x:Name="ImportButton"
+                                                Content="Import"
+                                                Padding="12,4"
+                                                MinHeight="0"
+                                                IsEnabled="{Binding ProjectBar.IsProjectOpen}"
+                                                ToolTip.Tip="Import shots from a file.">
+                                    <DropDownButton.Flyout>
+                                        <MenuFlyout>
+                                            <MenuItem x:Name="ImportCsvMenuItem" Header="CSV…" Click="OnImportCsvClicked"/>
+                                        </MenuFlyout>
+                                    </DropDownButton.Flyout>
+                                </DropDownButton>
                             </StackPanel>
 
                             <!-- Shared shot list (bound to the same ShotList view model). -->
-                            <views:ShotListPane Grid.Row="1"
+                            <views:ShotListPane Grid.Row="2"
+                                                Margin="0,4,0,0"
                                                 DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}"/>
                         </Grid>
 
-                        <!-- Divider. -->
+                        <!-- Divider, centered in the widened middle column so it sits between the
+                             shot list and the editor (matching the Link page's divider position). -->
                         <Border Grid.Column="1"
                                 Width="1"
                                 VerticalAlignment="Stretch"
+                                HorizontalAlignment="Center"
                                 Background="{DynamicResource SystemControlBorderBrush}"/>
 
-                        <!-- Selected-shot editor (right column). Placeholder for now. -->
-                        <Grid Grid.Column="2">
-                            <TextBlock Text="Shot editor"
-                                       TextWrapping="Wrap"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center"
-                                       Opacity="0.5"
-                                       TextAlignment="Center"/>
-                        </Grid>
+                        <!-- RIGHT: selection-driven shot editor. -->
+                        <views:ShotEditorPane Grid.Column="2"
+                                              DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}"/>
                     </Grid>
                 </TabItem>
 
@@ -311,8 +337,8 @@
                             <TextBlock Grid.Row="0" Text="Media Files" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4"/>
 
                             <StackPanel Grid.Row="1"
-                                        Orientation="Horizontal"
-                                        HorizontalAlignment="Left">
+                                         Orientation="Horizontal"
+                                         HorizontalAlignment="Right">
                                 <Button Content="Add Video Files…"
                                         Padding="12,4"
                                         Margin="0,0,8,0"
@@ -386,24 +412,18 @@
                         </Grid>
 
                         <!-- RIGHT pane: Shot list -->
-                        <Grid Grid.Column="2" ColumnDefinitions="*" RowDefinitions="Auto,Auto,Auto,*" Margin="8">
+                        <Grid Grid.Column="2" ColumnDefinitions="*" RowDefinitions="Auto,Auto,*" Margin="8">
                             <TextBlock Grid.Row="0" Text="Shots" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                            <TextBlock Grid.Row="1"
-                                       Text="Select a media file on the left, select a shot here, then press “Link Clip” between the panes."
-                                       Opacity="0.6"
-                                       FontSize="12"
-                                       Margin="0,0,0,4"
-                                       TextWrapping="Wrap"/>
 
-                            <!-- Add / Edit Shot toolbar -->
-                            <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="0,0,0,4">
+                            <!-- Add / Edit Shot toolbar (right-aligned) -->
+                            <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,0,0,4">
                                 <Button Content="+ Add Shot" Padding="12,4" Click="OnAddShotClicked"
                                         IsEnabled="{Binding ProjectBar.IsProjectOpen}"/>
                                 <Button Content="Edit Shot" Padding="12,4" IsEnabled="{Binding CanEditShot}" Click="OnEditShotClicked"/>
                             </StackPanel>
 
                             <!-- Shot list -->
-                            <Border Grid.Row="3"
+                            <Border Grid.Row="2"
                                     BorderBrush="{DynamicResource SystemControlBorderBrush}"
                                     BorderThickness="1"
                                     CornerRadius="4">

@@ -2,8 +2,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shotlink.Core.Entities;
+using Shotlink.Core.Import;
+using Shotlink.Core.Projects;
 using Shotlink.Core.ViewModels;
 using Shotlink.Tests.Helpers;
+using NSubstitute;
 using Xunit;
 
 namespace Shotlink.Tests;
@@ -679,5 +682,130 @@ public class ShotListViewModelTests
         Assert.Equal(ShotStatus.Complete, shotVm.Status);
         Assert.Single(vm.Shots);
         Assert.False(vm.IsLoading);
+    }
+
+    [Fact]
+    public async Task ImportShotsFromCsvAsync_AppendsRowsInCsvOrder()
+    {
+        // Arrange: seed two existing shots.
+        var (db, vm) = Create();
+        await using (var context = new ProductionContext(db.Options))
+        {
+            context.Shots.Add(new Shot { Name = "Existing 1" });
+            context.Shots.Add(new Shot { Name = "Existing 2" });
+            await context.SaveChangesAsync();
+        }
+
+        await vm.LoadShotsAsync();
+
+        using var folder = new TempFolder();
+        var csvPath = Path.Combine(folder.Path, "shots.csv");
+        await File.WriteAllTextAsync(csvPath, "Alpha,,\nBeta,notes,3\nGamma,,\n");
+
+        // Act
+        var (success, message) = await vm.ImportShotsFromCsvAsync(csvPath);
+
+        // Assert: success and the batch appended in CSV order after the existing two.
+        Assert.True(success);
+        Assert.Equal("Imported 3 shot(s).", message);
+
+        var ordered = vm.Shots.Select(s => s.Name).ToList();
+        Assert.Equal(new[] { "Existing 1", "Existing 2", "Alpha", "Beta", "Gamma" }, ordered);
+
+        await using var verify = new ProductionContext(db.Options);
+        Assert.Equal(5, await verify.Shots.CountAsync());
+    }
+
+    [Fact]
+    public async Task ImportShotsFromCsvAsync_SkipsDuplicates()
+    {
+        // Arrange: seed a shot named "A".
+        var (db, vm) = Create();
+        await using (var context = new ProductionContext(db.Options))
+        {
+            context.Shots.Add(new Shot { Name = "A" });
+            await context.SaveChangesAsync();
+        }
+
+        await vm.LoadShotsAsync();
+
+        using var folder = new TempFolder();
+        var csvPath = Path.Combine(folder.Path, "shots.csv");
+        await File.WriteAllTextAsync(csvPath, "A,,\nA,,\nB,,\n");
+
+        // Act
+        var (success, message) = await vm.ImportShotsFromCsvAsync(csvPath);
+
+        // Assert: only "B" imported; 2 duplicates skipped.
+        Assert.True(success);
+        Assert.Equal("Imported 1 shot(s); skipped 2 duplicate(s).", message);
+        Assert.Single(vm.Shots, s => s.Name == "B");
+        Assert.Single(vm.Shots, s => s.Name == "A"); // only the seeded "A"; both CSV "A" rows skipped
+
+        await using var verify = new ProductionContext(db.Options);
+        Assert.Equal(2, await verify.Shots.CountAsync()); // seeded "A" + imported "B"
+    }
+
+    [Fact]
+    public async Task ImportShotsFromCsvAsync_ReturnsFalse_OnMalformedRow()
+    {
+        // Arrange: a CSV with a row that has only two fields.
+        var (db, vm) = Create();
+
+        using var folder = new TempFolder();
+        var csvPath = Path.Combine(folder.Path, "shots.csv");
+        await File.WriteAllTextAsync(csvPath, "Alpha,,\nBeta,notes\n");
+
+        // Act
+        var (success, message) = await vm.ImportShotsFromCsvAsync(csvPath);
+
+        // Assert: failure, nothing persisted.
+        Assert.False(success);
+        Assert.NotNull(message);
+
+        await using var verify = new ProductionContext(db.Options);
+        Assert.Equal(0, await verify.ShotClips.CountAsync());
+        Assert.Equal(0, await verify.Shots.CountAsync());
+    }
+
+    [Fact]
+    public async Task ImportShotsFromCsvAsync_PersistsAndMarksDirty()
+    {
+        // Arrange: a project service to observe MarkDirty.
+        var db = new TestDatabase();
+        var projectService = Substitute.For<IProjectService>();
+        var vm = new ShotListViewModel(db.Options, NullLogger<ShotListViewModel>.Instance, projectService);
+
+        using var folder = new TempFolder();
+        var csvPath = Path.Combine(folder.Path, "shots.csv");
+        await File.WriteAllTextAsync(csvPath, "Alpha,,\nBeta,,\n");
+
+        // Act
+        var (success, _) = await vm.ImportShotsFromCsvAsync(csvPath);
+
+        // Assert: success, project marked dirty, rows persisted.
+        Assert.True(success);
+        projectService.Received(1).MarkDirty();
+
+        await using var verify = new ProductionContext(db.Options);
+        Assert.Equal(2, await verify.Shots.CountAsync());
+    }
+
+    [Fact]
+    public async Task ImportShotsFromCsvAsync_ReturnsFalse_OnEmptyFile()
+    {
+        // Arrange.
+        var (db, vm) = Create();
+
+        using var folder = new TempFolder();
+        var csvPath = Path.Combine(folder.Path, "shots.csv");
+        await File.WriteAllTextAsync(csvPath, "\n\n");
+
+        // Act
+        var (success, message) = await vm.ImportShotsFromCsvAsync(csvPath);
+
+        // Assert.
+        Assert.False(success);
+        Assert.Contains("no shots", message);
     }
 }
