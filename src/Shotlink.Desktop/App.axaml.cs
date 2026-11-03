@@ -78,7 +78,8 @@ public partial class App : Application
                 Services.GetRequiredService<ILogger<MainWindowViewModel>>(),
                 Services.GetRequiredService<ILogger<ShotListViewModel>>(),
                 Services.GetRequiredService<ILogger<FolderBrowserViewModel>>(),
-                Services.GetRequiredService<ILogger<ProjectBarViewModel>>());
+                Services.GetRequiredService<ILogger<ProjectBarViewModel>>(),
+                Services.GetRequiredService<ILogger<TransferPaneViewModel>>());
             mainWindow.DataContext = vm;
             // Wire the Core project commands to the Desktop dialogs (New/Open/Save-As).
             mainWindow.WireProjectDialogs(

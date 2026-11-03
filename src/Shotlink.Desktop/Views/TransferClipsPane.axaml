@@ -1,0 +1,49 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Shotlink.Core.ViewModels"
+             xmlns:helpers="using:Shotlink.Desktop.Helpers"
+             x:Class="Shotlink.Desktop.Views.TransferClipsPane"
+             x:DataType="vm:TransferPaneViewModel">
+
+    <!-- The read-only right panel of the Transfer page. Its DataContext is the TransferPaneViewModel
+         owned by the MainWindowViewModel, so it lists the clips linked to the currently selected
+         shot with per-clip metadata (duration, resolution, codec, file size). -->
+
+    <!-- Exposes InverseBooleanConverter under "InverseBoolToVis" so the empty-state IsVisible
+         binding can resolve it locally, mirroring ShotListPane. -->
+    <UserControl.Resources>
+        <helpers:InverseBooleanConverter x:Key="InverseBoolToVis"/>
+    </UserControl.Resources>
+
+    <Design.DataContext>
+        <vm:TransferPaneViewModel/>
+    </Design.DataContext>
+
+    <Border BorderBrush="{DynamicResource SystemControlBorderBrush}" BorderThickness="1" CornerRadius="4" Margin="8">
+        <Panel>
+            <ListBox ItemsSource="{Binding Clips}" IsVisible="{Binding HasClips}">
+                <ListBox.Styles><Style Selector="ListBoxItem"><Setter Property="Padding" Value="8,6"/></Style></ListBox.Styles>
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TransferClipViewModel">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="{Binding FileName}" FontWeight="SemiBold" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
+                            <StackPanel Orientation="Horizontal" Spacing="12" Opacity="0.75">
+                                <TextBlock Text="{Binding DurationText}"/>
+                                <TextBlock Text="{Binding ResolutionText}"/>
+                                <TextBlock Text="{Binding CodecText}"/>
+                                <TextBlock Text="{Binding FileSizeText}"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <!-- Empty states -->
+            <TextBlock Text="Select a shot to view its clips."
+                       IsVisible="{Binding HasShot, Converter={StaticResource InverseBoolToVis}}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.6" TextAlignment="Center" TextWrapping="Wrap"/>
+            <TextBlock Text="No clips linked to this shot."
+                       IsVisible="{Binding ShowNoClipsHint}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.6"/>
+        </Panel>
+    </Border>
+</UserControl>

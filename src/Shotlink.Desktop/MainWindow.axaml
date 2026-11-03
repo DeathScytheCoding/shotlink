@@ -492,17 +492,15 @@
                          clips linked to the selected shot. Selecting a shot in either page updates the
                          same selection, so the right pane reflects the current selection. -->
                     <Grid ColumnDefinitions="*,Auto,*">
+                        <!-- LEFT: shared shot list (identical to the Shot page's left pane). -->
                         <Grid Grid.Column="0">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
-
                             <TextBlock Grid.Row="0" Text="Shots" FontSize="16" FontWeight="SemiBold" Margin="8,8,0,0"/>
-
-                            <!-- Shared shot list (bound to the same ShotList view model). -->
                             <views:ShotListPane Grid.Row="1"
-                                                DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}"/>
+                                DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}"/>
                         </Grid>
 
                         <!-- Divider. -->
@@ -511,14 +509,25 @@
                                 VerticalAlignment="Stretch"
                                 Background="{DynamicResource SystemControlBorderBrush}"/>
 
-                        <!-- Clips linked to the selected shot (right column). Placeholder for now. -->
-                        <Grid Grid.Column="2">
-                            <TextBlock Text="Clips linked to the selected shot"
-                                       TextWrapping="Wrap"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center"
-                                       Opacity="0.5"
-                                       TextAlignment="Center"/>
+                        <!-- RIGHT: clips for the selected shot. Mirrors the Link page's right-pane proportions. -->
+                        <Grid Grid.Column="2" ColumnDefinitions="*" RowDefinitions="Auto,*">
+                            <!-- Header row: "Clips" title (left) + the two disabled placeholder buttons (right). -->
+                            <Grid Grid.Row="0" Margin="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Clips" FontSize="16" FontWeight="SemiBold"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                    <Button Content="Export as EDL" Padding="12,4" IsEnabled="False"
+                                        ToolTip.Tip="Export the linked clips as an Edit Decision List (EDL). Coming soon."/>
+                                    <Button Content="Copy to Folders" Padding="12,4" IsEnabled="False"
+                                        ToolTip.Tip="Copy linked clips into folders. Coming soon."/>
+                                </StackPanel>
+                            </Grid>
+                            <!-- Clips list. -->
+                            <views:TransferClipsPane Grid.Row="1"
+                                DataContext="{Binding DataContext.TransferPane, ElementName=RootWindow}"/>
                         </Grid>
                     </Grid>
                 </TabItem>

@@ -36,8 +36,9 @@ public class MainWindowViewModelTests
             NullLogger<MainWindowViewModel>.Instance,
             NullLogger<ShotListViewModel>.Instance,
             NullLogger<FolderBrowserViewModel>.Instance,
-            NullLogger<ProjectBarViewModel>.Instance);
-    }
+            NullLogger<ProjectBarViewModel>.Instance,
+            NullLogger<TransferPaneViewModel>.Instance);
+   }
 
     [Fact]
     public async Task InitializeAsync_LoadsShots_IntoShotList()

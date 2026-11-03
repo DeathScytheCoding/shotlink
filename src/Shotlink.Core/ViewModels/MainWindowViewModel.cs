@@ -64,6 +64,12 @@ public partial class MainWindowViewModel : BaseViewModel
       public ProjectBarViewModel ProjectBar { get; }
 
       /// <summary>
+      /// Gets the transfer page's right-pane view model that lists the clips linked to the selected
+      /// shot. Composed here like the other panels so it follows the active project's store.
+      /// </summary>
+      public TransferPaneViewModel TransferPane { get; }
+
+      /// <summary>
       /// Gets or sets a value indicating whether a project is currently open.
       /// </summary>
       [ObservableProperty]
@@ -149,7 +155,8 @@ public partial class MainWindowViewModel : BaseViewModel
         ILogger<MainWindowViewModel> logger,
         ILogger<ShotListViewModel> shotListLogger,
         ILogger<FolderBrowserViewModel> folderBrowserLogger,
-        ILogger<ProjectBarViewModel> projectBarLogger)
+        ILogger<ProjectBarViewModel> projectBarLogger,
+        ILogger<TransferPaneViewModel> transferPaneLogger)
     {
         _dbOptions = dbOptions;
         _projectService = projectService;
@@ -157,6 +164,7 @@ public partial class MainWindowViewModel : BaseViewModel
         ShotList = new ShotListViewModel(dbOptions, shotListLogger, projectService);
         FolderBrowser = new FolderBrowserViewModel(serviceProvider, folderBrowserLogger);
         ProjectBar = new ProjectBarViewModel(projectService, projectBarLogger);
+        TransferPane = new TransferPaneViewModel(dbOptions, transferPaneLogger);
 
         // Keep the shot list pointed at the active project's store and refresh the title.
         _projectService.ProjectChanged += OnProjectChanged;
@@ -180,6 +188,19 @@ public partial class MainWindowViewModel : BaseViewModel
         // Refresh the Link Clip enabled state whenever either panel selection changes.
         ShotList.PropertyChanged += OnPanelSelectionChanged;
         FolderBrowser.PropertyChanged += OnPanelSelectionChanged;
+
+        // Keep the transfer pane's clip list in sync when the selected shot changes.
+        ShotList.PropertyChanged += OnShotListSelectionChanged;
+    }
+
+    /// <summary>
+    /// Keeps the transfer pane's clip list in sync when the selected shot changes. Fire-and-forget
+    /// async work (like <see cref="OnProjectChanged"/>) since the query is filtered to a single shot.
+    /// </summary>
+    private async void OnShotListSelectionChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ShotList.SelectedShot))
+            await TransferPane.LoadForSelectedShotAsync(ShotList.SelectedShot);
     }
 
     /// <summary>
@@ -261,7 +282,13 @@ public partial class MainWindowViewModel : BaseViewModel
         Title = session?.Name ?? "ShotLink";
         ProjectRoot = session?.ProjectRoot;
 
+        // Re-point the transfer pane at the active store so its clip list reflects the current
+        // project, mirroring how the shot list re-points its store.
+        TransferPane.DbOptions = session?.Options ?? _dbOptions;
         await SetProjectSessionAsync(session);
+
+        // Reflect the clips for the currently selected shot in the transfer pane.
+        await TransferPane.LoadForSelectedShotAsync(ShotList.SelectedShot);
     }
 
     /// <summary>
