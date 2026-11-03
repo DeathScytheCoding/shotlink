@@ -71,25 +71,9 @@ public static class CsvShotImporter
     /// </summary>
     private static IEnumerable<string> SplitLines(string content)
     {
-        var lineStart = 0;
-        for (var i = 0; i < content.Length; i++)
-        {
-            if (content[i] == '\r')
-            {
-                yield return content.Substring(lineStart, i - lineStart);
-                lineStart = i + 1;
-                if (i + 1 < content.Length && content[i + 1] == '\n')
-                    i++;
-            }
-            else if (content[i] == '\n')
-            {
-                yield return content.Substring(lineStart, i - lineStart);
-                lineStart = i + 1;
-            }
-        }
-
-        if (lineStart < content.Length)
-            yield return content.Substring(lineStart);
+        // Normalize line endings to LF, then split. Handles CRLF, LF, and bare CR.
+        var normalized = content.Replace("\r\n", "\n").Replace("\r", "\n");
+        return normalized.Split('\n');
     }
 
     /// <summary>
