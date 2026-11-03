@@ -470,9 +470,9 @@ public partial class ShotListViewModel : BaseViewModel
     }
 
     /// <summary>
-    /// Parses an optional minimum-clip value from a CSV field. Empty/whitespace is null (no
-    /// minimum); invalid or negative values are also treated as null, mirroring
-    /// <see cref="CreateShotAsync"/>.
+    /// Parses an optional minimum-clip value from a CSV field. The CSV parser already rejects
+    /// non-negative, non-numeric, or overflowing minimums as import errors, so any non-null
+    /// value here is a validated non-negative integer. Empty/whitespace is null (no minimum).
     /// </summary>
     private static int? ParseMinimum(string? raw)
     {

@@ -33,23 +33,25 @@ public static class CsvShotImporter
         var rows = new List<CsvShotRow>();
         var firstNonEmpty = true;
 
-        foreach (var rawLine in SplitLines(content))
+        // Split into records while tracking quote state so that newlines embedded inside
+        // quoted fields (valid in RFC 4180) do not prematurely end a record.
+        foreach (var record in SplitRecords(content))
         {
-            if (string.IsNullOrWhiteSpace(rawLine))
+            if (string.IsNullOrWhiteSpace(record))
                 continue;
 
             // Drop the first non-empty line if it looks like a header row.
             if (skipHeader && firstNonEmpty)
             {
                 firstNonEmpty = false;
-                var firstCells = SplitLine(rawLine);
+                var firstCells = SplitLine(record);
                 if (LooksLikeHeader(firstCells))
                     continue;
             }
 
             firstNonEmpty = false;
 
-            var fields = SplitLine(rawLine);
+            var fields = SplitLine(record);
             if (fields.Count != 3)
                 return (Array.Empty<CsvShotRow>(), $"Each row must have exactly 3 columns (name, notes, minimum clips). Got {fields.Count}.");
 
@@ -60,6 +62,11 @@ public static class CsvShotImporter
             if (string.IsNullOrEmpty(name))
                 return (Array.Empty<CsvShotRow>(), "The shot name column must not be empty.");
 
+            // Reject an invalid, nonblank minimum so the import fails loudly instead of
+            // silently discarding the requested constraint.
+            if (!string.IsNullOrWhiteSpace(rawMinimum) && !IsValidMinimum(rawMinimum))
+                return (Array.Empty<CsvShotRow>(), $"The minimum clips value '{rawMinimum}' is not a valid non-negative integer.");
+
             rows.Add(new CsvShotRow(name, string.IsNullOrWhiteSpace(notes) ? null : notes, string.IsNullOrWhiteSpace(rawMinimum) ? null : rawMinimum));
         }
 
@@ -67,13 +74,61 @@ public static class CsvShotImporter
     }
 
     /// <summary>
-    /// Splits <paramref name="content"/> into lines on <c>\r\n</c> or <c>\n</c>.
+    /// Splits <paramref name="content"/> into records (one per logical CSV row). Line endings are
+    /// normalized to LF first. A record boundary is only honored when the parser is not inside a
+    /// quoted field, so embedded newlines (valid in RFC 4180) are preserved within the record.
     /// </summary>
-    private static IEnumerable<string> SplitLines(string content)
+    private static IEnumerable<string> SplitRecords(string content)
     {
-        // Normalize line endings to LF, then split. Handles CRLF, LF, and bare CR.
         var normalized = content.Replace("\r\n", "\n").Replace("\r", "\n");
-        return normalized.Split('\n');
+
+        var current = new StringBuilder();
+        var inQuotes = false;
+        var i = 0;
+
+        // Track quote state only to decide whether a newline is a record boundary; every other
+        // character is copied verbatim so SplitLine can still strip the surrounding quotes and
+        // unescape "" -> ".
+        while (i < normalized.Length)
+        {
+            var c = normalized[i];
+
+            if (c == '"')
+            {
+                inQuotes = !inQuotes;
+                current.Append(c);
+                i++;
+            }
+            else if (c == '\n' && !inQuotes)
+            {
+                yield return current.ToString();
+                current.Clear();
+                i++;
+            }
+            else
+            {
+                current.Append(c);
+                i++;
+            }
+        }
+
+        // Emit the trailing record when the content does not end with a newline.
+        if (current.Length > 0)
+            yield return current.ToString();
+    }
+
+    /// <summary>
+    /// Returns true when <paramref name="value"/> is a non-negative integer that fits in an
+    /// <see cref="int"/>. Rejects nonnumeric, negative, and overflowing values so the caller can
+    /// surface them as import errors.
+    /// </summary>
+    private static bool IsValidMinimum(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return false;
+
+        return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed)
+            && parsed >= 0;
     }
 
     /// <summary>
