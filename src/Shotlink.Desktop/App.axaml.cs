@@ -111,6 +111,12 @@ public partial class App : Application
             // Wire up the Desktop-side transient status bar auto-clear (10 seconds).
             mainWindow.StartStatusBarAutoClear(vm);
 
+            // Wire the Core Copy to Folders command to the Desktop dialog. The Core command cannot
+            // reference Avalonia, so the Desktop layer supplies the handler that opens the dialog
+            // and invokes the Core ClipFolderExporter against the active project's store.
+            vm.CopyToFoldersHandler = () => mainWindow.RunCopyToFoldersAsync(
+                Services.GetRequiredService<Shotlink.Core.Projects.ClipFolderExporter>(), vm);
+
             desktop.MainWindow = mainWindow;
             mainWindow.Show();
             // Start only after the framework initialization callback has returned. Blocking

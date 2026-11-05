@@ -125,6 +125,22 @@ public partial class MainWindow : Window
         vm.ShowTransientStatus(string.Empty);
     }
 
+    // --- Copy to Folders (UI-specific: requires the dialog, which lives in the Desktop layer) ---
+
+    // Opens the "Copy to Folders" dialog and, when confirmed, invokes the Core
+    // <see cref="Shotlink.Core.Projects.ClipFolderExporter"/> against the active project's store.
+    // Returns null when the user cancels; the Core command turns that into a no-op.
+    public async Task<Shotlink.Core.Projects.ClipExportResult> RunCopyToFoldersAsync(
+        Shotlink.Core.Projects.ClipFolderExporter exporter, MainWindowViewModel vm)
+    {
+        var dialog = new Views.Dialogs.CopyToFoldersDialog();
+        await dialog.ShowDialog(this);
+        if (dialog.Result is not { } choice)
+            return null!;
+        var (title, folder) = choice;
+        return await exporter.ExportAsync(vm.TransferPane.DbOptions, folder, title);
+    }
+
     // --- Media file picker (UI-specific: requires the top-level StorageProvider) ---
 
     private async void OnAddVideoFilesClicked(object? sender, RoutedEventArgs e)

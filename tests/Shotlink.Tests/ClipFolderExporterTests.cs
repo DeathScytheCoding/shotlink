@@ -1,0 +1,266 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Shotlink.Core.Entities;
+using Shotlink.Core.Projects;
+using Shotlink.Tests.Helpers;
+using System.Threading;
+using Xunit;
+
+namespace Shotlink.Tests;
+
+/// <summary>
+/// Tests for <see cref="ClipFolderExporter.ExportAsync"/>, which copies each shot's linked clips
+/// into a per-shot folder tree beneath a titled destination.
+/// </summary>
+public sealed class ClipFolderExporterTests : IDisposable
+{
+    private readonly string _tempDir;
+
+    public ClipFolderExporterTests()
+    {
+        _tempDir = Path.Combine(Environment.CurrentDirectory, ".test-temp", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_tempDir);
+    }
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_tempDir, recursive: true); } catch { }
+        try { Directory.Delete(Path.GetDirectoryName(_tempDir)!); } catch { }
+    }
+
+    private static DbContextOptions<ProductionContext> NewOptions(string path) =>
+        new DbContextOptionsBuilder<ProductionContext>()
+            .UseSqlite($"Data Source={path};Pooling=False").Options;
+
+    private static ClipFolderExporter NewExporter() =>
+        new ClipFolderExporter(NullLogger<ClipFolderExporter>.Instance, new PathResolver());
+
+    /// <summary>
+    /// Seeds a project with a <c>.shotlink</c> file and a media folder holding real clip files,
+    /// then returns the options, the list of expected media paths, and the id of the empty-name shot.
+    /// </summary>
+    private (DbContextOptions<ProductionContext> Options, List<string> ExpectedMediaPaths, Guid EmptyNameShotId) SeedProject(string path)
+    {
+        var mediaDir = Path.Combine(_tempDir, "media");
+        mediaDir = Path.GetFullPath(mediaDir);
+        Directory.CreateDirectory(mediaDir);
+
+        // Shot "A_01" with two clips (Order 0, 1).
+        var a01ClipA = Path.Combine(mediaDir, "A_01_clipA.mp4");
+        var a01ClipB = Path.Combine(mediaDir, "A_01_clipB.mp4");
+        // Shot "B_02" with one clip.
+        var b02Clip = Path.Combine(mediaDir, "B_02_clip.mp4");
+        // Empty-name shot with one clip (tests the Guid subfolder fallback).
+        var emptyShotClip = Path.Combine(mediaDir, "empty_shot_clip.mp4");
+
+        File.WriteAllText(a01ClipA, "not real media, just bytes");
+        File.WriteAllText(a01ClipB, "not real media, just bytes");
+        File.WriteAllText(b02Clip, "not real media, just bytes");
+        File.WriteAllText(emptyShotClip, "not real media, just bytes");
+
+        var options = NewOptions(path);
+        using var ctx = new ProductionContext(options);
+        ctx.Database.Migrate();
+
+        var a01 = new Shot { Name = "A_01" };
+        var b02 = new Shot { Name = "B_02" };
+        var emptyShot = new Shot { Name = string.Empty };
+        ctx.Shots.AddRange(a01, b02, emptyShot);
+        ctx.SaveChanges();
+
+        ctx.ShotClips.AddRange(
+            new ShotClip { ShotId = a01.Id, ClipId = AddFileEntry(ctx, "A_01_clipA.mp4", a01ClipA).Id, Order = 0 },
+            new ShotClip { ShotId = a01.Id, ClipId = AddFileEntry(ctx, "A_01_clipB.mp4", a01ClipB).Id, Order = 1 },
+            new ShotClip { ShotId = b02.Id, ClipId = AddFileEntry(ctx, "B_02_clip.mp4", b02Clip).Id, Order = 0 },
+            new ShotClip { ShotId = emptyShot.Id, ClipId = AddFileEntry(ctx, "empty_shot_clip.mp4", emptyShotClip).Id, Order = 0 }
+        );
+        ctx.SaveChanges();
+
+        var expected = new List<string> { a01ClipA, a01ClipB, b02Clip, emptyShotClip };
+        return (options, expected, emptyShot.Id);
+    }
+
+    private static FileEntry AddFileEntry(ProductionContext ctx, string fileName, string absolutePath, string? relativePathHint = null)
+    {
+        var entry = new FileEntry
+        {
+            Id = Guid.NewGuid(),
+            FileName = fileName,
+            FilePath = Path.GetFullPath(absolutePath),
+            FileSize = 10,
+            LastModifiedUtc = DateTime.UtcNow,
+            RelativePathHint = relativePathHint,
+        };
+        ctx.FileEntries.Add(entry);
+        return entry;
+    }
+
+    [Fact]
+    public async Task ExportAsync_CopiesEveryShotClips_IntoPerShotFolders()
+    {
+        var projectPath = Path.Combine(_tempDir, "project.shotlink");
+        var (options, expectedPaths, emptyNameShotId) = SeedProject(projectPath);
+
+        var dest = Path.Combine(_tempDir, "out");
+        var result = await NewExporter().ExportAsync(options, dest, "Export");
+
+        // Every seeded clip is copied (A_01 has 2, B_02 has 1, empty-name shot has 1).
+        Assert.Equal(4, result.CopiedCount);
+        Assert.Equal(0, result.MissingCount);
+        Assert.Equal(0, result.ErrorsCount);
+
+        var exportRoot = Path.Combine(dest, "Export");
+        Assert.True(Directory.Exists(exportRoot));
+
+        // A per-shot subfolder exists for each shot.
+        Assert.True(Directory.Exists(Path.Combine(exportRoot, "A_01")));
+        Assert.True(Directory.Exists(Path.Combine(exportRoot, "B_02")));
+        Assert.True(Directory.Exists(Path.Combine(exportRoot, emptyNameShotId.ToString())));
+
+        // The copied files exist at the expected destination paths (same filename under each shot folder).
+        var shotFolders = new Dictionary<string, string>
+        {
+            ["A_01_clipA.mp4"] = Path.Combine(exportRoot, "A_01", "A_01_clipA.mp4"),
+            ["A_01_clipB.mp4"] = Path.Combine(exportRoot, "A_01", "A_01_clipB.mp4"),
+            ["B_02_clip.mp4"] = Path.Combine(exportRoot, "B_02", "B_02_clip.mp4"),
+            ["empty_shot_clip.mp4"] = Path.Combine(exportRoot, emptyNameShotId.ToString(), "empty_shot_clip.mp4"),
+        };
+
+        foreach (var (fileName, destinationPath) in shotFolders)
+        {
+            Assert.True(File.Exists(destinationPath), $"Expected copied file at {destinationPath}");
+            // The copied file has the same name as the original clip.
+            Assert.Equal(fileName, Path.GetFileName(destinationPath));
+        }
+    }
+
+    [Fact]
+    public async Task ExportAsync_SkipsMissingClips_CountsThem()
+    {
+        var projectPath = Path.Combine(_tempDir, "project.shotlink");
+        var (options, expectedPaths, _) = SeedProject(projectPath);
+
+        // Delete one of the seeded media files from disk to simulate missing media.
+        var missingPath = expectedPaths[1]; // A_01_clipB.mp4
+        File.Delete(missingPath);
+        Assert.False(File.Exists(missingPath));
+
+        var dest = Path.Combine(_tempDir, "out");
+        var result = await NewExporter().ExportAsync(options, dest, "Export");
+
+        Assert.Equal(3, result.CopiedCount);
+        Assert.Equal(1, result.MissingCount);
+
+        // The missing clip's file was NOT created in its shot folder.
+        var missingDestination = Path.Combine(dest, "Export", "A_01", "A_01_clipB.mp4");
+        Assert.False(File.Exists(missingDestination));
+    }
+
+    [Fact]
+    public async Task ExportAsync_NeverOverwritesExistingTitleFolder_AppendsSuffix()
+    {
+        var projectPath = Path.Combine(_tempDir, "project.shotlink");
+        var (options, _, _) = SeedProject(projectPath);
+
+        var dest = Path.Combine(_tempDir, "out");
+        var existingRoot = Path.Combine(dest, "Export");
+        Directory.CreateDirectory(existingRoot);
+        var marker = Path.Combine(existingRoot, "marker.txt");
+        File.WriteAllText(marker, "pre-existing");
+
+        var result = await NewExporter().ExportAsync(options, dest, "Export");
+
+        // A folder of that name already exists, so a numeric suffix is appended.
+        Assert.Equal(Path.Combine(dest, "Export - 1"), result.DestinationFolder);
+
+        // The pre-existing marker file in dest/Export still exists and was not overwritten.
+        Assert.True(File.Exists(marker));
+
+        // Clips were copied into the suffixed folder, not the pre-existing one.
+        Assert.True(Directory.Exists(Path.Combine(result.DestinationFolder, "A_01")));
+        Assert.True(File.Exists(Path.Combine(result.DestinationFolder, "A_01", "A_01_clipA.mp4")));
+        Assert.False(File.Exists(Path.Combine(existingRoot, "A_01", "A_01_clipA.mp4")));
+    }
+
+    [Fact]
+    public async Task ExportAsync_ShotWithEmptyName_UsesGuidSubfolder()
+    {
+        var projectPath = Path.Combine(_tempDir, "project.shotlink");
+        var (options, expectedPaths, emptyNameShotId) = SeedProject(projectPath);
+
+        var dest = Path.Combine(_tempDir, "out");
+        var result = await NewExporter().ExportAsync(options, dest, "Export");
+
+        // The empty-name shot produces a subfolder named exactly the shot's Guid.
+        var expectedSubfolder = Path.Combine(result.DestinationFolder, emptyNameShotId.ToString());
+        Assert.True(Directory.Exists(expectedSubfolder));
+
+        // Its clip was copied there.
+        var expectedClipName = Path.GetFileName(expectedPaths[3]);
+        Assert.True(File.Exists(Path.Combine(expectedSubfolder, expectedClipName)));
+    }
+
+    [Fact]
+    public async Task ExportAsync_ThrowsOnCancellation_WhenTokenCancelled()
+    {
+        var projectPath = Path.Combine(_tempDir, "project.shotlink");
+        var (options, _, _) = SeedProject(projectPath);
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var dest = Path.Combine(_tempDir, "out");
+        // The token is cancelled before the export runs, so cancellation surfaces either from the
+        // query pipeline (TaskCanceledException) or the explicit ThrowIfCancellationRequested call;
+        // both derive from OperationCanceledException.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => NewExporter().ExportAsync(options, dest, "Export", cts.Token));
+    }
+
+    [Fact]
+    public async Task ExportAsync_ResolvesClipsThatUseRelativePathHint()
+    {
+        // A project whose clips are stored via a RelativePathHint (relative to the .shotlink
+        // file's directory), exactly like a saved project on disk. The exporter must resolve the
+        // hint against the real project root, not a corrupted one.
+        var projectRoot = Path.Combine(_tempDir, "My Project");
+        Directory.CreateDirectory(projectRoot);
+        var mediaDir = Path.Combine(projectRoot, "media");
+        Directory.CreateDirectory(mediaDir);
+        var clipA = Path.Combine(mediaDir, "A_01_clipA.mp4");
+        var clipB = Path.Combine(mediaDir, "A_01_clipB.mp4");
+        var clipC = Path.Combine(mediaDir, "B_02_clip.mp4");
+        File.WriteAllText(clipA, "not real media, just bytes");
+        File.WriteAllText(clipB, "not real media, just bytes");
+        File.WriteAllText(clipC, "not real media, just bytes");
+
+        var projectPath = Path.Combine(projectRoot, "My Project.shotlink");
+        var options = NewOptions(projectPath);
+        using var ctx = new ProductionContext(options);
+        ctx.Database.Migrate();
+
+        var a01 = new Shot { Name = "A_01" };
+        var b02 = new Shot { Name = "B_02" };
+        ctx.Shots.AddRange(a01, b02);
+        ctx.SaveChanges();
+
+        // RelativePathHint is relative to the project root, NOT the media subfolder.
+        ctx.ShotClips.AddRange(
+            new ShotClip { ShotId = a01.Id, ClipId = AddFileEntry(ctx, "A_01_clipA.mp4", Path.Combine(mediaDir, "A_01_clipA.mp4"), Path.Combine("media", "A_01_clipA.mp4")).Id, Order = 0 },
+            new ShotClip { ShotId = a01.Id, ClipId = AddFileEntry(ctx, "A_01_clipB.mp4", Path.Combine(mediaDir, "A_01_clipB.mp4"), Path.Combine("media", "A_01_clipB.mp4")).Id, Order = 1 },
+            new ShotClip { ShotId = b02.Id, ClipId = AddFileEntry(ctx, "B_02_clip.mp4", Path.Combine(mediaDir, "B_02_clip.mp4"), Path.Combine("media", "B_02_clip.mp4")).Id, Order = 0 }
+        );
+        ctx.SaveChanges();
+
+        var dest = Path.Combine(_tempDir, "out");
+        var result = await NewExporter().ExportAsync(options, dest, "Export");
+
+        // All three clips resolve via their RelativePathHint against the real project root.
+        Assert.Equal(3, result.CopiedCount);
+        Assert.Equal(0, result.MissingCount);
+        Assert.Equal(Path.Combine(dest, "Export"), result.DestinationFolder);
+        Assert.True(File.Exists(Path.Combine(dest, "Export", "A_01", "A_01_clipA.mp4")));
+        Assert.True(File.Exists(Path.Combine(dest, "Export", "A_01", "A_01_clipB.mp4")));
+        Assert.True(File.Exists(Path.Combine(dest, "Export", "B_02", "B_02_clip.mp4")));
+    }
+}

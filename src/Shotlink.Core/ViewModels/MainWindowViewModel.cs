@@ -71,6 +71,14 @@ public partial class MainWindowViewModel : BaseViewModel
       public TransferPaneViewModel TransferPane { get; }
 
       /// <summary>
+      /// Gets or sets a Desktop-layer handler that opens the "Copy to Folders" dialog and invokes the
+      /// Core <see cref="Projects.ClipFolderExporter"/>. Core cannot reference Avalonia, so the dialog
+      /// entry point is supplied by the Desktop layer via this delegate. Null when the command cannot
+      /// run (no Desktop wiring), in which case <see cref="CopyToFoldersAsync"/> reports "Not available."
+      /// </summary>
+      public Func<Task<Projects.ClipExportResult>>? CopyToFoldersHandler { get; set; }
+
+      /// <summary>
       /// Gets or sets a value indicating whether a project is currently open.
       /// </summary>
       [ObservableProperty]
@@ -320,6 +328,48 @@ public partial class MainWindowViewModel : BaseViewModel
         {
             _logger.LogError(ex, "Failed to link clip {ClipId} to shot {ShotId}.", fileEntry.Id, shot.ShotId);
             ShowTransientStatus($"Error linking clip: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Copies the linked clips of every shot in the active project into a titled folder tree. The
+    /// dialog entry point lives in the Desktop layer (Core cannot reference Avalonia), so the actual
+    /// copy is delegated to the assigned <see cref="CopyToFoldersHandler"/>. Returns without action
+    /// when no project is open or when the Desktop handler is not wired.
+    /// </summary>
+    [RelayCommand]
+    private async Task CopyToFoldersAsync()
+    {
+        if (_projectService.ActiveProject?.Options is null)
+        {
+            ShowTransientStatus("Open a project before copying clips to folders.");
+            return;
+        }
+
+        try
+        {
+            var result = CopyToFoldersHandler is null
+                ? null
+                : await CopyToFoldersHandler();
+            if (result is null)
+                return; // user cancelled
+
+            var parts = new List<string>
+            {
+                $"Copied {result.CopiedCount} clip{(result.CopiedCount == 1 ? "" : "s")} to {result.DestinationFolder}.",
+            };
+            if (result.MissingCount > 0)
+                parts.Add($"{result.MissingCount} missing.");
+            if (result.ErrorsCount > 0)
+                parts.Add($"{result.ErrorsCount} failed.");
+            ShowTransientStatus(string.Join(" ", parts));
+            if (result.ErrorsCount > 0)
+                ShowTransientStatus(string.Join("; ", result.Errors), StatusBarSeverity.Error);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to copy clips to folders.");
+            ShowTransientStatus($"Error copying clips to folders: {ex.Message}");
         }
     }
 

@@ -519,8 +519,9 @@
                                         Spacing="8">
                                 <Button Content="Export as EDL" Padding="12,4" IsEnabled="False"
                                     ToolTip.Tip="Export the linked clips as an Edit Decision List (EDL). Coming soon."/>
-                                <Button Content="Copy to Folders" Padding="12,4" IsEnabled="False"
-                                    ToolTip.Tip="Copy linked clips into folders. Coming soon."/>
+                                <Button x:Name="CopyToFoldersBtn" Content="Copy to Folders" Padding="12,4"
+                                    ToolTip.Tip="Copy linked clips into folders, one per shot."
+                                    Command="{Binding CopyToFoldersCommand}"/>
                             </StackPanel>
                         </Grid>
 
