@@ -517,8 +517,29 @@
                                         Orientation="Horizontal"
                                         HorizontalAlignment="Right"
                                         Spacing="8">
-                                <Button Content="Export as EDL" Padding="12,4" IsEnabled="False"
-                                    ToolTip.Tip="Export the linked clips as an Edit Decision List (EDL). Coming soon."/>
+                                <!-- Export actions are condensed into a single Export dropdown button.
+                                     The flyout lists the implemented project formats; unimplemented or
+                                     gated formats (Resolve .drb) are shown but disabled. Copy to Folders
+                                     stays a separate, standalone button below. -->
+                                <DropDownButton x:Name="ExportBtn"
+                                                Content="Export"
+                                                Padding="12,4"
+                                                MinHeight="0"
+                                                IsEnabled="{Binding ProjectBar.IsProjectOpen}"
+                                                ToolTip.Tip="Export the project's shots.">
+                                    <DropDownButton.Flyout>
+                                        <MenuFlyout>
+                                            <MenuItem Header="Export to Shotlink Bin Manifest (.json)"
+                                                      Click="OnExportShotlinkBinClicked"/>
+                                            <MenuItem Header="Export to Folder Tree"
+                                                      Click="OnExportFolderTreeClicked"/>
+                                            <Separator/>
+                                            <MenuItem Header="Export to XML" IsEnabled="False"/>
+                                            <MenuItem Header="Export to AAF" IsEnabled="False"/>
+                                            <MenuItem Header="Export to EDL" IsEnabled="False"/>
+                                        </MenuFlyout>
+                                    </DropDownButton.Flyout>
+                                </DropDownButton>
                                 <Button x:Name="CopyToFoldersBtn" Content="Copy to Folders" Padding="12,4"
                                     ToolTip.Tip="Copy linked clips into folders, one per shot."
                                     Command="{Binding CopyToFoldersCommand}"/>

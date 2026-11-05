@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Shotlink.Core.Database;
 using Shotlink.Core.Projects;
+using Shotlink.Core.Projects.Export;
 using Shotlink.Core.Services;
 
 namespace Shotlink.Core.DependencyInjection;
@@ -35,6 +36,14 @@ public static class ServiceCollectionExtensions
 
         // Clip copying for "Copy to Folders" is stateless; a singleton keeps a single shared instance.
         services.AddSingleton<ClipFolderExporter>();
+
+        // Format-neutral project exporters. Each is a stateless singleton resolved by the UI from
+        // IEnumerable<IProjectFormatExporter> so the dropdown can enumerate every available format.
+        // The Shotlink JSON bin manifest is the recommended primary format; the folder tree is the
+        // zero-risk fallback. The Resolve (.drb) exporter is a gated stub that fails fast.
+        services.AddSingleton<IProjectFormatExporter, ShotlinkBinManifestExporter>();
+        services.AddSingleton<IProjectFormatExporter, FolderTreeExporter>();
+        services.AddSingleton<IProjectFormatExporter, ResolveBinExporter>();
 
         // The file scanner is stateless and thread-safe; a singleton keeps a single shared instance.
         services.AddSingleton<IFileScannerService, FileScannerService>();

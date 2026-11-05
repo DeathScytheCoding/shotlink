@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Shotlink.Core.Projects;
+using Shotlink.Core.Projects.Export;
 using Shotlink.Core.ViewModels;
 using Shotlink.Desktop.Views.Dialogs;
 using System;
@@ -17,6 +18,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System.ComponentModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Shotlink.Desktop;
@@ -171,6 +173,98 @@ public partial class MainWindow : Window
         }
 
         return result;
+    }
+
+    // --- Project format export (UI-specific: the dropdown menu items live on the Transfer page;
+    // the SaveFileDialog/FolderPicker logic lives here, in the Desktop layer, so Core stays UI-free) ---
+
+    // Chooses the destination for the given exporter (a save-file dialog for file formats, a folder
+    // picker for the folder tree), then runs the Core TransferPaneViewModel.ExportAsync against the
+    // active project's store. The Core view model loads the shots and delegates to the selected
+    // IProjectFormatExporter. Reports success/failure through the transient status bar.
+    private async Task ExportWithFormatAsync(MainWindowViewModel vm, IProjectFormatExporter exporter)
+    {
+        string? destination = null;
+        try
+        {
+            if (exporter.SupportsSaveDialog)
+            {
+                var topLevel = TopLevel.GetTopLevel(this);
+                if (topLevel is null) return;
+                var picker = new FilePickerSaveOptions
+                {
+                    Title = $"Export to {exporter.Name}",
+                    DefaultExtension = exporter.DefaultExtension.TrimStart('.'),
+                    SuggestedFileName = "Export" + exporter.DefaultExtension,
+                };
+                var saved = await topLevel.StorageProvider.SaveFilePickerAsync(picker);
+                if (saved is null)
+                    return; // user cancelled
+                destination = saved.Path.LocalPath;
+            }
+            else
+            {
+                var topLevel = TopLevel.GetTopLevel(this);
+                if (topLevel is null) return;
+                var folders = await topLevel.StorageProvider.OpenFolderPickerAsync(
+                    new FolderPickerOpenOptions { AllowMultiple = false, Title = $"Export {exporter.Name} to" });
+                if (folders is not { Count: > 0 })
+                    return; // user cancelled
+                destination = folders[0].Path.LocalPath;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return; // picker dismissed
+        }
+        catch (Exception ex)
+        {
+            vm.ShowTransientStatus($"Could not choose export location: {ex.Message}", StatusBarSeverity.Error);
+            return;
+        }
+
+        if (destination is null)
+            return;
+
+        // Run the export off the UI thread. The Core view model uses asynchronous EF Core APIs, so
+        // Task.Run keeps the UI responsive. Progress<int> captures the UI SynchronizationContext, so
+        // its reports on the UI thread update the bound status message.
+        var exportTask = Task.Run(() => vm.TransferPane.ExportAsync(exporter, destination, CancellationToken.None));
+
+        try
+        {
+            await exportTask;
+        }
+        catch (Exception ex)
+        {
+            vm.ShowTransientStatus($"Export failed: {ex.Message}", StatusBarSeverity.Error);
+        }
+    }
+
+    // Export to Shotlink Bin Manifest (.json). File format, so a save-file dialog is shown.
+    private async void OnExportShotlinkBinClicked(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+        var exporter = vm.TransferPane.AvailableFormats.FirstOrDefault(e => e is ShotlinkBinManifestExporter);
+        if (exporter is null)
+        {
+            vm.ShowTransientStatus("Shotlink Bin Manifest export is not available.");
+            return;
+        }
+        await ExportWithFormatAsync(vm, exporter);
+    }
+
+    // Export to Folder Tree. Folder format, so a folder picker is shown.
+    private async void OnExportFolderTreeClicked(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+        var exporter = vm.TransferPane.AvailableFormats.FirstOrDefault(e => e is FolderTreeExporter);
+        if (exporter is null)
+        {
+            vm.ShowTransientStatus("Folder Tree export is not available.");
+            return;
+        }
+        await ExportWithFormatAsync(vm, exporter);
     }
 
     // --- Media file picker (UI-specific: requires the top-level StorageProvider) ---

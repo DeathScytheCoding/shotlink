@@ -264,6 +264,97 @@ uses `TestDatabase`, `NullLogger`, real `ProductionContext`):
   duration/resolution/codec/file size, the two buttons are disabled, and the empty-state text
   appears when no shot is selected.
 
+## 5. Media bin export (Transfer page dropdown)
+
+The Transfer page's right-pane toolbar carries an **Export** action. This documents the export
+dropdown that ships with the Transfer page.
+
+### 5.1 UI control (`MainWindow.axaml` Transfer tab, lines 524–542)
+
+A single [`DropDownButton`](src/Shotlink.Desktop/MainWindow.axaml:524) named `ExportBtn` in the
+right-pane toolbar (Row 1, Grid.Column=1, right-aligned). `IsEnabled` is bound to
+`ProjectBar.IsProjectOpen`, so the dropdown is disabled until a project is open:
+```xml
+<DropDownButton x:Name="ExportBtn" Content="Export" Padding="12,4" MinHeight="0"
+   IsEnabled="{Binding ProjectBar.IsProjectOpen}" ToolTip.Tip="Export the project's shots.">
+   <DropDownButton.Flyout>
+       <MenuFlyout>
+           <MenuItem Header="Export to Shotlink Bin Manifest (.json)"
+                     Click="OnExportShotlinkBinClicked"/>
+           <MenuItem Header="Export to Folder Tree"
+                     Click="OnExportFolderTreeClicked"/>
+           <Separator/>
+           <MenuItem Header="Export to XML" IsEnabled="False"/>
+           <MenuItem Header="Export to AAF" IsEnabled="False"/>
+           <MenuItem Header="Export to EDL" IsEnabled="False"/>
+       </MenuFlyout>
+   </DropDownButton.Flyout>
+</DropDownButton>
+```
+- `MenuFlyout` (not `ContextMenu`) per `PROJECT_CONTEXT.md` (AVLN3000).
+- **Copy to Folders** remains a separate, standalone `Button` below the dropdown (`CopyToFoldersBtn`,
+ `Command="{Binding CopyToFoldersCommand}"`); it is NOT part of the dropdown and is unaffected by
+ this export work.
+
+### 5.2 Available formats
+
+| Menu item | Format | Status | Notes |
+|-----------|--------|--------|-------|
+| Export to Shotlink Bin Manifest (.json) | Custom Shotlink JSON bin manifest | **Implemented** | Recommended primary format. File format. |
+| Export to Folder Tree | Per-shot folder tree (clips copied) | **Implemented** | Lowest-risk, Resolve-compatible via "Add Folder to Media Pool". Folder format. |
+| Export to XML | — | Disabled placeholder | No XML exporter exists. |
+| Export to AAF | AAF | Disabled placeholder | AAF cannot produce shot bins in Resolve without a timeline (see `plans/transfer-aaf-export.md`). |
+| Export to EDL | EDL | Disabled placeholder | No EDL exporter exists. |
+| (Resolve Bin (.drb)) | Native Resolve bin | Gated stub | Implemented as `ResolveBinExporter`, fails fast with `NotSupportedException`; not shown in the dropdown. See `plans/resolve-drb-export.md`. |
+
+The implemented formats share the format-neutral `IProjectFormatExporter` interface; XML, AAF, and
+EDL are never wired because no exporter produces them.
+
+### 5.3 Shot → bin → clip model
+
+Every format consumes the same format-neutral model (`src/Shotlink.Core/Projects/Export/`):
+- `ExportableShot` — one shot, emitted as **one bin**. `Name` becomes the bin name; `Order` is the
+ per-shot order; `Clips` is the ordered list of linked clips. A shot with zero clips is still
+ emitted (empty `Clips`) so empty shots stay reportable.
+- `ExportableClip` — one linked `FileEntry`, carrying the resolved absolute path, `IsMissing` flag,
+ and metadata (duration, width/height, codec, file size).
+- `ExportQuery.LoadShotsAsync` loads this model from the active store: a short-lived
+ `ProductionContext`, `AsNoTracking()`, each shot's `ShotClips.OrderBy(Order).Include(FileEntry)`,
+ paths resolved via `PathResolver`, shots in creation order, missing media flagged (never skipped).
+
+**No timeline/sequence types exist in the Core model.** The model only describes named bins and the
+external media references they point at, so no exporter can accidentally introduce a timeline. This
+is the structural guarantee behind the "no timeline" requirement.
+
+### 5.4 Data flow (Desktop drives, Core stays UI-independent)
+
+```
+User taps ExportBtn → selects a format (MenuItem.Click)
+ → MainWindow.axaml.cs: ExportWithFormatAsync(vm, exporter)
+     → save-file dialog (file formats) or folder picker (folder tree) via StorageProvider
+     → Task.Run: vm.TransferPane.ExportAsync(exporter, destination, ct)
+         → Core: ExportQuery.LoadShotsAsync(DbOptions, ProjectRoot, ct)  → List<ExportableShot>
+         → Core: exporter.ExportAsync(shots, destination, ct, progress) → ProjectExportResult
+ → MainWindowViewModel.ShowTransientStatus surfaces the summary
+```
+- `TransferPaneViewModel.AvailableFormats` is populated from `IEnumerable<IProjectFormatExporter>`
+ resolved via the injected `IServiceProvider`; the code-behind selects the exporter by type
+ (`ShotlinkBinManifestExporter` / `FolderTreeExporter`).
+- `TransferPaneViewModel.ExportAsync` runs all DB work on a short-lived `ProductionContext`; missing
+ media is reported (count + messages), never fatal; per-item failures logged via `ILogger`.
+
+### 5.5 Manual validation steps
+1. Build (`dotnet build Shotlink.slnx`, expect 0 warnings / 0 errors) and run
+  (`dotnet run --project src/Shotlink.Desktop`).
+2. Open a project; link clips to several shots, including an empty shot and a shot whose media is
+  missing/moved.
+3. Transfer tab → Export dropdown → **Shotlink Bin Manifest (.json)** → save the file.
+4. Inspect the JSON: one bin per shot, correct clip names/paths, `missing` flags correct, **no
+  timeline/sequence nodes**.
+5. Repeat with **Folder Tree**; verify a per-shot folder tree is written.
+6. Confirm the dropdown renders via `MenuFlyout` (no AVLN3000), the disabled items stay disabled,
+  and drag-from-clip still works.
+
 ## Landmines (from `PROJECT_CONTEXT.md`)
 - The right-pane `UserControl` must declare `InverseBoolToVis` in its own `<UserControl.Resources>`
   (the shared `ShotListPane` already does this; replicate it) so the empty-state `IsVisible`

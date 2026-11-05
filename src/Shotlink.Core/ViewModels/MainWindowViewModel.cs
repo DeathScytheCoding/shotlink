@@ -175,7 +175,8 @@ public partial class MainWindowViewModel : BaseViewModel
         ShotList = new ShotListViewModel(dbOptions, shotListLogger, projectService);
         FolderBrowser = new FolderBrowserViewModel(serviceProvider, folderBrowserLogger);
         ProjectBar = new ProjectBarViewModel(projectService, projectBarLogger);
-        TransferPane = new TransferPaneViewModel(dbOptions, transferPaneLogger, pathResolver);
+        TransferPane = new TransferPaneViewModel(dbOptions, transferPaneLogger, pathResolver, serviceProvider);
+        TransferPane.ProjectRoot = _projectService.ActiveProject?.ProjectRoot;
 
         // Keep the shot list pointed at the active project's store and refresh the title.
         _projectService.ProjectChanged += OnProjectChanged;
