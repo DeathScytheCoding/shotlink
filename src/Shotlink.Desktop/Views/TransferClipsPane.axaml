@@ -25,15 +25,20 @@
                 <ListBox.Styles><Style Selector="ListBoxItem"><Setter Property="Padding" Value="8,6"/></Style></ListBox.Styles>
                 <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="vm:TransferClipViewModel">
-                        <StackPanel Spacing="4">
-                            <TextBlock Text="{Binding FileName}" FontWeight="SemiBold" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
-                            <StackPanel Orientation="Horizontal" Spacing="12" Opacity="0.75">
-                                <TextBlock Text="{Binding DurationText}"/>
-                                <TextBlock Text="{Binding ResolutionText}"/>
-                                <TextBlock Text="{Binding CodecText}"/>
-                                <TextBlock Text="{Binding FileSizeText}"/>
+                        <Border Background="Transparent" Padding="8,6"
+                                PointerPressed="Row_PointerPressed"
+                                PointerMoved="Row_PointerMoved"
+                                PointerReleased="Row_PointerReleased">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{Binding FileName}" FontWeight="SemiBold" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
+                                <StackPanel Orientation="Horizontal" Spacing="12" Opacity="0.75">
+                                    <TextBlock Text="{Binding DurationText}"/>
+                                    <TextBlock Text="{Binding ResolutionText}"/>
+                                    <TextBlock Text="{Binding CodecText}"/>
+                                    <TextBlock Text="{Binding FileSizeText}"/>
+                                </StackPanel>
                             </StackPanel>
-                        </StackPanel>
+                        </Border>
                     </DataTemplate>
                 </ListBox.ItemTemplate>
             </ListBox>

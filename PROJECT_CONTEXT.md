@@ -1,48 +1,54 @@
-> Last updated: 2026-11-03 (12:20 UTC)
-> Session: Transfer page implementation completed — build 0/0, 163 tests passing
+> Last updated: 2026-11-04
+> Session: Planning native file drag and drop from Transfer page
 > Branch: `feature/transfer-page` (working from `e:/Software Projects/shotlink`)
 
 ## What's In Progress
 
-Nothing outstanding. The Transfer page is implemented, built, and tested.
+Planning implementation of native file drag and drop from each attached clip in the Transfer page's right pane. The actionable implementation plan is `plans/transfer-page-drag-drop.md`.
 
 ## Current State
 
-- Transfer page — fully implemented per `plans/transfer-page.md`, build 0/0, 163 tests passing.
+- Transfer page UI and clip list are implemented per `plans/transfer-page.md`.
+- Transfer list currently exposes clip names and metadata, but not a project-resolved file path or missing-file state for dragging.
+- Drag and drop is not implemented yet.
+- Implementation target: drag a present clip as its original Windows file to Explorer, DaVinci Resolve's Media Pool, or another file-accepting app. Allow Copy only. Skip missing files, including files removed after the list loaded.
+- Plan: `plans/transfer-page-drag-drop.md` (implementation steps, files, API guidance, tests, and manual acceptance checks).
 
 ## Recent Decisions
 
-- **Transfer page data approach:** dedicated `TransferPaneViewModel` (Core) that queries `ShotClips`→`FileEntry` ordered by `Order`, rather than binding to the shared `ShotListViewModel`'s already-loaded `LinkedClips`. Rationale: richer per-clip fields (duration, resolution, codec, file size) that `LinkedClip` (only `ClipId` + `FileName`) does not expose.
-- **Transfer page layout:** reuse the existing shared `ShotListPane` on the left (identical to the Shot page); new `TransferClipsPane` user control on the right. No new code-behind handlers — buttons stay disabled placeholders.
-- **Width normalization dropped entirely** — user decision to not pursue matching Shot page editor width to Link page Media Files pane.
+- **Drag payload:** use Avalonia 12 native file transfer (`DataFormat.File` containing an `IStorageFile`) so external apps receive the original file, not an app-specific object or path string.
+- **Drag effect:** advertise `DragDropEffects.Copy` only.
+- **Missing media:** keep the clip visible but skip drag when its project-resolved file is missing; recheck file existence immediately before starting the drag.
+- **Gesture:** start only after the pointer travels 5 device-independent pixels from the row press; normal click continues to select the clip.
+- **Resolve target:** manual validation target is DaVinci Resolve's Media Pool. Acceptance is determined by Resolve receiving the file there; arbitrary drop locations inside Resolve may reject it.
 
 ## Landmines
 
-- **`PROJECT_CONTEXT.md` bullet points contain `=======` lines that collide with the `apply_diff` separator. Rewrite it with `write_to_file` when editing (do NOT use `apply_diff`).**
-- **`AvaloniaPropertyChangedEventArgs`** on this Avalonia build has no `PropertyId` — refresh the maximize glyph unconditionally.
-- **`apply_diff` is unreliable** — silently fails and can leave partial edits. Prefer `git checkout -- <file>` then `write_to_file` when a target file has been touched.
-- **CSV `DropDownButton.Flyout` needs a `MenuFlyout`, not `ContextMenu`** (AVLN3000).
-- **CSV header heuristic requires exactly 3 columns.**
-- **Import `DropDownButton` is taller than the Add `Button`** (Fluent `MinHeight=32`) — fixed with `MinHeight="0"` on `ImportButton`.
-- **Right-pane `TransferClipsPane` must declare `InverseBoolToVis` in its own `<UserControl.Resources>`** (mirrors `ShotListPane`) so the empty-state `IsVisible` binding resolves.
-- **Core must not reference Desktop** — `TransferPaneViewModel`/`TransferClipViewModel` pre-format strings in the ctor (no `DisplayConverters`); keep the short-lived `DbContext` pattern; no-throw on DB errors (log + clear), matching `ShotListViewModel`.
-- **`TransferPaneViewModel` uses a mutable `_dbOptions` field** (mirrors `ShotListViewModel`, not readonly) so `DbOptions` can be re-pointed on project change.
-- **`TransferClipViewModel.FormatFileSize` mirrors `FileSizeToTextConverter`** — array `{ "B", "KB", "MB", "GB", "TB" }`, `"0.##"` format, 1024 thresholds. Do NOT use an interleaved `"KBMBGBTB"` string (produces wrong labels).
-- **`DurationToTextConverter` uses `@"mm\:ss"`** — sub-hour durations render as `"00:59"` (zero-padded hour), not `"0:59"`.
+- `PROJECT_CONTEXT.md` bullet points contain `=======` lines that collide with the `apply_diff` separator. Rewrite it with `write_to_file` when editing (do NOT use `apply_diff`).
+- `AvaloniaPropertyChangedEventArgs` on this Avalonia build has no `PropertyId` — refresh the maximize glyph unconditionally.
+- `apply_diff` is unreliable — silently fails and can leave partial edits. Prefer `git checkout -- <file>` then `write_to_file` the whole file if a targeted diff fails.
+- CSV `DropDownButton.Flyout` needs a `MenuFlyout`, not `ContextMenu` (AVLN3000).
+- CSV header heuristic requires exactly 3 columns.
+- Import `DropDownButton` is taller than the Add `Button` (Fluent `MinHeight=32`) — fixed with `MinHeight="0"` on `ImportButton`.
+- Right-pane `TransferClipsPane` must declare `InverseBoolToVis` in its own `<UserControl.Resources>` so the empty-state `IsVisible` binding resolves.
+- Core must not reference Desktop/Avalonia. `TransferPaneViewModel` and `TransferClipViewModel` stay UI-independent; use short-lived `ProductionContext` instances and log/clear on load errors.
+- `TransferPaneViewModel.DbOptions` is mutable and re-pointed on project changes.
+- `FileEntry.IsMissing(projectRoot)` and `PathResolver` resolve project relative hints with absolute path fallback. Transfer drag must use that resolved path and check availability at drag time.
+- Avalonia 12 uses `DataTransfer`/`DataTransferItem`/`DataFormat`, not legacy drag examples based on `IDataObject` or `DataFormats`. `DoDragDropAsync` needs the original `PointerPressedEventArgs`.
 
 ## Resume Here
 
-The Transfer page is complete. No resume steps needed unless a follow-up task arises.
+Implement the steps in `plans/transfer-page-drag-drop.md` in order. Start by adding resolved path/missing state to the transfer clip model and passing the active project root through all pane reloads. Then add the Desktop row gesture and native file drag payload. Finish with the listed tests, build, Explorer check, and DaVinci Resolve Media Pool check.
 
 ## Completed
 
-- **Page navigation** (per `plans/page-navigation.md`), **Shot page editor** (per `plans/shot-page-editor.md`), **CSV import** (per `plans/csv-import.md`) — all implemented and verified.
-- **Transfer page** (per `plans/transfer-page.md`) — implemented, built 0/0, 163 tests passing.
+- Page navigation (`plans/page-navigation.md`), Shot page editor (`plans/shot-page-editor.md`), CSV import (`plans/csv-import.md`), and Transfer page (`plans/transfer-page.md`) are implemented.
+- Previous repository state before this follow-up reported a successful build and 163 passing tests. The drag and drop work described above is planned and not yet implemented or verified.
 
 ## Environment & Setup
 
 - .NET 10, EF Core 9 (Sqlite 9.0.0), Avalonia 12.1.3, CommunityToolkit.Mvvm 8.4.2.
-- Build: `dotnet build Shotlink.slnx` (solution is `.slnx`, not `.sln`). Test: `dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj` (163 tests, all passing).
+- Build: `dotnet build Shotlink.slnx` (solution is `.slnx`, not `.sln`). Test: `dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj`.
 - SQLite CVE-2025-6965 patch: `SQLitePCLRaw.lib.e_sqlite3 3.50.3` native-only swap (in csproj).
 - Global tool needed for migrations: `dotnet-ef` (installed 10.0.13).
 - DB lives at `%APPDATA%/Shotlink/shotlink.db`; created lazily via `MigrateAsync`.

@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Shotlink.Core.Entities;
 using Shotlink.Core.Logging;
+using Shotlink.Core.Projects;
 using Shotlink.Core.Services;
 
 namespace Shotlink.Core.ViewModels;
@@ -20,17 +21,27 @@ public partial class TransferPaneViewModel : BaseViewModel
 {
     private DbContextOptions<ProductionContext> _dbOptions = null!;
     private readonly ILogger<TransferPaneViewModel> _logger;
+    private readonly PathResolver _pathResolver;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TransferPaneViewModel"/> class.
     /// </summary>
     /// <param name="dbOptions">The active store's context options. Re-pointed on project change.</param>
     /// <param name="logger">Diagnostic logger for load failures.</param>
-    public TransferPaneViewModel(DbContextOptions<ProductionContext> dbOptions, ILogger<TransferPaneViewModel> logger)
+    /// <param name="pathResolver">
+    /// Stateless resolver that maps a <see cref="FileEntry"/> path to an absolute location. Shared
+    /// via DI; do not construct a second path-resolution implementation.
+    /// </param>
+    public TransferPaneViewModel(
+        DbContextOptions<ProductionContext> dbOptions,
+        ILogger<TransferPaneViewModel> logger,
+        PathResolver pathResolver)
     {
         _dbOptions = dbOptions;
         _logger = logger;
+        _pathResolver = pathResolver;
     }
+
 
     /// <summary>
     /// Gets or sets the current active store's context options. Re-pointed by
@@ -66,12 +77,19 @@ public partial class TransferPaneViewModel : BaseViewModel
     public bool ShowNoClipsHint => HasShot && !HasClips;
 
     /// <summary>
-    /// Loads the clips linked to <paramref name="shot"/>, ordered by their link <c>Order</c>. When
-    /// <paramref name="shot"/> is <c>null</c> the pane is cleared into the "select a shot" empty
-    /// state. Failures are logged and cleared rather than thrown.
+    /// Loads the clips linked to <paramref name="shot"/>, ordered by their link <c>Order</c>. Each
+    /// clip records the absolute media path resolved from the project root so the Desktop layer can
+    /// offer the original file as a drag payload and skip missing media. When <paramref name="shot"/>
+    /// is <c>null</c> the pane is cleared into the "select a shot" empty state. Failures are logged
+    /// and cleared rather than thrown.
     /// </summary>
     /// <param name="shot">The selected shot, or <c>null</c> to clear the pane.</param>
-    public async Task LoadForSelectedShotAsync(ShotItemViewModel? shot)
+    /// <param name="projectRoot">
+    /// The active project's directory used as the base for resolving relative media hints. Null/empty
+    /// for an unsaved session; <see cref="Projects.PathResolver"/> then falls back to the stored
+    /// absolute <see cref="Shotlink.Core.Entities.FileEntry.FilePath"/>.
+    /// </param>
+    public async Task LoadForSelectedShotAsync(ShotItemViewModel? shot, string? projectRoot)
     {
         try
         {
@@ -97,7 +115,7 @@ public partial class TransferPaneViewModel : BaseViewModel
             {
                 if (link.FileEntry is { } fe)
                 {
-                    Clips.Add(new TransferClipViewModel(fe));
+                    Clips.Add(new TransferClipViewModel(fe, _pathResolver.Resolve(fe, projectRoot)));
                 }
             }
 

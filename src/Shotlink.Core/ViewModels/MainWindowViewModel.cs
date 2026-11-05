@@ -24,6 +24,7 @@ public partial class MainWindowViewModel : BaseViewModel
     private readonly DbContextOptions<ProductionContext> _dbOptions;
     private readonly IProjectService _projectService;
     private readonly ILogger<MainWindowViewModel> _logger;
+    private readonly Projects.PathResolver _pathResolver;
 
     /// <summary>
     /// Gets or sets the active project's display name, shown in the window title.
@@ -156,15 +157,17 @@ public partial class MainWindowViewModel : BaseViewModel
         ILogger<ShotListViewModel> shotListLogger,
         ILogger<FolderBrowserViewModel> folderBrowserLogger,
         ILogger<ProjectBarViewModel> projectBarLogger,
-        ILogger<TransferPaneViewModel> transferPaneLogger)
+        ILogger<TransferPaneViewModel> transferPaneLogger,
+        Projects.PathResolver pathResolver)
     {
         _dbOptions = dbOptions;
         _projectService = projectService;
         _logger = logger;
+        _pathResolver = pathResolver;
         ShotList = new ShotListViewModel(dbOptions, shotListLogger, projectService);
         FolderBrowser = new FolderBrowserViewModel(serviceProvider, folderBrowserLogger);
         ProjectBar = new ProjectBarViewModel(projectService, projectBarLogger);
-        TransferPane = new TransferPaneViewModel(dbOptions, transferPaneLogger);
+        TransferPane = new TransferPaneViewModel(dbOptions, transferPaneLogger, pathResolver);
 
         // Keep the shot list pointed at the active project's store and refresh the title.
         _projectService.ProjectChanged += OnProjectChanged;
@@ -200,7 +203,7 @@ public partial class MainWindowViewModel : BaseViewModel
     private async void OnShotListSelectionChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(ShotList.SelectedShot))
-            await TransferPane.LoadForSelectedShotAsync(ShotList.SelectedShot);
+            await TransferPane.LoadForSelectedShotAsync(ShotList.SelectedShot, ProjectRoot);
     }
 
     /// <summary>
@@ -287,8 +290,9 @@ public partial class MainWindowViewModel : BaseViewModel
         TransferPane.DbOptions = session?.Options ?? _dbOptions;
         await SetProjectSessionAsync(session);
 
-        // Reflect the clips for the currently selected shot in the transfer pane.
-        await TransferPane.LoadForSelectedShotAsync(ShotList.SelectedShot);
+        // Reflect the clips for the currently selected shot in the transfer pane. ProjectRoot was
+        // assigned above, so the reload resolves relative media hints against the new project.
+        await TransferPane.LoadForSelectedShotAsync(ShotList.SelectedShot, ProjectRoot);
     }
 
     /// <summary>

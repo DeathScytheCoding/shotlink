@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Shotlink.Core.Entities;
+using Shotlink.Core.Projects;
 
 namespace Shotlink.Core.ViewModels;
 
@@ -15,6 +16,19 @@ public partial class TransferClipViewModel : BaseViewModel
     /// <summary>The <see cref="FileEntry"/> identity of this clip, so a future export/copy can map back.</summary>
     public Guid ClipId { get; }
 
+    /// <summary>
+    /// The absolute path to the clip's media file, resolved from the file entry's relative hint and
+    /// project root (or the stored absolute path fallback). Used to offer the original file as a
+    /// drag payload; empty when the path cannot be resolved.
+    /// </summary>
+    public string ResolvedFilePath { get; }
+
+    /// <summary>
+    /// Whether the resolved media file currently exists on disk. <c>true</c> means the clip is
+    /// missing or was moved; the transfer drag must skip it.
+    /// </summary>
+    public bool IsMissing { get; }
+
     [ObservableProperty] private string _fileName;
     [ObservableProperty] private string _durationText;   // "mm:ss" / "h:mm:ss" / "Unknown"
     [ObservableProperty] private string _resolutionText; // "1920x1080" / "Unknown"
@@ -23,11 +37,17 @@ public partial class TransferClipViewModel : BaseViewModel
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TransferClipViewModel"/> class, pre-formatting
-    /// the <paramref name="entry"/>'s metadata for display.
+    /// the <paramref name="entry"/>'s metadata for display and recording the resolved media path.
     /// </summary>
-    public TransferClipViewModel(FileEntry entry)
+    /// <param name="entry">The file entry backing this clip.</param>
+    /// <param name="resolution">
+    /// The resolved media location and whether it exists, produced by <see cref="Projects.PathResolver"/>.
+    /// </param>
+    public TransferClipViewModel(FileEntry entry, Projects.PathResolution resolution)
     {
         ClipId = entry.Id;
+        ResolvedFilePath = resolution.ResolvedPath;
+        IsMissing = !resolution.Exists;
         FileName = entry.FileName;
         DurationText = FormatDuration(entry.Duration);
         ResolutionText = FormatResolution(entry.Width, entry.Height);

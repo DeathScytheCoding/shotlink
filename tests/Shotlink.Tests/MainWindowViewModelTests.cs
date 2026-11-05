@@ -37,7 +37,8 @@ public class MainWindowViewModelTests
             NullLogger<ShotListViewModel>.Instance,
             NullLogger<FolderBrowserViewModel>.Instance,
             NullLogger<ProjectBarViewModel>.Instance,
-            NullLogger<TransferPaneViewModel>.Instance);
+            NullLogger<TransferPaneViewModel>.Instance,
+            new PathResolver());
    }
 
     [Fact]
