@@ -263,4 +263,33 @@ public sealed class ClipFolderExporterTests : IDisposable
         Assert.True(File.Exists(Path.Combine(dest, "Export", "A_01", "A_01_clipB.mp4")));
         Assert.True(File.Exists(Path.Combine(dest, "Export", "B_02", "B_02_clip.mp4")));
     }
+
+    private sealed class RecordingProgress : IProgress<int>
+    {
+        private readonly List<int> _values;
+
+        public RecordingProgress(List<int> values) => _values = values;
+
+        public void Report(int value) => _values.Add(value);
+    }
+
+    [Fact]
+    public async Task ExportAsync_ReportsProgressToCompletion()
+    {
+        var projectPath = Path.Combine(_tempDir, "project.shotlink");
+        var (options, _, _) = SeedProject(projectPath);
+
+        var dest = Path.Combine(_tempDir, "out");
+        var reported = new List<int>();
+        var progress = new RecordingProgress(reported);
+
+        var result = await NewExporter().ExportAsync(
+            options, dest, "Export", CancellationToken.None, progress);
+
+        // Every seeded clip copied, and progress advanced from 0% to 100%.
+        Assert.Equal(4, result.CopiedCount);
+        Assert.Equal(0, reported.Min());
+        Assert.Equal(100, reported.Max());
+        Assert.Contains(100, reported);
+    }
 }

@@ -138,7 +138,39 @@ public partial class MainWindow : Window
         if (dialog.Result is not { } choice)
             return null!;
         var (title, folder) = choice;
-        return await exporter.ExportAsync(vm.TransferPane.DbOptions, folder, title);
+
+        var progressDialog = new Views.Dialogs.CopyToFoldersProgressDialog();
+        var progress = new Progress<int>(percent => progressDialog.ReportProgress(percent));
+
+        // Run the copy off the UI thread. The Core exporter uses synchronous EF Core queries and
+        // file operations, so running it here keeps the UI responsive and lets the progress dialog
+        // update as each clip is copied. Progress<int> captures the UI SynchronizationContext, so
+        // ReportProgress runs on the UI thread even though the export runs on a background thread.
+        var exportTask = Task.Run(() => exporter.ExportAsync(
+            vm.TransferPane.DbOptions, folder, title,
+            progressDialog.CancellationToken, progress));
+
+        // Show the progress dialog without blocking the UI thread, so progress reports can be
+        // marshalled back and displayed while the copy runs.
+        progressDialog.Show(this);
+
+        ClipExportResult result;
+        try
+        {
+            result = await exportTask;
+        }
+        catch (OperationCanceledException)
+        {
+            // User cancelled; the Core command treats null as a no-op.
+            return null!;
+        }
+        finally
+        {
+            // Close the dialog as soon as the copy finishes (or is cancelled).
+            progressDialog.Close();
+        }
+
+        return result;
     }
 
     // --- Media file picker (UI-specific: requires the top-level StorageProvider) ---

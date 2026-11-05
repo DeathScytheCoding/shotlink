@@ -55,7 +55,8 @@ public sealed class ClipFolderExporter
         DbContextOptions<ProductionContext> options,
         string destinationFolder,
         string title,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IProgress<int>? progress = null)
     {
         // Normalize the destination root so trailing separators do not create empty path segments.
         var destinationRoot = Path.GetFullPath(destinationFolder.TrimEnd(
@@ -76,6 +77,16 @@ public sealed class ClipFolderExporter
         await using var context = new ProductionContext(options);
         var shots = await context.Shots.AsNoTracking().ToListAsync(cancellationToken);
 
+        // Total work items is the number of clip links across all shots. Missing links still count
+        // as work so the progress bar advances even when a clip's media is absent.
+        var totalClips = await context.ShotClips.CountAsync(cancellationToken);
+
+        // Track processed links so the progress dialog can advance toward completion.
+        var processed = 0;
+
+        // Report an initial 0% so the progress control is visible immediately.
+        ReportProgress(progress, 0, totalClips);
+
         foreach (var shot in shots)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -95,6 +106,8 @@ public sealed class ClipFolderExporter
                 if (fileEntry is null)
                 {
                     missing++;
+                    processed++;
+                    ReportProgress(progress, processed, totalClips);
                     continue;
                 }
 
@@ -102,6 +115,8 @@ public sealed class ClipFolderExporter
                 if (!resolution.Exists)
                 {
                     missing++;
+                    processed++;
+                    ReportProgress(progress, processed, totalClips);
                     continue;
                 }
 
@@ -116,8 +131,14 @@ public sealed class ClipFolderExporter
                     errors.Add(FormatError(shot, ex));
                     _logger.LogError(ex, "Failed to copy clip for shot {ShotId}.", shot.Id);
                 }
+
+                processed++;
+                ReportProgress(progress, processed, totalClips);
             }
         }
+
+        // Ensure the progress bar shows completion even when there were no clips to process.
+        ReportProgress(progress, totalClips, totalClips);
 
         return new ClipExportResult
         {
@@ -259,6 +280,19 @@ public sealed class ClipFolderExporter
     {
         foreach (var c in Path.GetInvalidFileNameChars())
             name = name.Replace(c, '_');
-        return name.Trim('.', ' ');
+            return name.Trim('.', ' ');
+        }
+    
+        /// <summary>
+        /// Reports progress as a percentage (0-100) of processed clip links. No-op when no progress
+        /// sink is supplied or when the total work is unknown.
+        /// </summary>
+        private static void ReportProgress(IProgress<int>? progress, int processed, int total)
+        {
+            if (progress is null || total <= 0)
+                return;
+    
+            var percent = Math.Clamp((processed * 100) / total, 0, 100);
+            progress.Report(percent);
+        }
     }
-}
