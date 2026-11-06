@@ -12,7 +12,7 @@ Implementation of native DaVinci Resolve bin (`.drb`) export from the Transfer p
 - Transfer page Export dropdown currently offers **Shotlink Bin Manifest (.json)** and **Folder Tree**. XML, AAF, and EDL are disabled placeholders. Native Resolve `.drb` export is not wired into the menu yet.
 - `ResolveBinExporter` remains a registered Core DI stub that throws `NotSupportedException`; replace it with the template-based writer described in `plans/resolve-drb-export.md`.
 - DaVinci Resolve Studio 21.1.1 is available for manual/API integration validation. The current Resolve project was used for temporary tests; test bins were removed after each run.
-- Reverse-engineering artifacts and proven fixtures are in `misc/`: the original `Shotlink Clips 1.drb`, successful root rename (`test-export.drb`), path fixture (`path-validation.drb`), alternate media fixture (`changed-path-validation.drb`), rewritten path test (`rewritten-path-test2.drb`), cloned clip test (`duplicated-clip-test2.drb`), and third shot-bin test (`third-shot-test.drb`). Scratch/failed variants may also be present; use only the successful artifacts named in the plan.
+- The supplied `misc/Shotlink Clips 1.drb` is the retained Resolve 21.1.1 template. Temporary test archives and payload dumps created during reverse engineering were removed after the findings were recorded in `plans/resolve-drb-export.md`.
 
 ## Recent Decisions
 
@@ -34,7 +34,7 @@ Implementation of native DaVinci Resolve bin (`.drb`) export from the Transfer p
 - **Do not clone XML with regex.** Nested `<Element>` nodes caused an incomplete clip clone. Use `XmlDocument.ImportNode` or equivalent and operate on direct `MediaVec/Element/Sm2MpVideoClip` nodes.
 - **Record identity:** assign fresh GUIDs to cloned `DbId` attributes and `UniqueMediaPoolItemId` values; update each clip `MpFolder` to its output shot-bin `DbId`. Keep a bin's parent `MpFolder` pointing to the output root bin. The successful tests establish this outer-record remapping pattern.
 - **Path payload:** never raw-replace bytes in the compressed `.drb`. Decompress Zstandard payload, mutate the path/name fields, update both encoded UTF-8 name lengths when needed, recompress, and update the outer length. Preserve all other opaque bytes. Automated tests should include paths/filenames whose encoded lengths change and Unicode names.
-- **Media templates:** retain complete Resolve-authored clip subtrees and metadata. Different codecs/containers have different metadata; do not reuse an MP4 template for all media types without validation. The MP4 and WebM fixtures are in `misc/`.
+- **Media templates:** retain complete Resolve-authored clip subtrees and metadata. Different codecs/containers have different metadata; do not reuse an MP4 template for all media types without validation. Temporary MP4/WebM test fixtures were removed; their verified findings and supported-media constraints are recorded in `plans/resolve-drb-export.md`.
 - **ZIP tree:** child-bin XML entries use numbered path components such as `000_Shot 1/MpFolder.xml`; emit all hierarchy entries and consistent parent references. The `Folder.Export` scripting API did not preserve the full tree in the control test.
 - **Filename contract:** the chosen save-file base name must determine both the `.drb` filename and top-level bin name; shot names form child bins. Ensure `.drb` is appended exactly once.
 - **Avalonia export dropdown:** use `MenuFlyout`, not `ContextMenu` (AVLN3000). Keep current drag-and-drop behavior intact.
@@ -58,3 +58,4 @@ Implement `plans/resolve-drb-export.md` in order: add a versioned Resolve 21.1.1
 - SQLite native patch: `SQLitePCLRaw.lib.e_sqlite3 3.50.3` in the Core project file.
 - EF migrations use `dotnet-ef`; the repository reports version 10.0.13 installed.
 - DB lives at `%APPDATA%/Shotlink/shotlink.db`; it is initialized lazily through `MigrateAsync`.
+
