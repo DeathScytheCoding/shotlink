@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--DbAppVer="21.1.1.0010" DbPrjVer="17"-->
+<Sm2MpFolder DbId="957172a2-5806-4731-9886-72a1b1294ffa">
+ <FieldsBlob>00000002000000738128b52ffd20b94d0300c2071319b0a559030cc3b0122dd9c0822ac9ee468d58fee44446d15a0ae6e05a54c979db644150d3409ac6f4b26c13aca77a4453f5a22ddb96c7f6dc2bd5d34c4bd6548b29caae8407fc880f1f0a810a0052c8a2554784bbada641415458b1169a03327cf3deadf302</FieldsBlob>
+ <Name>Shotlink Clips 1</Name>
+ <MpFolder>e5009686-1352-42e7-a882-73c1eb7686d3</MpFolder>
+ <UniqueMediaPoolItemId>f7db88e1-71b6-4c13-94db-fcab353e8bdf</UniqueMediaPoolItemId>
+ <MediaVec/>
+ <MediaPool>ca47680f-f257-4812-b717-009903c4ead2</MediaPool>
+ <Folded>true</Folded>
+ <ColorTag>FOLDER_COLOR_NONE</ColorTag>
+ <LockSysId/>
+ <DbSavedTime>0</DbSavedTime>
+</Sm2MpFolder>

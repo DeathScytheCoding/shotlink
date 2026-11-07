@@ -39,8 +39,7 @@ public static class ServiceCollectionExtensions
 
         // Format-neutral project exporters. Each is a stateless singleton resolved by the UI from
         // IEnumerable<IProjectFormatExporter> so the dropdown can enumerate every available format.
-        // The Shotlink JSON bin manifest is the recommended primary format; the folder tree is the
-        // zero-risk fallback. The Resolve (.drb) exporter is a gated stub that fails fast.
+        // These include the Shotlink JSON manifest, folder tree, and Resolve 21.1.1 bin archive.
         services.AddSingleton<IProjectFormatExporter, ShotlinkBinManifestExporter>();
         services.AddSingleton<IProjectFormatExporter, FolderTreeExporter>();
         services.AddSingleton<IProjectFormatExporter, ResolveBinExporter>();

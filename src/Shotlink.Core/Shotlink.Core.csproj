@@ -20,6 +20,17 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.0" />
+    <!-- Zstandard codec for Resolve clip <Clip> payloads. The video/audio Clip blobs are
+         Zstd frames; ZstdSharp.Port is a managed, cross-platform port so Core stays dependency-free. -->
+    <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Versioned Resolve 21.1.1 .drb template. Embedded so published app builds don't depend on
+         the repository misc folder. Logical name is stable so ResolveDrbTemplateProvider can open it. -->
+    <EmbeddedResource Include="Resources\Resolve\21.1.1\ShotlinkTemplate.drb">
+      <LogicalName>Shotlink.Core.Resources.Resolve.21.1.1.ShotlinkTemplate.drb</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
   <ItemGroup>

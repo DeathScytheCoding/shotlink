@@ -196,6 +196,16 @@ public partial class MainWindow : Window
                     Title = $"Export to {exporter.Name}",
                     DefaultExtension = exporter.DefaultExtension.TrimStart('.'),
                     SuggestedFileName = "Export" + exporter.DefaultExtension,
+                    ShowOverwritePrompt = true,
+                    FileTypeChoices = exporter is ResolveBinExporter
+                        ? new[]
+                        {
+                            new FilePickerFileType("DaVinci Resolve Bin")
+                            {
+                                Patterns = new[] { "*.drb" },
+                            },
+                        }
+                        : null,
                 };
                 var saved = await topLevel.StorageProvider.SaveFilePickerAsync(picker);
                 if (saved is null)
@@ -234,6 +244,14 @@ public partial class MainWindow : Window
         try
         {
             await exportTask;
+            var summary = vm.TransferPane.ExportSummary;
+            if (!string.IsNullOrWhiteSpace(summary))
+            {
+                var severity = summary.StartsWith("Export failed:", StringComparison.Ordinal)
+                    ? StatusBarSeverity.Error
+                    : StatusBarSeverity.Normal;
+                vm.ShowTransientStatus(summary, severity);
+            }
         }
         catch (Exception ex)
         {
@@ -264,6 +282,20 @@ public partial class MainWindow : Window
             vm.ShowTransientStatus("Folder Tree export is not available.");
             return;
         }
+        await ExportWithFormatAsync(vm, exporter);
+    }
+
+    // Export a native DaVinci Resolve bin. The save-file base name also becomes the top-level bin name.
+    private async void OnExportResolveBinsClicked(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+        var exporter = vm.TransferPane.AvailableFormats.FirstOrDefault(e => e is ResolveBinExporter);
+        if (exporter is null)
+        {
+            vm.ShowTransientStatus("Resolve Bins export is not available.", StatusBarSeverity.Error);
+            return;
+        }
+
         await ExportWithFormatAsync(vm, exporter);
     }
 

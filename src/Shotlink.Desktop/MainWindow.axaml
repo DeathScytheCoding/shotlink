@@ -518,9 +518,7 @@
                                         HorizontalAlignment="Right"
                                         Spacing="8">
                                 <!-- Export actions are condensed into a single Export dropdown button.
-                                     The flyout lists the implemented project formats; unimplemented or
-                                     gated formats (Resolve .drb) are shown but disabled. Copy to Folders
-                                     stays a separate, standalone button below. -->
+                                     Copy to Folders stays a separate, standalone button below. -->
                                 <DropDownButton x:Name="ExportBtn"
                                                 Content="Export"
                                                 Padding="12,4"
@@ -533,6 +531,8 @@
                                                       Click="OnExportShotlinkBinClicked"/>
                                             <MenuItem Header="Export to Folder Tree"
                                                       Click="OnExportFolderTreeClicked"/>
+                                            <MenuItem Header="Resolve Bins (.drb)"
+                                                      Click="OnExportResolveBinsClicked"/>
                                             <Separator/>
                                             <MenuItem Header="Export to XML" IsEnabled="False"/>
                                             <MenuItem Header="Export to AAF" IsEnabled="False"/>
