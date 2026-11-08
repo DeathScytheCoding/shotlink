@@ -6,14 +6,30 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <RootNamespace>Shotlink.Tests</RootNamespace>
+    <!-- Microsoft.TestPlatform.TestHost.targets (from Microsoft.NET.Test.Sdk) computes this internal
+         property and emits the matching AppContext switch from it, defaulting to 'true' (unless
+         UseUwpTools is set). That makes the test host monitor its parent process, whose OpenProcess
+         handle the sandbox denies (Win32Exception 5), aborting the run. Set it here, before that
+         targets file is imported, so its own emitted value is 'false' instead of the default. The
+         RuntimeHostConfigurationOption below is kept as a belt-and-suspenders duplicate of the same
+         value so the switch is disabled regardless of which item the runtime reads. -->
+    <_MSTestEnableParentProcessQuery>false</_MSTestEnableParentProcessQuery>
   </PropertyGroup>
+
+  <!-- The test host monitors its parent process to raise exit callbacks, which opens a handle to the
+       parent. Under the DSH sandbox that handle access is denied (Win32Exception 5), aborting the run.
+       MSTest.EnableParentProcessQuery skips that operation entirely; it only affects test-host
+       lifecycle monitoring and does not change what the tests assert. -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="MSTest.EnableParentProcessQuery" Value="false" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="coverlet.collector" Version="6.0.4">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.13.0" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="NSubstitute" Version="5.3.0" />
     <PackageReference Include="NSubstitute.Analyzers.CSharp" Version="1.0.17">
       <PrivateAssets>all</PrivateAssets>

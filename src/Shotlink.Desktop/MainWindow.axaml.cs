@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Shotlink.Core.Projects;
+using Shotlink.Core.Projects.Export;
 using Shotlink.Core.ViewModels;
 using Shotlink.Desktop.Views.Dialogs;
 using System;
@@ -17,6 +18,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System.ComponentModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Shotlink.Desktop;
@@ -123,6 +125,165 @@ public partial class MainWindow : Window
 
         // Clearing goes through the same funnel and does not re-arm the timer.
         vm.ShowTransientStatus(string.Empty);
+    }
+
+    // --- Copy to Folders (UI-specific: requires the dialog, which lives in the Desktop layer) ---
+
+    // Opens the "Copy to Folders" dialog and, when confirmed, invokes the Core
+    // <see cref="Shotlink.Core.Projects.ClipFolderExporter"/> against the active project's store.
+    // Returns null when the user cancels; the Core command turns that into a no-op.
+    public async Task<Shotlink.Core.Projects.ClipExportResult> RunCopyToFoldersAsync(
+        Shotlink.Core.Projects.ClipFolderExporter exporter, MainWindowViewModel vm)
+    {
+        var dialog = new Views.Dialogs.CopyToFoldersDialog();
+        await dialog.ShowDialog(this);
+        if (dialog.Result is not { } choice)
+            return null!;
+        var (title, folder) = choice;
+
+        var progressDialog = new Views.Dialogs.CopyToFoldersProgressDialog();
+        var progress = new Progress<int>(percent => progressDialog.ReportProgress(percent));
+
+        // Run the copy off the UI thread. The Core exporter uses synchronous EF Core queries and
+        // file operations, so running it here keeps the UI responsive and lets the progress dialog
+        // update as each clip is copied. Progress<int> captures the UI SynchronizationContext, so
+        // ReportProgress runs on the UI thread even though the export runs on a background thread.
+        var exportTask = Task.Run(() => exporter.ExportAsync(
+            vm.TransferPane.DbOptions, folder, title,
+            progressDialog.CancellationToken, progress));
+
+        // Show the progress dialog without blocking the UI thread, so progress reports can be
+        // marshalled back and displayed while the copy runs.
+        progressDialog.Show(this);
+
+        ClipExportResult result;
+        try
+        {
+            result = await exportTask;
+        }
+        catch (OperationCanceledException)
+        {
+            // User cancelled; the Core command treats null as a no-op.
+            return null!;
+        }
+        finally
+        {
+            // Close the dialog as soon as the copy finishes (or is cancelled).
+            progressDialog.Close();
+        }
+
+        return result;
+    }
+
+    // --- Project format export (UI-specific: the dropdown menu items live on the Transfer page;
+    // the SaveFileDialog/FolderPicker logic lives here, in the Desktop layer, so Core stays UI-free) ---
+
+    // Chooses the destination for the given exporter (a save-file dialog for file formats, a folder
+    // picker for the folder tree), then runs the Core TransferPaneViewModel.ExportAsync against the
+    // active project's store. The Core view model loads the shots and delegates to the selected
+    // IProjectFormatExporter. Reports success/failure through the transient status bar.
+    private async Task ExportWithFormatAsync(MainWindowViewModel vm, IProjectFormatExporter exporter)
+    {
+        string? destination = null;
+        try
+        {
+            if (exporter.SupportsSaveDialog)
+            {
+                var topLevel = TopLevel.GetTopLevel(this);
+                if (topLevel is null) return;
+                var picker = new FilePickerSaveOptions
+                {
+                    Title = $"Export to {exporter.Name}",
+                    DefaultExtension = exporter.DefaultExtension.TrimStart('.'),
+                    SuggestedFileName = "Export" + exporter.DefaultExtension,
+                    ShowOverwritePrompt = true,
+                    FileTypeChoices = exporter is ResolveBinExporter
+                        ? new[]
+                        {
+                            new FilePickerFileType("DaVinci Resolve Bin")
+                            {
+                                Patterns = new[] { "*.drb" },
+                            },
+                        }
+                        : null,
+                };
+                var saved = await topLevel.StorageProvider.SaveFilePickerAsync(picker);
+                if (saved is null)
+                    return; // user cancelled
+                destination = saved.Path.LocalPath;
+            }
+            else
+            {
+                var topLevel = TopLevel.GetTopLevel(this);
+                if (topLevel is null) return;
+                var folders = await topLevel.StorageProvider.OpenFolderPickerAsync(
+                    new FolderPickerOpenOptions { AllowMultiple = false, Title = $"Export {exporter.Name} to" });
+                if (folders is not { Count: > 0 })
+                    return; // user cancelled
+                destination = folders[0].Path.LocalPath;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return; // picker dismissed
+        }
+        catch (Exception ex)
+        {
+            vm.ShowTransientStatus($"Could not choose export location: {ex.Message}", StatusBarSeverity.Error);
+            return;
+        }
+
+        if (destination is null)
+            return;
+
+        // Run the export off the UI thread. The Core view model uses asynchronous EF Core APIs, so
+        // Task.Run keeps the UI responsive. Progress<int> captures the UI SynchronizationContext, so
+        // its reports on the UI thread update the bound status message.
+        var exportTask = Task.Run(() => vm.TransferPane.ExportAsync(exporter, destination, CancellationToken.None));
+
+        try
+        {
+            await exportTask;
+            var summary = vm.TransferPane.ExportSummary;
+            if (!string.IsNullOrWhiteSpace(summary))
+            {
+                var severity = summary.StartsWith("Export failed:", StringComparison.Ordinal)
+                    ? StatusBarSeverity.Error
+                    : StatusBarSeverity.Normal;
+                vm.ShowTransientStatus(summary, severity);
+            }
+        }
+        catch (Exception ex)
+        {
+            vm.ShowTransientStatus($"Export failed: {ex.Message}", StatusBarSeverity.Error);
+        }
+    }
+
+    // Export to Shotlink Bin Manifest (.json). File format, so a save-file dialog is shown.
+    private async void OnExportShotlinkBinClicked(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+        var exporter = vm.TransferPane.AvailableFormats.FirstOrDefault(e => e is ShotlinkBinManifestExporter);
+        if (exporter is null)
+        {
+            vm.ShowTransientStatus("Shotlink Bin Manifest export is not available.");
+            return;
+        }
+        await ExportWithFormatAsync(vm, exporter);
+    }
+
+    // Export a native DaVinci Resolve bin. The save-file base name also becomes the top-level bin name.
+    private async void OnExportResolveBinsClicked(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+        var exporter = vm.TransferPane.AvailableFormats.FirstOrDefault(e => e is ResolveBinExporter);
+        if (exporter is null)
+        {
+            vm.ShowTransientStatus("Resolve Bins export is not available.", StatusBarSeverity.Error);
+            return;
+        }
+
+        await ExportWithFormatAsync(vm, exporter);
     }
 
     // --- Media file picker (UI-specific: requires the top-level StorageProvider) ---

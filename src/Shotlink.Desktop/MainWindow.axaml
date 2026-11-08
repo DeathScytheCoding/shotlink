@@ -488,37 +488,74 @@
 
                 <TabItem Header="Transfer"
                          IsSelected="{Binding SelectedPage, Converter={StaticResource PageToIsSelectedConverter}, ConverterParameter=Transfer}">
-                    <!-- Two columns: left = shared shot list (same pane as the Shot page), right =
-                         clips linked to the selected shot. Selecting a shot in either page updates the
-                         same selection, so the right pane reflects the current selection. -->
-                    <Grid ColumnDefinitions="*,Auto,*">
-                        <Grid Grid.Column="0">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="*"/>
-                            </Grid.RowDefinitions>
+                    <!-- Three-row layout mirroring the other pages: a titles row, a buttons row, then a
+                         shared panes row. Both panes live in equal-width columns so they appear as
+                         identical rectangles with aligned top and bottom edges. Left = shared shot list
+                         (same pane as the Shot page), right = clips linked to the selected shot.
+                         Selecting a shot in either page updates the same selection, so the right pane
+                         reflects the current selection. -->
+                    <Grid RowDefinitions="Auto,Auto,*">
 
-                            <TextBlock Grid.Row="0" Text="Shots" FontSize="16" FontWeight="SemiBold" Margin="8,8,0,0"/>
-
-                            <!-- Shared shot list (bound to the same ShotList view model). -->
-                            <views:ShotListPane Grid.Row="1"
-                                                DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}"/>
+                        <!-- Titles row: "Shots" on the left, "Clips" on the right. -->
+                        <Grid Grid.Row="0" Margin="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="Shots" FontSize="16" FontWeight="SemiBold"/>
+                            <TextBlock Grid.Column="1" Text="Clips" FontSize="16" FontWeight="SemiBold"
+                                       HorizontalAlignment="Right"/>
                         </Grid>
 
-                        <!-- Divider. -->
-                        <Border Grid.Column="1"
-                                Width="1"
-                                VerticalAlignment="Stretch"
-                                Background="{DynamicResource SystemControlBorderBrush}"/>
+                        <!-- Buttons row: the right-pane toolbar (right-aligned) beneath "Clips". -->
+                        <Grid Grid.Row="1" Margin="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="1"
+                                        Orientation="Horizontal"
+                                        HorizontalAlignment="Right"
+                                        Spacing="8">
+                                <!-- Export actions are condensed into a single Export dropdown button.
+                                     Copy to Folders stays a separate, standalone button below. -->
+                                <DropDownButton x:Name="ExportBtn"
+                                                Content="Export"
+                                                Padding="12,4"
+                                                MinHeight="0"
+                                                IsEnabled="{Binding ProjectBar.IsProjectOpen}"
+                                                ToolTip.Tip="Export the project's shots.">
+                                    <DropDownButton.Flyout>
+                                        <MenuFlyout>
+                                            <MenuItem Header="Export to Shotlink Bin Manifest (.json)"
+                                                      Click="OnExportShotlinkBinClicked"/>
+                                            <Separator/>
+                                            <MenuItem Header="Export to XML" IsEnabled="False"/>
+                                            <MenuItem Header="Export to AAF" IsEnabled="False"/>
+                                            <MenuItem Header="Export to EDL" IsEnabled="False"/>
+                                            <MenuItem Header="Resolve Bins (.drb)" IsEnabled="False"/>
+                                        </MenuFlyout>
+                                    </DropDownButton.Flyout>
+                                </DropDownButton>
+                                <Button x:Name="CopyToFoldersBtn" Content="Copy to Folders" Padding="12,4"
+                                    ToolTip.Tip="Copy linked clips into folders, one per shot."
+                                    Command="{Binding CopyToFoldersCommand}"/>
+                            </StackPanel>
+                        </Grid>
 
-                        <!-- Clips linked to the selected shot (right column). Placeholder for now. -->
-                        <Grid Grid.Column="2">
-                            <TextBlock Text="Clips linked to the selected shot"
-                                       TextWrapping="Wrap"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center"
-                                       Opacity="0.5"
-                                       TextAlignment="Center"/>
+                        <!-- Panes row: two equal-width columns so the panes are identical rectangles with
+                             aligned top and bottom edges. -->
+                        <Grid Grid.Row="2" ColumnDefinitions="*,*">
+                            <!-- LEFT: shared shot list (identical to the Shot page's left pane). The
+                                 8px margin matches the right pane so both panes sit flush with the
+                                 same inset and appear as identical rectangles. -->
+                            <views:ShotListPane Grid.Column="0"
+                                Margin="8"
+                                DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}"/>
+
+                            <!-- RIGHT: clips for the selected shot. -->
+                            <views:TransferClipsPane Grid.Column="1"
+                                DataContext="{Binding DataContext.TransferPane, ElementName=RootWindow}"/>
                         </Grid>
                     </Grid>
                 </TabItem>

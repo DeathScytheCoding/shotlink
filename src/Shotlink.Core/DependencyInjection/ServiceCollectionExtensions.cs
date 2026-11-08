@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Shotlink.Core.Database;
 using Shotlink.Core.Projects;
+using Shotlink.Core.Projects.Export;
 using Shotlink.Core.Services;
 
 namespace Shotlink.Core.DependencyInjection;
@@ -32,6 +33,17 @@ public static class ServiceCollectionExtensions
         // Path resolution is stateless and shared; the exporter is used for Save As / temp copies.
         services.AddSingleton<PathResolver>();
         services.AddSingleton<ProjectExporter>();
+
+        // Clip copying for "Copy to Folders" is stateless; a singleton keeps a single shared instance.
+        services.AddSingleton<ClipFolderExporter>();
+
+        // Format-neutral project exporters. Each is a stateless singleton resolved by the UI from
+        // IEnumerable<IProjectFormatExporter> so the dropdown can enumerate every available format.
+        // These include the Shotlink JSON manifest and the Resolve 21.1.1 bin archive.
+        // NOTE: the Folder Tree exporter was intentionally removed from the export menu; its backend
+        // code is deleted, so it is not registered here.
+        services.AddSingleton<IProjectFormatExporter, ShotlinkBinManifestExporter>();
+        services.AddSingleton<IProjectFormatExporter, ResolveBinExporter>();
 
         // The file scanner is stateless and thread-safe; a singleton keeps a single shared instance.
         services.AddSingleton<IFileScannerService, FileScannerService>();

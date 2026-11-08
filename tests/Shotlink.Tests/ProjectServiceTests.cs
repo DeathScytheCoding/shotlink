@@ -35,10 +35,16 @@ public sealed class ProjectServiceTests : IDisposable
         }
     }
 
-    private static ProjectService CreateProjectService(IRecentProjectStore? recentStore = null)
+    private ProjectService CreateProjectService(IRecentProjectStore? recentStore = null)
     {
         var logger = NullLogger<ProjectService>.Instance;
-        recentStore ??= new RecentProjectStore(NullLogger<RecentProjectStore>.Instance);
+        // Give each service its own recent-history store under this test's temp dir so a test's
+        // history never leaks into another's. Without this the store defaults to the global
+        // %APPDATA%/Shotlink/recent-projects.json file, which accumulates entries across every test
+        // (and across runs) and pollutes history assertions. Mirrors RecentProjectStoreTests.
+        recentStore ??= new RecentProjectStore(
+            NullLogger<RecentProjectStore>.Instance,
+            Path.Combine(_tempDir, $"recent-{Guid.NewGuid():N}.json"));
         var exporter = new ProjectExporter(NullLogger<ProjectExporter>.Instance, new PathResolver());
         return new ProjectService(recentStore, logger, exporter, new PathResolver());
     }

@@ -24,6 +24,7 @@ public partial class MainWindowViewModel : BaseViewModel
     private readonly DbContextOptions<ProductionContext> _dbOptions;
     private readonly IProjectService _projectService;
     private readonly ILogger<MainWindowViewModel> _logger;
+    private readonly Projects.PathResolver _pathResolver;
 
     /// <summary>
     /// Gets or sets the active project's display name, shown in the window title.
@@ -62,6 +63,20 @@ public partial class MainWindowViewModel : BaseViewModel
       /// to this view model so there is a single source of truth.
       /// </summary>
       public ProjectBarViewModel ProjectBar { get; }
+
+      /// <summary>
+      /// Gets the transfer page's right-pane view model that lists the clips linked to the selected
+      /// shot. Composed here like the other panels so it follows the active project's store.
+      /// </summary>
+      public TransferPaneViewModel TransferPane { get; }
+
+      /// <summary>
+      /// Gets or sets a Desktop-layer handler that opens the "Copy to Folders" dialog and invokes the
+      /// Core <see cref="Projects.ClipFolderExporter"/>. Core cannot reference Avalonia, so the dialog
+      /// entry point is supplied by the Desktop layer via this delegate. Null when the command cannot
+      /// run (no Desktop wiring), in which case <see cref="CopyToFoldersAsync"/> reports "Not available."
+      /// </summary>
+      public Func<Task<Projects.ClipExportResult>>? CopyToFoldersHandler { get; set; }
 
       /// <summary>
       /// Gets or sets a value indicating whether a project is currently open.
@@ -149,14 +164,19 @@ public partial class MainWindowViewModel : BaseViewModel
         ILogger<MainWindowViewModel> logger,
         ILogger<ShotListViewModel> shotListLogger,
         ILogger<FolderBrowserViewModel> folderBrowserLogger,
-        ILogger<ProjectBarViewModel> projectBarLogger)
+        ILogger<ProjectBarViewModel> projectBarLogger,
+        ILogger<TransferPaneViewModel> transferPaneLogger,
+        Projects.PathResolver pathResolver)
     {
         _dbOptions = dbOptions;
         _projectService = projectService;
         _logger = logger;
+        _pathResolver = pathResolver;
         ShotList = new ShotListViewModel(dbOptions, shotListLogger, projectService);
         FolderBrowser = new FolderBrowserViewModel(serviceProvider, folderBrowserLogger);
         ProjectBar = new ProjectBarViewModel(projectService, projectBarLogger);
+        TransferPane = new TransferPaneViewModel(dbOptions, transferPaneLogger, pathResolver, serviceProvider);
+        TransferPane.ProjectRoot = _projectService.ActiveProject?.ProjectRoot;
 
         // Keep the shot list pointed at the active project's store and refresh the title.
         _projectService.ProjectChanged += OnProjectChanged;
@@ -180,6 +200,19 @@ public partial class MainWindowViewModel : BaseViewModel
         // Refresh the Link Clip enabled state whenever either panel selection changes.
         ShotList.PropertyChanged += OnPanelSelectionChanged;
         FolderBrowser.PropertyChanged += OnPanelSelectionChanged;
+
+        // Keep the transfer pane's clip list in sync when the selected shot changes.
+        ShotList.PropertyChanged += OnShotListSelectionChanged;
+    }
+
+    /// <summary>
+    /// Keeps the transfer pane's clip list in sync when the selected shot changes. Fire-and-forget
+    /// async work (like <see cref="OnProjectChanged"/>) since the query is filtered to a single shot.
+    /// </summary>
+    private async void OnShotListSelectionChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ShotList.SelectedShot))
+            await TransferPane.LoadForSelectedShotAsync(ShotList.SelectedShot, ProjectRoot);
     }
 
     /// <summary>
@@ -261,7 +294,14 @@ public partial class MainWindowViewModel : BaseViewModel
         Title = session?.Name ?? "ShotLink";
         ProjectRoot = session?.ProjectRoot;
 
+        // Re-point the transfer pane at the active store so its clip list reflects the current
+        // project, mirroring how the shot list re-points its store.
+        TransferPane.DbOptions = session?.Options ?? _dbOptions;
         await SetProjectSessionAsync(session);
+
+        // Reflect the clips for the currently selected shot in the transfer pane. ProjectRoot was
+        // assigned above, so the reload resolves relative media hints against the new project.
+        await TransferPane.LoadForSelectedShotAsync(ShotList.SelectedShot, ProjectRoot);
     }
 
     /// <summary>
@@ -289,6 +329,50 @@ public partial class MainWindowViewModel : BaseViewModel
         {
             _logger.LogError(ex, "Failed to link clip {ClipId} to shot {ShotId}.", fileEntry.Id, shot.ShotId);
             ShowTransientStatus($"Error linking clip: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Copies the linked clips of every shot in the active project into a titled folder tree. The
+    /// dialog entry point lives in the Desktop layer (Core cannot reference Avalonia), so the actual
+    /// copy is delegated to the assigned <see cref="CopyToFoldersHandler"/>. Returns without action
+    /// when no project is open or when the Desktop handler is not wired.
+    /// </summary>
+    [RelayCommand]
+    private async Task CopyToFoldersAsync()
+    {
+        if (_projectService.ActiveProject?.Options is null)
+        {
+            ShowTransientStatus("Open a project before copying clips to folders.");
+            return;
+        }
+
+        try
+        {
+            var result = CopyToFoldersHandler is null
+                ? null
+                : await CopyToFoldersHandler();
+            if (result is null)
+                return; // user cancelled
+
+            var parts = new List<string>
+            {
+                $"Copied {result.CopiedCount} clip{(result.CopiedCount == 1 ? "" : "s")} to {result.DestinationFolder}.",
+            };
+            if (result.MissingCount > 0)
+                parts.Add($"{result.MissingCount} missing.");
+            if (result.CollisionsCount > 0)
+                parts.Add($"{result.CollisionsCount} clip(s) shared a name and were saved with a distinct name.");
+            if (result.ErrorsCount > 0)
+                parts.Add($"{result.ErrorsCount} failed.");
+            ShowTransientStatus(string.Join(" ", parts));
+            if (result.ErrorsCount > 0)
+                ShowTransientStatus(string.Join("; ", result.Errors), StatusBarSeverity.Error);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to copy clips to folders.");
+            ShowTransientStatus($"Error copying clips to folders: {ex.Message}");
         }
     }
 
