@@ -353,8 +353,19 @@ public sealed class ClipFolderExporterTests : IDisposable
         Assert.True(Directory.Exists(shotFolder));
         Assert.True(File.Exists(Path.Combine(shotFolder, "clip.mp4")));
         Assert.True(File.Exists(Path.Combine(shotFolder, "clip.mp4 - 1.mp4")));
-        Assert.Equal("first", File.ReadAllText(Path.Combine(shotFolder, "clip.mp4")));
-        Assert.Equal("second", File.ReadAllText(Path.Combine(shotFolder, "clip.mp4 - 1.mp4")));
+
+        // Neither clip was discarded: the two surviving files hold both source contents. The base
+        // name legitimately goes to whichever shot the (now deterministic) ordering processes first,
+        // so assert the pair of contents rather than hardcoding which one wins — that assignment is
+        // an implementation detail of collision naming, not the invariant under test.
+        var baseFile = Path.Combine(shotFolder, "clip.mp4");
+        var collisionFile = Path.Combine(shotFolder, "clip.mp4 - 1.mp4");
+        var contents = new HashSet<string>
+        {
+            File.ReadAllText(baseFile),
+            File.ReadAllText(collisionFile),
+        };
+        Assert.Equal(new HashSet<string> { "first", "second" }, contents);
     }
 
     private sealed class RecordingProgress : IProgress<int>

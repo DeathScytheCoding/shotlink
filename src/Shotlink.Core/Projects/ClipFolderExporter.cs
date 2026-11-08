@@ -82,7 +82,14 @@ public sealed class ClipFolderExporter
         var projectRoot = ProjectRootOf(options);
 
         await using var context = new ProductionContext(options);
-        var shots = await context.Shots.AsNoTracking().ToListAsync(cancellationToken);
+
+        // Order shots deterministically by their id. When two shots sanitize to the same subfolder
+        // (or a shot links two clips sharing a basename), the collision handler assigns the base
+        // filename to whichever clip is copied first. Without a stable order the query returns rows
+        // in an unspecified sequence, so exports would not be reproducible run to run.
+        var shots = await context.Shots.AsNoTracking()
+            .OrderBy(s => s.Id)
+            .ToListAsync(cancellationToken);
 
         // Total work items is the number of clip links across all shots. Missing links still count
         // as work so the progress bar advances even when a clip's media is absent.
