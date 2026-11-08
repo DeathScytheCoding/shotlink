@@ -15,6 +15,13 @@ public sealed class ClipExportResult
     /// <summary>The number of linked clips skipped because their source media was missing.</summary>
     public int MissingCount { get; init; }
 
+    /// <summary>
+    /// The number of clips whose destination basename already held a copied clip. Each such clip
+    /// was written to a collision-safe, distinct path rather than overwriting the earlier clip, so
+    /// no clip is discarded — this counts the ones that needed a renamed destination.
+    /// </summary>
+    public int CollisionsCount { get; init; }
+
     /// <summary>The number of clips that failed to copy for a reason other than missing media.</summary>
     public int ErrorsCount { get; init; }
 

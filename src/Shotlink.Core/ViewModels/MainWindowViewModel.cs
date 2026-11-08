@@ -361,6 +361,8 @@ public partial class MainWindowViewModel : BaseViewModel
             };
             if (result.MissingCount > 0)
                 parts.Add($"{result.MissingCount} missing.");
+            if (result.CollisionsCount > 0)
+                parts.Add($"{result.CollisionsCount} clip(s) shared a name and were saved with a distinct name.");
             if (result.ErrorsCount > 0)
                 parts.Add($"{result.ErrorsCount} failed.");
             ShowTransientStatus(string.Join(" ", parts));

@@ -201,6 +201,55 @@ public sealed class ShotlinkBinManifestExporterTests : IDisposable
         Assert.Contains(100, reported);
     }
 
+    [Fact]
+    public async Task ExportAsync_ReplacesExistingManifest_WithNewContent()
+    {
+        // Exporting over an existing manifest must replace it with the new content, not leave the
+        // stale file or append to it.
+        var projectPath = Path.Combine(_tempDir, "project.shotlink");
+        var (options, _, _) = SeedProject(projectPath);
+        var shots = await ExportQuery.LoadShotsAsync(options, null, CancellationToken.None);
+
+        var dest = Path.Combine(_tempDir, "out.json");
+        File.WriteAllText(dest, "{\"stale\":true}");
+
+        var exporter = new ShotlinkBinManifestExporter(NullLogger<ShotlinkBinManifestExporter>.Instance);
+        await exporter.ExportAsync(shots, dest, CancellationToken.None);
+
+        var json = File.ReadAllText(dest);
+        Assert.Contains("shotlinkBinManifest", json);
+        Assert.DoesNotContain("stale", json);
+    }
+
+    [Fact]
+    public async Task ExportAsync_PreservesPreviousManifest_WhenWriteFails()
+    {
+        // A pre-existing manifest is the last good export. Hold an exclusive handle on it so the
+        // destination cannot be replaced, forcing the write to fail. The previous file must be left
+        // intact rather than truncated into invalid JSON.
+        var projectPath = Path.Combine(_tempDir, "project.shotlink");
+        var (options, _, _) = SeedProject(projectPath);
+        var shots = await ExportQuery.LoadShotsAsync(options, null, CancellationToken.None);
+
+        var dest = Path.Combine(_tempDir, "out.json");
+        const string previous = "{\"previous\":\"preserve me\"}";
+        File.WriteAllText(dest, previous);
+
+        using var handle = new FileStream(dest, FileMode.Open, FileAccess.Read, FileShare.Read);
+
+        var exporter = new ShotlinkBinManifestExporter(NullLogger<ShotlinkBinManifestExporter>.Instance);
+        await Assert.ThrowsAnyAsync<Exception>(
+            () => exporter.ExportAsync(shots, dest, CancellationToken.None));
+
+        // The previous manifest survived untouched; no truncated/invalid file was left behind.
+        Assert.Equal(previous, File.ReadAllText(dest));
+
+        // The failed temp file was cleaned up, leaving only the preserved manifest.
+        var dir = Path.GetDirectoryName(dest)!;
+        var temps = Directory.GetFiles(dir, "*.tmp-*");
+        Assert.Empty(temps);
+    }
+
     private sealed class RecordingProgress : IProgress<int>
     {
         private readonly List<int> _values;

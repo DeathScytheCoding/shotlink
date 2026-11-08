@@ -39,9 +39,10 @@ public static class ServiceCollectionExtensions
 
         // Format-neutral project exporters. Each is a stateless singleton resolved by the UI from
         // IEnumerable<IProjectFormatExporter> so the dropdown can enumerate every available format.
-        // These include the Shotlink JSON manifest, folder tree, and Resolve 21.1.1 bin archive.
+        // These include the Shotlink JSON manifest and the Resolve 21.1.1 bin archive.
+        // NOTE: the Folder Tree exporter was intentionally removed from the export menu; its backend
+        // code is deleted, so it is not registered here.
         services.AddSingleton<IProjectFormatExporter, ShotlinkBinManifestExporter>();
-        services.AddSingleton<IProjectFormatExporter, FolderTreeExporter>();
         services.AddSingleton<IProjectFormatExporter, ResolveBinExporter>();
 
         // The file scanner is stateless and thread-safe; a singleton keeps a single shared instance.

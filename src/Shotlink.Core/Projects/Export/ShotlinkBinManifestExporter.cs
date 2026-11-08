@@ -81,12 +81,37 @@ public sealed class ShotlinkBinManifestExporter : IProjectFormatExporter
 
         var document = BuildDocument(shots, _projectService);
 
-        // Persist the whole artifact in a single write so a partial file is never left behind.
-        var directory = Path.GetDirectoryName(Path.GetFullPath(destinationPath));
-        if (!string.IsNullOrWhiteSpace(directory))
-            Directory.CreateDirectory(directory);
+        var destinationFullPath = Path.GetFullPath(destinationPath);
+        var directory = Path.GetDirectoryName(destinationFullPath);
+        // GetDirectoryName returns null only when a path has no directory component, which cannot
+        // happen for an absolute path from GetFullPath. Fall back to the current directory so the
+        // temp file (and the null check above) always resolve to a concrete, non-null folder.
+        if (string.IsNullOrWhiteSpace(directory))
+            directory = Directory.GetCurrentDirectory();
+        Directory.CreateDirectory(directory);
 
-        await File.WriteAllTextAsync(destinationPath, document, cancellationToken);
+        // Write to a uniquely named temp file in the destination directory, then replace the
+        // destination only after the write fully succeeds. Overwriting the manifest in place would
+        // truncate it before the write completes, so a disk/IO failure could destroy the previous
+        // export and leave invalid JSON — even though the overwrite prompt promised to preserve it.
+        // On any failure the temp file is deleted and the existing manifest is left untouched.
+        var tempPath = Path.Combine(directory, Path.GetFileName(destinationFullPath) + ".tmp-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            await File.WriteAllTextAsync(tempPath, document, cancellationToken);
+
+            // Replace the destination (new or existing) atomically only once the temp file is complete.
+            File.Move(tempPath, destinationFullPath, overwrite: true);
+            tempPath = string.Empty; // ownership transferred; nothing to clean up
+        }
+        finally
+        {
+            if (!string.IsNullOrEmpty(tempPath))
+            {
+                try { File.Delete(tempPath); }
+                catch { /* Best-effort cleanup of a failed temp file; the destination is already intact. */ }
+            }
+        }
 
         // Report completion only when the write actually succeeded.
         ReportProgress(progress, 100);

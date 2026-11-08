@@ -264,6 +264,99 @@ public sealed class ClipFolderExporterTests : IDisposable
         Assert.True(File.Exists(Path.Combine(dest, "Export", "B_02", "B_02_clip.mp4")));
     }
 
+    [Fact]
+    public async Task ExportAsync_DoesNotDiscardClipsThatShareABasename()
+    {
+        // Two distinct media files that share a basename but live at different absolute paths are
+        // separate FileEntry identities. Copying both into the same shot folder must not let the
+        // second overwrite (and discard) the first.
+        var mediaDir = Path.GetFullPath(Path.Combine(_tempDir, "media_collision"));
+        Directory.CreateDirectory(mediaDir);
+
+        var first = Path.Combine(mediaDir, "shared.mp4");
+        var second = Path.Combine(mediaDir, "shared_source.mp4");
+        File.WriteAllText(first, "first bytes");
+        File.WriteAllText(second, "second bytes");
+
+        var projectPath = Path.Combine(_tempDir, "collision.shotlink");
+        var options = NewOptions(projectPath);
+        using var ctx = new ProductionContext(options);
+        ctx.Database.Migrate();
+
+        var shot = new Shot { Name = "A_01" };
+        ctx.Shots.Add(shot);
+        ctx.SaveChanges();
+
+        // Both clips link the same shot and share the basename "shared.mp4", but their stored paths
+        // differ, so they are distinct identities that resolve to the same destination folder.
+        ctx.ShotClips.AddRange(
+            new ShotClip { ShotId = shot.Id, ClipId = AddFileEntry(ctx, "shared.mp4", first).Id, Order = 0 },
+            new ShotClip { ShotId = shot.Id, ClipId = AddFileEntry(ctx, "shared.mp4", second).Id, Order = 1 }
+        );
+        ctx.SaveChanges();
+
+        var dest = Path.Combine(_tempDir, "out");
+        var result = await NewExporter().ExportAsync(options, dest, "Export");
+
+        // Both clips are copied (none discarded) and exactly one needed a collision-safe name.
+        Assert.Equal(2, result.CopiedCount);
+        Assert.Equal(1, result.CollisionsCount);
+        Assert.Equal(0, result.MissingCount);
+        Assert.Equal(0, result.ErrorsCount);
+
+        var shotFolder = Path.Combine(dest, "Export", "A_01");
+        // The two destinations are distinct and each keeps its own source content.
+        Assert.True(File.Exists(Path.Combine(shotFolder, "shared.mp4")));
+        Assert.True(File.Exists(Path.Combine(shotFolder, "shared.mp4 - 1.mp4")));
+        Assert.Equal("first bytes", File.ReadAllText(Path.Combine(shotFolder, "shared.mp4")));
+        Assert.Equal("second bytes", File.ReadAllText(Path.Combine(shotFolder, "shared.mp4 - 1.mp4")));
+    }
+
+    [Fact]
+    public async Task ExportAsync_DoesNotDiscardClipsWhenShotsSanitizeToTheSameFolder()
+    {
+        // Two shots whose names sanitize to the same subfolder ("A:B" and "A?B" both become "A_B").
+        // Their clips share a basename, so without collision handling the second copy overwrites and
+        // discards the first.
+        var mediaDir = Path.GetFullPath(Path.Combine(_tempDir, "media_sanitize"));
+        Directory.CreateDirectory(mediaDir);
+
+        var first = Path.Combine(mediaDir, "clip.mp4");
+        var second = Path.Combine(mediaDir, "clip_source.mp4");
+        File.WriteAllText(first, "first");
+        File.WriteAllText(second, "second");
+
+        var projectPath = Path.Combine(_tempDir, "sanitize.shotlink");
+        var options = NewOptions(projectPath);
+        using var ctx = new ProductionContext(options);
+        ctx.Database.Migrate();
+
+        var shot1 = new Shot { Name = "A:B" };
+        var shot2 = new Shot { Name = "A?B" };
+        ctx.Shots.AddRange(shot1, shot2);
+        ctx.SaveChanges();
+
+        ctx.ShotClips.AddRange(
+            new ShotClip { ShotId = shot1.Id, ClipId = AddFileEntry(ctx, "clip.mp4", first).Id, Order = 0 },
+            new ShotClip { ShotId = shot2.Id, ClipId = AddFileEntry(ctx, "clip.mp4", second).Id, Order = 0 }
+        );
+        ctx.SaveChanges();
+
+        var dest = Path.Combine(_tempDir, "out");
+        var result = await NewExporter().ExportAsync(options, dest, "Export");
+
+        Assert.Equal(2, result.CopiedCount);
+        Assert.Equal(1, result.CollisionsCount);
+
+        // Both shots collapsed into one sanitized subfolder, and both clips survived there.
+        var shotFolder = Path.Combine(dest, "Export", "A_B");
+        Assert.True(Directory.Exists(shotFolder));
+        Assert.True(File.Exists(Path.Combine(shotFolder, "clip.mp4")));
+        Assert.True(File.Exists(Path.Combine(shotFolder, "clip.mp4 - 1.mp4")));
+        Assert.Equal("first", File.ReadAllText(Path.Combine(shotFolder, "clip.mp4")));
+        Assert.Equal("second", File.ReadAllText(Path.Combine(shotFolder, "clip.mp4 - 1.mp4")));
+    }
+
     private sealed class RecordingProgress : IProgress<int>
     {
         private readonly List<int> _values;

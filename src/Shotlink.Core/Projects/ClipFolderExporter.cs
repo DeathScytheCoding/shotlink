@@ -70,6 +70,13 @@ public sealed class ClipFolderExporter
         var copied = 0;
         var missing = 0;
 
+        // Two distinct clips can resolve to the same destination: a shot linking two files with the
+        // same basename, or two shots whose names sanitize to the same subfolder. Without collision
+        // handling the second File.Copy overwrites the first (overwrite: true) and silently discards
+        // it while still counting both as copied. Track collisions so the summary can report them and
+        // ResolveCollisionSafeDestination writes each to a distinct path instead of overwriting.
+        var collisions = 0;
+
         // The project root locates relative media hints. When it cannot be determined (an unsaved
         // session), null lets the resolver fall back to each entry's stored absolute path.
         var projectRoot = ProjectRootOf(options);
@@ -122,7 +129,22 @@ public sealed class ClipFolderExporter
 
                 try
                 {
-                    var destination = Path.Combine(shotFolder, Path.GetFileName(resolution.ResolvedPath));
+                    // The destination name is the clip's stored name (FileEntry.FileName), not the
+                    // physical source file's basename. Two distinct clips can share a clip name while
+                    // living at different paths; deriving from the source path would name them
+                    // differently and never surface the collision. Deriving from the clip name makes
+                    // the collision handler fire, so both clips survive under distinct paths.
+                    var fileName = fileEntry.FileName;
+                    var plainDestination = Path.Combine(shotFolder, fileName);
+
+                    // Two clips can target the same destination: two clips with the same clip name,
+                    // or two shots whose names sanitized to the same subfolder. ResolveCollisionSafeDestination
+                    // never returns an existing path, so overwrite: true here cannot clobber a differently
+                    // sourced clip — distinct FileEntry identities stay distinct on disk.
+                    var destination = ResolveCollisionSafeDestination(shotFolder, fileName);
+                    if (!destination.Equals(plainDestination, StringComparison.OrdinalIgnoreCase))
+                        collisions++;
+
                     File.Copy(resolution.ResolvedPath, destination, overwrite: true);
                     copied++;
                 }
@@ -145,6 +167,7 @@ public sealed class ClipFolderExporter
             DestinationFolder = titleFolder,
             CopiedCount = copied,
             MissingCount = missing,
+            CollisionsCount = collisions,
             ErrorsCount = errors.Count,
             Errors = errors,
         };
@@ -256,6 +279,40 @@ public sealed class ClipFolderExporter
         {
             var next = Path.Combine(destinationRoot, $"{title} - {index}");
             if (!Directory.Exists(next))
+                return next;
+            index++;
+        }
+    }
+
+    /// <summary>
+    /// Resolves a copy destination inside <paramref name="folder"/> for <paramref name="fileName"/>
+    /// that does not clobber a file already copied in this run. The plain
+    /// <c><paramref name="folder"/>/<paramref name="fileName"/></c> is returned when it is free; when
+    /// a file of that name already exists a <c> - 1</c>, <c> - 2</c>, ... suffix is appended to the
+    /// base name (preserving the extension) until a free name is found.
+    ///
+    /// This is what keeps two distinct clips from discarding each other: a shot that links two files
+    /// with the same basename, or two shots whose names sanitized to the same subfolder, each write
+    /// to a distinct path instead of the second <c>File.Copy</c> overwriting the first. The returned
+    /// path never matches an existing file, so the caller's <c>overwrite: true</c> cannot clobber a
+    /// differently sourced clip.
+    /// </summary>
+    private static string ResolveCollisionSafeDestination(string folder, string fileName)
+    {
+        var candidate = Path.Combine(folder, fileName);
+        if (!File.Exists(candidate))
+            return candidate;
+
+        // Append the numeric suffix before the extension so a collision of "clip.mp4" becomes
+        // "clip.mp4 - 1", "clip.mp4 - 2", ... The collision sibling stays visually tied to the
+        // original file while keeping the same extension.
+        var extension = Path.GetExtension(fileName);
+        var index = 1;
+        while (true)
+        {
+            var collisionName = $"{fileName} - {index}{extension}";
+            var next = Path.Combine(folder, collisionName);
+            if (!File.Exists(next))
                 return next;
             index++;
         }

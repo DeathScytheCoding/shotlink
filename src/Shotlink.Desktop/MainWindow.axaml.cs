@@ -272,19 +272,6 @@ public partial class MainWindow : Window
         await ExportWithFormatAsync(vm, exporter);
     }
 
-    // Export to Folder Tree. Folder format, so a folder picker is shown.
-    private async void OnExportFolderTreeClicked(object? sender, RoutedEventArgs e)
-    {
-        if (DataContext is not MainWindowViewModel vm) return;
-        var exporter = vm.TransferPane.AvailableFormats.FirstOrDefault(e => e is FolderTreeExporter);
-        if (exporter is null)
-        {
-            vm.ShowTransientStatus("Folder Tree export is not available.");
-            return;
-        }
-        await ExportWithFormatAsync(vm, exporter);
-    }
-
     // Export a native DaVinci Resolve bin. The save-file base name also becomes the top-level bin name.
     private async void OnExportResolveBinsClicked(object? sender, RoutedEventArgs e)
     {
