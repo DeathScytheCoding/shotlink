@@ -529,14 +529,11 @@
                                         <MenuFlyout>
                                             <MenuItem Header="Export to Shotlink Bin Manifest (.json)"
                                                       Click="OnExportShotlinkBinClicked"/>
-                                            <MenuItem Header="Export to Folder Tree"
-                                                      Click="OnExportFolderTreeClicked"/>
-                                            <MenuItem Header="Resolve Bins (.drb)"
-                                                      Click="OnExportResolveBinsClicked"/>
                                             <Separator/>
                                             <MenuItem Header="Export to XML" IsEnabled="False"/>
                                             <MenuItem Header="Export to AAF" IsEnabled="False"/>
                                             <MenuItem Header="Export to EDL" IsEnabled="False"/>
+                                            <MenuItem Header="Resolve Bins (.drb)" IsEnabled="False"/>
                                         </MenuFlyout>
                                     </DropDownButton.Flyout>
                                 </DropDownButton>

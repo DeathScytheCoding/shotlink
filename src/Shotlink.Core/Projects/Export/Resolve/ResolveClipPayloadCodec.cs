@@ -47,6 +47,13 @@ public sealed class ResolveClipPayloadCodec
     public const byte SecondaryFilenameTag = 0x32;
 
     /// <summary>
+    /// TLV tag for the opaque media blob. Resolve writes the video and audio clip payloads with
+    /// identical <c>0x68</c> blobs, so the exporter reuses the video payload's blob for the audio
+    /// payload.
+    /// </summary>
+    public const byte Blob68Tag = 0x68;
+
+    /// <summary>
     /// Number of leading envelope bytes before the Zstandard frame begins.
     /// </summary>
     public const int EnvelopeHeaderLength = 9;
@@ -101,6 +108,37 @@ public sealed class ResolveClipPayloadCodec
         BinaryWriter.WriteBigEndian(result, 4, newFrame.Length + 1);
 
         return result;
+    }
+
+    /// <summary>
+    /// Decodes a template clip payload and returns the directory path and the primary filename it
+    /// references. Used by tests and diagnostics to confirm what a template clip points at.
+    /// </summary>
+    /// <param name="clipBlob">The clip payload (envelope + Zstd frame).</param>
+    /// <param name="tag">The TLV field tag to extract.</param>
+    /// <returns>The field value bytes, or <c>null</c> if the field is absent.</returns>
+    /// <exception cref="ResolveClipPayloadException">The envelope or frame is malformed.</exception>
+    public byte[]? ExtractField(byte[] clipBlob, byte tag)
+    {
+        ArgumentNullException.ThrowIfNull(clipBlob);
+
+        var (_, _, _, frame) = ParseEnvelope(clipBlob);
+        var body = DecompressFrame(frame);
+
+        var index = 0;
+        while (index + 2 <= body.Length)
+        {
+            var fieldTag = body[index];
+            var declaredLength = body[index + 1];
+            var actualLength = Math.Min(declaredLength, body.Length - (index + 2));
+            if (fieldTag == tag)
+                return body.AsSpan(index + 2, actualLength).ToArray();
+            index += 2 + declaredLength;
+            if (actualLength < declaredLength)
+                break;
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -203,11 +241,12 @@ public sealed class ResolveClipPayloadCodec
         var directory = Path.GetDirectoryName(absolutePath);
         if (string.IsNullOrWhiteSpace(directory))
             throw new ResolveClipPayloadException("Clip path must include a parent directory.");
-        // Resolve serializes Windows drive paths with one leading slash (for example /E:\\Media).
-        var resolveDirectory = directory.Length >= 2 && char.IsLetter(directory[0]) && directory[1] == ':'
-            ? "/" + directory
-            : directory;
-        var pathBytes = Encoding.UTF8.GetBytes(resolveDirectory);
+        // Resolve joins the directory field with the filename with no separator, and the known
+        // Resolve‑authored template stores Windows drive paths without a leading slash
+        // (for example E:\\Media). Write the bare directory so the exported clip resolves exactly
+        // like the template. (DecodePathAndFileName still strips a leading slash defensively when
+        // reading, so both directions tolerate either form.)
+        var pathBytes = Encoding.UTF8.GetBytes(directory);
         var fileName = Path.GetFileName(absolutePath);
         ArgumentNullException.ThrowIfNull(fileName);
         var primaryBytes = Encoding.UTF8.GetBytes(fileName);
@@ -262,6 +301,94 @@ public sealed class ResolveClipPayloadCodec
             throw new ResolveClipPayloadException("Clip payload is missing the required filename field (tag 0x12).");
 
         return result.ToArray();
+    }
+
+    /// <summary>
+    /// Makes an audio clip payload's <c>0x68</c> blob equal to a video clip payload's <c>0x68</c>
+    /// blob. Resolve writes the video and audio clip payloads with identical <c>0x68</c> blobs, but
+    /// the template ships them differing (the audio payload carries extra trailing bytes). This
+    /// rewrites the audio payload's <c>0x68</c> field value to the video's while preserving the
+    /// template's declared length so the exported shape matches what Resolve authored.
+    /// </summary>
+    /// <param name="audioPayload">The rewritten audio clip payload (envelope + Zstd frame).</param>
+    /// <param name="videoPayload">The rewritten video clip payload (envelope + Zstd frame).</param>
+    /// <returns>The audio payload with its <c>0x68</c> blob replaced by the video's.</returns>
+    public byte[] MakeAudioBlobMatchVideo(byte[] audioPayload, byte[] videoPayload)
+    {
+        ArgumentNullException.ThrowIfNull(audioPayload);
+        ArgumentNullException.ThrowIfNull(videoPayload);
+
+        (var _, var _, var _, var videoFrame) = ParseEnvelope(videoPayload);
+        var videoBody = DecompressFrame(videoFrame);
+        var videoBlob = FindFieldValue(videoBody, Blob68Tag);
+        if (videoBlob is null)
+            return audioPayload; // No blob to match; leave the audio payload as-is.
+
+        (var _, var _, var _, var audioFrame) = ParseEnvelope(audioPayload);
+        var audioBody = DecompressFrame(audioFrame);
+        var newAudioBody = ReplaceFieldValue(audioBody, Blob68Tag, videoBlob);
+        if (newAudioBody is null)
+            return audioPayload; // No 0x68 field in the audio payload; leave as-is.
+
+        var newAudioFrame = CreateCompressor().Wrap(newAudioBody).ToArray();
+        var result = new byte[EnvelopeHeaderLength + newAudioFrame.Length];
+        Buffer.BlockCopy(audioPayload, 0, result, 0, EnvelopeHeaderLength);
+        Buffer.BlockCopy(newAudioFrame, 0, result, EnvelopeHeaderLength, newAudioFrame.Length);
+        BinaryWriter.WriteBigEndian(result, 4, newAudioFrame.Length + 1);
+
+        return result;
+    }
+
+    private static byte[]? FindFieldValue(byte[] body, byte tag)
+    {
+        var index = 0;
+        while (index + 2 <= body.Length)
+        {
+            var fieldTag = body[index];
+            var declaredLength = body[index + 1];
+            var actualLength = Math.Min(declaredLength, body.Length - (index + 2));
+            if (fieldTag == tag)
+                return body.AsSpan(index + 2, actualLength).ToArray();
+            index += 2 + declaredLength;
+            if (actualLength < declaredLength)
+                break;
+        }
+
+        return null;
+    }
+
+    private static byte[]? ReplaceFieldValue(byte[] body, byte tag, byte[] newValue)
+    {
+        var result = new List<byte>(body.Length);
+        var index = 0;
+        var replaced = false;
+        while (index + 2 <= body.Length)
+        {
+            var fieldTag = body[index];
+            var declaredLength = body[index + 1];
+            var actualLength = Math.Min(declaredLength, body.Length - (index + 2));
+            var value = body.AsSpan(index + 2, actualLength);
+            if (fieldTag == tag && !replaced)
+            {
+                // Keep the template's declared length; only the value changes.
+                result.Add(fieldTag);
+                result.Add(declaredLength);
+                result.AddRange(newValue);
+                replaced = true;
+            }
+            else
+            {
+                result.Add(fieldTag);
+                result.Add(declaredLength);
+                result.AddRange(value);
+            }
+
+            index += 2 + declaredLength;
+            if (actualLength < declaredLength)
+                break;
+        }
+
+        return replaced ? result.ToArray() : null;
     }
 
     private static byte[] DecompressFrame(byte[] frame)

@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using System.Threading;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shotlink.Core.Projects.Export;
@@ -269,6 +270,101 @@ public sealed class ResolveBinExporterTests
         Assert.NotEqual(original.Path, path);
     }
 
+    [Fact]
+    public void Codec_AudioBlobMatchesVideo()
+    {
+        var codec = new ResolveClipPayloadCodec();
+        var video = LoadTemplateVideoClip();
+        var audio = LoadTemplateAudioClip();
+
+        // The template ships the audio 0x68 blob differing from the video's.
+        Assert.NotEqual(codec.ExtractField(video, 0x68), codec.ExtractField(audio, 0x68));
+
+        var fixedAudio = codec.MakeAudioBlobMatchVideo(audio, video);
+
+        Assert.Equal(codec.ExtractField(video, 0x68), codec.ExtractField(fixedAudio, 0x68));
+    }
+
+    [Fact]
+    public async Task ExportAsync_Audio0x68BlobMatchesVideo()
+    {
+        var exporter = NewExporter();
+        var path = Path.Combine(Path.GetTempPath(), $"shotlink-test-{Guid.NewGuid():N}.drb");
+        try
+        {
+            var shot = Shot("Shot 1", @"C:\Media\ShotFolder\Take01.mp4");
+            await exporter.ExportAsync(new[] { shot }, path, CancellationToken.None);
+            using var zip = ZipFile.OpenRead(path);
+            var folderXml = ReadEntry(
+                zip, $"MediaPool/Master/000_{Path.GetFileNameWithoutExtension(path)}/000_Shot 1/MpFolder.xml");
+
+            var codec = new ResolveClipPayloadCodec();
+            var clipHexes = Regex.Matches(folderXml, @"<Clip>([0-9A-Fa-f]+)</Clip>")
+                .Cast<Match>()
+                .Select(m => Convert.FromHexString(m.Groups[1].Value))
+                .ToList();
+            Assert.True(clipHexes.Count >= 2);
+            var videoBlob = codec.ExtractField(clipHexes[0], 0x68);
+            var audioBlob = codec.ExtractField(clipHexes[1], 0x68);
+            Assert.NotNull(videoBlob);
+            Assert.NotNull(audioBlob);
+            Assert.Equal(videoBlob, audioBlob);
+        }
+        finally
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task ExportAsync_ClipElement_IsWellFormed_WithBothPayloadsRewritten()
+    {
+        var exporter = NewExporter();
+        var path = Path.Combine(Path.GetTempPath(), $"shotlink-test-{Guid.NewGuid():N}.drb");
+        try
+        {
+            // The resolved path differs in length from the template's, which is exactly the
+            // scenario that corrupted the element before the single-pass rewrite fix.
+            var shot = Shot("Shot 1", @"C:\Media\Longer\ShotFolder\Take01.mp4");
+            await exporter.ExportAsync(new[] { shot }, path, CancellationToken.None);
+            using var zip = ZipFile.OpenRead(path);
+
+            var folderXml = ReadEntry(
+                zip, $"MediaPool/Master/000_{Path.GetFileNameWithoutExtension(path)}/000_Shot 1/MpFolder.xml");
+
+            // The whole folder must parse as valid XML.
+            XDocument.Parse(folderXml);
+
+            // Both <Clip> payloads must decode to the resolved path (video and audio clips).
+            var codec = new ResolveClipPayloadCodec();
+            var clipHexes = System.Text.RegularExpressions.Regex.Matches(
+                folderXml, @"<Clip>([0-9A-Fa-f]+)</Clip>")
+                .Cast<Match>()
+                .Select(m => m.Groups[1].Value)
+                .Select(h => Convert.FromHexString(h))
+                .ToList();
+
+            Assert.True(clipHexes.Count >= 2, "Expected at least two clip payloads.");
+            foreach (var payload in clipHexes)
+            {
+                var (decodedPath, decodedName) = codec.DecodePathAndFileName(payload);
+                Assert.Equal(@"C:\Media\Longer\ShotFolder", decodedPath);
+                Assert.Equal("Take01.mp4", decodedName);
+            }
+
+            // The audio element structure must be intact (not truncated mid-tag).
+            Assert.Contains("<EmbeddedAudioVec>", folderXml);
+            Assert.Contains("</EmbeddedAudioVec>", folderXml);
+            Assert.Contains("</Video>", folderXml);
+        }
+        finally
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+    }
+
     private static string ReadEntry(ZipArchive zip, string name)
     {
         var entry = zip.GetEntry(name);
@@ -293,6 +389,27 @@ public sealed class ResolveBinExporterTests
             xml, @"<Clip>([0-9A-Fa-f]+)</Clip>");
         Assert.True(match.Success, "Template should contain a clip payload.");
         return Convert.FromHexString(match.Groups[1].Value);
+    }
+
+    private static byte[] LoadTemplateAudioClip()
+    {
+        var provider = new ResolveDrbTemplateProvider();
+        var bytes = provider.GetFile("MediaPool/Master/000_Shotlink Clips 1/000_Shot 1/MpFolder.xml");
+        var xml = Encoding.UTF8.GetString(bytes);
+        var matches = System.Text.RegularExpressions.Regex.Matches(
+            xml, @"<Clip>([0-9A-Fa-f]+)</Clip>")
+            .Cast<Match>()
+            .Select(m => m.Groups[1].Value)
+            .ToList();
+        Assert.True(matches.Count >= 2, "Template should contain two clip payloads.");
+        return Convert.FromHexString(matches[1]);
+    }
+
+    private static byte[] ExtractBlob68(byte[] payload)
+    {
+        var codec = new ResolveClipPayloadCodec();
+        var blob = codec.ExtractField(payload, 0x68);
+        return blob ?? throw new InvalidOperationException("Payload has no 0x68 field.");
     }
 }
 

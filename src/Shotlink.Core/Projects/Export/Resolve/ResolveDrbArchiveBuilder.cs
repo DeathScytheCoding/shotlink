@@ -217,21 +217,26 @@ public sealed class ResolveDrbArchiveBuilder
         // reference the same resolved media path. The codec preserves every other envelope/TLV byte.
         var videoHex = Convert.ToHexString(
             codec.RewritePathAndFileName(videoPayload, shotPath));
+
+        // Resolve writes the video and audio clip payloads with identical 0x68 blobs, but the
+        // template ships them differing. Make the audio 0x68 blob equal to the video's so the
+        // exported clip matches what Resolve authored.
+        var audioPayloadForBlob = codec.MakeAudioBlobMatchVideo(audioPayload, videoPayload);
         var audioHex = Convert.ToHexString(
-            codec.RewritePathAndFileName(audioPayload, shotPath));
+            codec.RewritePathAndFileName(audioPayloadForBlob, shotPath));
 
         clipElement = ReplaceFirstTag(
             clipElement, "<Name>", System.Security.SecurityElement.Escape(Path.GetFileName(shotPath)) ?? string.Empty);
 
+        // Replace every <Clip> value in a single pass against the ORIGINAL match positions.
+        // Replacing against stale indices (e.g. calling ReplaceClipValue twice on the mutated
+        // string) is a bug: the second Match still carries its original Index, so a new value of
+        // a different length lands on the wrong offset and corrupts surrounding tags (e.g. </Video>).
         var matches = ClipPattern.Matches(clipElement).Cast<Match>().ToList();
-        if (matches.Count >= 2)
+        for (var i = matches.Count - 1; i >= 0; i--)
         {
-            clipElement = ReplaceClipValue(clipElement, matches[0], videoHex);
-            clipElement = ReplaceClipValue(clipElement, matches[1], audioHex);
-        }
-        else if (matches.Count == 1)
-        {
-            clipElement = ReplaceClipValue(clipElement, matches[0], videoHex);
+            var value = i == 0 ? videoHex : audioHex;
+            clipElement = ReplaceClipValue(clipElement, matches[i], value);
         }
 
         return clipElement;
