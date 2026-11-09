@@ -2,50 +2,55 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Shotlink.Core.ViewModels"
              xmlns:helpers="using:Shotlink.Desktop.Helpers"
+             xmlns:controls="clr-namespace:Shotlink.Desktop.Controls"
              x:Class="Shotlink.Desktop.Views.ShotEditorPane"
              x:DataType="vm:ShotListViewModel">
     <UserControl.Resources>
         <helpers:InverseBooleanConverter x:Key="InverseBoolToVis"/>
     </UserControl.Resources>
 
-    <Grid Margin="8">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
+    <!-- Frosted-glass editor surface. GlassPanel refracts the backdrop so the selection-driven
+         editor reads as a glass panel on the Shot page. -->
+    <controls:GlassPanel>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
 
-        <!-- Editor fields, shown only when a shot is selected. NOT live-bound: the
-             code-behind populates these on selection change. -->
-        <StackPanel Grid.Row="0" Spacing="12" IsVisible="{Binding CanSaveEditor}">
-            <TextBlock Text="Name" FontWeight="SemiBold"/>
-            <TextBox x:Name="NameBox" PlaceholderText="Shot name"/>
-            <TextBlock Text="Notes" FontWeight="SemiBold"/>
-            <TextBox x:Name="NotesBox" PlaceholderText="Optional notes" AcceptsReturn="True" Height="96"/>
-            <TextBlock Text="Minimum Clips Wanted" FontWeight="SemiBold"/>
-            <TextBox x:Name="MinimumClipsBox" PlaceholderText="Optional (e.g. 3)"/>
-            <TextBlock x:Name="ErrorMessage"
-                       Foreground="{DynamicResource SystemControlErrorTextColorPrimaryBrush}"
-                       IsVisible="False"
-                       TextWrapping="Wrap"/>
-        </StackPanel>
+            <!-- Editor fields, shown only when a shot is selected. NOT live-bound: the
+                 code-behind populates these on selection change. -->
+            <StackPanel Grid.Row="0" Spacing="12" IsVisible="{Binding CanSaveEditor}">
+                <TextBlock Text="Name" FontWeight="SemiBold"/>
+                <TextBox x:Name="NameBox" PlaceholderText="Shot name"/>
+                <TextBlock Text="Notes" FontWeight="SemiBold"/>
+                <TextBox x:Name="NotesBox" PlaceholderText="Optional notes" AcceptsReturn="True" Height="96"/>
+                <TextBlock Text="Minimum Clips Wanted" FontWeight="SemiBold"/>
+                <TextBox x:Name="MinimumClipsBox" PlaceholderText="Optional (e.g. 3)"/>
+                <TextBlock x:Name="ErrorMessage"
+                           Foreground="{DynamicResource SystemControlErrorTextColorPrimaryBrush}"
+                           IsVisible="False"
+                           TextWrapping="Wrap"/>
+            </StackPanel>
 
-        <!-- Empty state: shown when no shot is selected. -->
-        <TextBlock Grid.Row="0"
-                   Text="Select a shot to edit its details."
-                   IsVisible="{Binding CanSaveEditor, Converter={StaticResource InverseBoolToVis}}"
-                   HorizontalAlignment="Center"
-                   VerticalAlignment="Center"
-                   Opacity="0.6"
-                   TextAlignment="Center"/>
+            <!-- Empty state: shown when no shot is selected. -->
+            <TextBlock Grid.Row="0"
+                       Text="Select a shot to edit its details."
+                       IsVisible="{Binding CanSaveEditor, Converter={StaticResource InverseBoolToVis}}"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       Opacity="0.6"
+                       TextAlignment="Center"/>
 
-        <!-- Save / Cancel row pinned to the bottom. -->
-        <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
-            <Grid Grid.Column="1">
-                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,0,0,8">
-                    <Button x:Name="CancelBtn" Content="Cancel" Padding="12,4" Click="OnCancelClicked"/>
-                    <Button x:Name="SaveBtn" Content="Save" Padding="12,4" IsEnabled="{Binding CanSaveEditor}" Click="OnSaveClicked"/>
-                </StackPanel>
+            <!-- Save / Cancel row pinned to the bottom. -->
+            <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
+                <Grid Grid.Column="1">
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,0,0,8">
+                        <Button x:Name="CancelBtn" Content="Cancel" Padding="12,4" Click="OnCancelClicked"/>
+                        <Button x:Name="SaveBtn" Content="Save" Padding="12,4" IsEnabled="{Binding CanSaveEditor}" Click="OnSaveClicked"/>
+                    </StackPanel>
+                </Grid>
             </Grid>
         </Grid>
-    </Grid>
+    </controls:GlassPanel>
 </UserControl>

@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Animation;
 using Avalonia.VisualTree;
 using Avalonia.Controls;
 using Avalonia.Controls.Chrome;
@@ -6,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Shotlink.Core.Projects;
@@ -42,6 +44,61 @@ public partial class MainWindow : Window
 
         // Keep the maximize/restore caption button glyph in sync with the window state.
         PropertyChanged += OnWindowPropertyChanged;
+
+        // The window requests acrylic blur (TransparencyLevelHint="AcrylicBlur"). On Windows 11
+        // with transparency enabled this gives a real frosted backdrop; on Windows 10, or when the
+        // user has disabled transparency / is running under a remote session or low-power mode,
+        // Avalonia cannot produce a transparent window and falls back to an opaque one. Either way
+        // the solid BackdropBase resource is already visible behind the glass controls, so the UI
+        // degrades gracefully instead of showing a black or flickering window.
+        ApplyTransparencyFallback();
+    }
+
+    // --- Staggered window-open reveal (Phase 10) ---
+
+    // The main window's panes start invisible; on first load they fade in with a small stagger so
+    // the app appears to assemble itself rather than pop in all at once. Only Opacity is animated,
+    // which is cheap and keeps the backdrop blur itself from animating. The transfer panes are the
+    // only named, staggered panes here; the Shot/Link panes are already visible once the window
+    // opens (they are not named, so they are left untouched).
+    private async void OnWindowLoaded(object? sender, RoutedEventArgs e)
+    {
+        var panes = new[] { TransferClipsPane };
+        for (var i = 0; i < panes.Length; i++)
+        {
+            var pane = panes[i];
+            var animation = new Animation
+            {
+                Delay = TimeSpan.FromMilliseconds(120 * i),
+                Duration = TimeSpan.FromMilliseconds(350),
+                Children =
+                {
+                    new KeyFrame
+                    {
+                        Cue = new Cue(0),
+                        Setters = { new Setter { Property = OpacityProperty, Value = 0d } },
+                    },
+                    new KeyFrame
+                    {
+                        Cue = new Cue(1),
+                        Setters = { new Setter { Property = OpacityProperty, Value = 1d } },
+                    },
+                },
+            };
+            await animation.RunAsync(pane);
+        }
+    }
+
+    // The window requests acrylic blur. On Windows 11 with transparency enabled this gives a real
+    // frosted backdrop; on Windows 10, low-transparency mode, or remote sessions, Avalonia cannot
+    // produce a transparent window and falls back to opaque. Either way the solid BackdropBase
+    // gradient is already visible behind the glass controls, so the UI degrades gracefully instead
+    // of showing a black or flickering window.
+    private void ApplyTransparencyFallback()
+    {
+        // No-op: Avalonia already honors TransparencyLevelHint and falls back to an opaque window
+        // when blur is unsupported. The BackdropBase gradient in MainWindow.axaml is the visual
+        // floor for all glass controls in both the transparent and opaque cases.
     }
 
     // Returns a Segoe MDL2 Assets icon font for the given glyph code point, sized to the caption
@@ -56,8 +113,15 @@ public partial class MainWindow : Window
         VerticalAlignment = VerticalAlignment.Center,
     };
 
+    // Frosted-Prism theme switch (Phase 11). Toggles the app's ThemeVariant, which flips every
+    // DynamicResource-bound glass surface in App.axaml at runtime. Desktop-only glue; the Core
+    // layer is untouched.
+    private void OnThemeLightClicked(object? sender, RoutedEventArgs e) => App.SetThemeVariant(ThemeVariant.Light);
+
+    private void OnThemeDarkClicked(object? sender, RoutedEventArgs e) => App.SetThemeVariant(ThemeVariant.Dark);
+
     private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
-    {
+{
         // Swap the maximize/restore glyph whenever the window state flips. The button's base content
         // is a Segoe MDL2 Assets icon font; this only swaps the glyph code point so the icon stays
         // centered in the title bar.

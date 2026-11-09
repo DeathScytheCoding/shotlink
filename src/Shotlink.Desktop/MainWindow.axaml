@@ -8,15 +8,20 @@
         xmlns:helpers="using:Shotlink.Desktop.Helpers"
         xmlns:chrome="using:Avalonia.Controls.Chrome"
         xmlns:controls="using:Avalonia.Controls"
+        xmlns:desktopcontrols="clr-namespace:Shotlink.Desktop.Controls"
         xmlns:views="using:Shotlink.Desktop.Views"
         xmlns:input="using:Avalonia.Input"
+        xmlns:primitives="using:Avalonia.Controls.Primitives"
         mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="600"
         x:Class="Shotlink.Desktop.MainWindow"
         x:Name="RootWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="{Binding Title}"
         WindowDecorations="BorderOnly"
-        ExtendClientAreaToDecorationsHint="True">
+        ExtendClientAreaToDecorationsHint="True"
+        TransparencyLevelHint="AcrylicBlur"
+        Background="Transparent"
+        Loaded="OnWindowLoaded">
 
     <Design.DataContext>
         <vm:MainWindowViewModel />
@@ -42,16 +47,66 @@
         <KeyGesture x:Key="CloseGesture">Ctrl+W</KeyGesture>
         <KeyGesture x:Key="DeleteShotGesture">Delete</KeyGesture>
         <KeyGesture x:Key="SelectAllGesture">Ctrl+A</KeyGesture>
-
     </Window.Resources>
 
-    <Grid RowDefinitions="40,*,32">
+    <Panel>
+        <!-- Backdrop: deep cinematic gradient plus blurred prism orbs the frosted glass refracts
+             over. These decorative borders are not hit-testable, so they never swallow clicks on
+             the controls layered above them. -->
+        <Border Background="{DynamicResource BackdropBase}" IsHitTestVisible="False"/>
+        <Border IsHitTestVisible="False">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition/>
+                    <ColumnDefinition/>
+                    <ColumnDefinition/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition/>
+                    <RowDefinition/>
+                    <RowDefinition/>
+                </Grid.RowDefinitions>
+                <!-- Cyan orb, top-left. -->
+                <Border Grid.Row="0" Grid.Column="0" Width="560" Height="560" Margin="-90,-90,0,0">
+                    <Border.Effect><BlurEffect Radius="120"/></Border.Effect>
+                    <Border.Background>
+                        <RadialGradientBrush Center="0.5,0.5">
+                            <GradientStop Color="#2222D3EE" Offset="0"/>
+                            <GradientStop Color="#0022D3EE" Offset="0.7"/>
+                        </RadialGradientBrush>
+                    </Border.Background>
+                </Border>
+                <!-- Violet orb, top-right. -->
+                <Border Grid.Row="0" Grid.Column="2" Width="600" Height="600" Margin="-70,-70,0,0">
+                    <Border.Effect><BlurEffect Radius="140"/></Border.Effect>
+                    <Border.Background>
+                        <RadialGradientBrush Center="0.5,0.5">
+                            <GradientStop Color="#227C3AED" Offset="0"/>
+                            <GradientStop Color="#007C3AED" Offset="0.7"/>
+                        </RadialGradientBrush>
+                    </Border.Background>
+                </Border>
+                <!-- Amber orb, bottom-center. -->
+                <Border Grid.Row="2" Grid.Column="1" Width="720" Height="720" Margin="0,-80,0,-80">
+                    <Border.Effect><BlurEffect Radius="160"/></Border.Effect>
+                    <Border.Background>
+                        <RadialGradientBrush Center="0.5,0.5">
+                            <GradientStop Color="#22F59E0B" Offset="0"/>
+                            <GradientStop Color="#00F59E0B" Offset="0.7"/>
+                        </RadialGradientBrush>
+                    </Border.Background>
+                </Border>
+            </Grid>
+        </Border>
+        <Grid RowDefinitions="40,*,32">
         <!-- Custom title bar. The client area is extended into the title bar region so the
              native title bar is removed and replaced with this custom chrome. The left column
              holds the application menus, the centered column holds the draggable project name,
              and the right column holds the minimize/maximize/restore/close caption buttons. -->
         <Border Grid.Row="0"
-                Background="#6e0087"
+                Background="{DynamicResource GlassSurfaceStrong}"
+                BorderThickness="0,0,0,1"
+                BorderBrush="{DynamicResource GlassRimBrush}"
                 PointerPressed="OnTitleBarPointerPressed">
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -119,6 +174,12 @@
                                    IsChecked="{Binding ShowShots}"
                                    Command="{Binding ToggleShowShotsCommand}"/>
                         <MenuItem Header="_Reset Layout" Command="{Binding ResetLayoutCommand}"/>
+                        <Separator/>
+                        <!-- Frosted-Prism theme switch (Phase 11). Desktop-only: the tokens are
+                             keyed by ThemeVariant in App.axaml, so these flip every glass surface at
+                             runtime without a rebuild. -->
+                        <MenuItem Header="Switch to _Light Theme" Click="OnThemeLightClicked"/>
+                        <MenuItem Header="Switch to _Dark Theme" Click="OnThemeDarkClicked"/>
                     </MenuItem>
 
                     <!-- Help -->
@@ -199,7 +260,7 @@
             <TabControl Grid.Row="1" TabStripPlacement="Bottom" Margin="0">
                 <TabControl.Styles>
                     <Style Selector="TabControl > TabItem">
-                        <Setter Property="Padding" Value="14,6"/>
+                        <Setter Property="Padding" Value="16,8"/>
                         <Setter Property="Margin" Value="2,0"/>
                         <Setter Property="HorizontalAlignment" Value="Left"/>
                         <!-- Hand cursor whenever the pointer is over a tab. The Cursor property
@@ -215,26 +276,37 @@
                             </Setter.Value>
                         </Setter>
                     </Style>
-                    <!-- Hover highlight: a hovered tab gets the purple fill (reuses the active
-                         tab's #6e0087). The visual header is a TabStripItem created by the tab
-                         presenter, so the TabItem's own Background is painted only by the
-                         theme's PART_LayoutRoot control template. Target that template part
-                         (via /template/) with ThemeStyle priority so the theme's own pointer-over
-                         setter does not clobber it. -->
+                    <!-- Inactive tab: frosted glass chip. The visual header is a TabStripItem
+                         created by the tab presenter, so the TabItem's own Background is painted
+                         only by the theme's PART_LayoutRoot control template. Target that template
+                         part (via /template/) with ThemeStyle priority so the theme's own
+                         pointer-over setter does not clobber it. -->
+                    <Style Selector="TabControl > TabItem /template/ Border#PART_LayoutRoot">
+                        <Setter Property="Background" Value="{DynamicResource GlassSurfaceWeak}"/>
+                        <Setter Property="BorderThickness" Value="1"/>
+                        <Setter Property="BorderBrush" Value="{DynamicResource GlassRimBrush}"/>
+                        <Setter Property="CornerRadius" Value="8"/>
+                        <Setter Property="TextElement.Foreground" Value="#C9D1D9"/>
+                    </Style>
+                    <!-- Hover highlight: a hovered tab brightens with a cyan edge glow (reuses
+                         the AccentTabGlow token). -->
                     <Style Selector="TabControl > TabItem:pointerover /template/ Border#PART_LayoutRoot">
-                        <Setter Property="Background" Value="#6e0087"/>
+                        <Setter Property="Background" Value="{DynamicResource GlassSurface}"/>
+                        <Setter Property="BorderBrush" Value="{DynamicResource AccentTabGlow}"/>
                         <Setter Property="TextElement.Foreground" Value="White"/>
                     </Style>
                     <Style Selector="TabControl > TabItem[IsSelected=true] TextBlock">
                         <Setter Property="FontWeight" Value="SemiBold"/>
+                        <Setter Property="TextElement.Foreground" Value="White"/>
                     </Style>
-                    <!-- Active tab keeps its purple underline only; the purple background was moved
-                         to the hover state above. Previously the active tab had a purple background
-                         that vanished on hover. Note: no CornerRadius is set here — the theme's
-                         PART_SelectedPipe underline is clipped by the theme's ControlCornerRadius,
-                         so rounding the TabItem would cut off the underline on non-Link tabs. -->
-                    <Style Selector="TabControl > TabItem[IsSelected=true]">
-                        <Setter Property="Foreground" Value="White"/>
+                    <!-- Active tab: a brighter glass chip with a cyan underline. The underline
+                         (theme's PART_SelectedPipe) is clipped by the theme's ControlCornerRadius,
+                         so no CornerRadius is set here to avoid cutting off the underline on
+                         non-Link tabs. -->
+                    <Style Selector="TabControl > TabItem[IsSelected=true] /template/ Border#PART_LayoutRoot">
+                        <Setter Property="Background" Value="{DynamicResource GlassSurfaceStrong}"/>
+                        <Setter Property="BorderBrush" Value="{DynamicResource AccentTabGlow}"/>
+                        <Setter Property="TextElement.Foreground" Value="White"/>
                     </Style>
                 </TabControl.Styles>
 
@@ -352,11 +424,7 @@
                             </StackPanel>
 
                             <!-- Scanned files list -->
-                            <Border Grid.Row="2"
-                                    BorderBrush="{DynamicResource SystemControlBorderBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="4"
-                                    Margin="0,4,0,0">
+                            <desktopcontrols:GlassCard Grid.Row="2" Margin="0,4,0,0">
                                 <Panel>
                                     <ListBox ItemsSource="{Binding FolderBrowser.ScannedFiles}"
                                              SelectedItem="{Binding FolderBrowser.SelectedFile, Mode=TwoWay}">
@@ -407,7 +475,7 @@
                                                TextAlignment="Center"
                                                TextWrapping="Wrap"/>
                                 </Panel>
-                            </Border>
+                            </desktopcontrols:GlassCard>
 
                         </Grid>
 
@@ -423,10 +491,7 @@
                             </StackPanel>
 
                             <!-- Shot list -->
-                            <Border Grid.Row="2"
-                                    BorderBrush="{DynamicResource SystemControlBorderBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="4">
+                            <desktopcontrols:GlassCard Grid.Row="2">
                                 <Panel>
                                     <ListBox ItemsSource="{Binding ShotList.Shots}"
                                              SelectedItem="{Binding ShotList.SelectedShot, Mode=TwoWay}">
@@ -481,7 +546,7 @@
                                                VerticalAlignment="Center"
                                                Opacity="0.6"/>
                                 </Panel>
-                            </Border>
+                            </desktopcontrols:GlassCard>
                         </Grid>
                     </Grid>
                 </TabItem>
@@ -553,8 +618,10 @@
                                 Margin="8"
                                 DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}"/>
 
-                            <!-- RIGHT: clips for the selected shot. -->
-                            <views:TransferClipsPane Grid.Column="1"
+                            <!-- RIGHT: clips for the selected shot. Starts invisible and fades in on
+                                 window open (Phase 10 staggered reveal). -->
+                            <views:TransferClipsPane x:Name="TransferClipsPane" Grid.Column="1"
+                                Opacity="0"
                                 DataContext="{Binding DataContext.TransferPane, ElementName=RootWindow}"/>
                         </Grid>
                     </Grid>
@@ -579,4 +646,5 @@
             </Grid>
         </Border>
     </Grid>
+    </Panel>
 </Window>

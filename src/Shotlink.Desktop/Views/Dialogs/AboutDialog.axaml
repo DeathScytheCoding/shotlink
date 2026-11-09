@@ -1,11 +1,13 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:Shotlink.Desktop.Controls"
         x:Class="Shotlink.Desktop.Views.Dialogs.AboutDialog"
         Title="About Shotlink"
         CanResize="False"
         SizeToContent="Width"
         WindowStartupLocation="CenterOwner">
-    <Grid Margin="32,8,32,8" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto">
+    <controls:GlassCard>
+        <Grid Margin="20" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto">
         <TextBlock Grid.Row="0" Grid.Column="0" Text="Shotlink" FontSize="22" FontWeight="Bold" Margin="0,0,16,0"/>
         <TextBlock x:Name="VersionText" Grid.Row="0" Grid.Column="1"
                    VerticalAlignment="Center" Opacity="0.75" Margin="0,4,0,0"/>
@@ -24,5 +26,6 @@
                 Margin="0,20,0,0"
                 IsDefault="True"
                 VerticalAlignment="Center"/>
-    </Grid>
+        </Grid>
+    </controls:GlassCard>
 </Window>

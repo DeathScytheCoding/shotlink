@@ -1,12 +1,14 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:Shotlink.Desktop.Controls"
         x:Class="Shotlink.Desktop.Views.Dialogs.OlderProjectWarningModal"
         Title="Opening an older project"
         Width="520"
         Height="360"
         WindowStartupLocation="CenterOwner"
         CanResize="False">
-    <DockPanel Margin="24" VerticalAlignment="Center">
+    <controls:GlassCard>
+        <DockPanel Margin="24" VerticalAlignment="Center">
         <StackPanel DockPanel.Dock="Bottom"
                     Orientation="Horizontal"
                     HorizontalAlignment="Right"
@@ -32,5 +34,6 @@
                         Text="You are trying to open a project from an older version. If you choose to upgrade it, you will not be able to open it in older versions.">
             </TextBlock>
         </StackPanel>
-    </DockPanel>
+        </DockPanel>
+    </controls:GlassCard>
 </Window>

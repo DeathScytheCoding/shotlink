@@ -1,0 +1,32 @@
+<avalonia:UserControl xmlns="https://github.com/avaloniaui"
+              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+              xmlns:avalonia="https://github.com/avaloniaui"
+              xmlns:controls="clr-namespace:Shotlink.Desktop.Controls"
+              x:Class="Shotlink.Desktop.Controls.GlassPanel"
+              Padding="16">
+    <!--
+        GlassPanel: a larger frosted-glass surface for panes. Uses a higher opacity
+        material than GlassCard so it reads as a solid panel while still refracting the
+        backdrop. Consumer content is rendered by the ContentPresenter stacked on top of
+        the glass layer.
+    -->
+    <UserControl.Styles>
+        <!-- Frosted-Prism motion: the surface brightens on hover. -->
+        <Style Selector="Border:pointerover">
+            <Setter Property="Background" Value="{DynamicResource GlassSurfaceStrong}"/>
+        </Style>
+    </UserControl.Styles>
+    <Grid>
+        <Border x:Name="Surface"
+                Background="{DynamicResource GlassSurface}"
+                CornerRadius="16"
+                BorderThickness="1"
+                BorderBrush="{DynamicResource GlassRimBrush}">
+            <Border.Effect>
+                <BlurEffect Radius="32"/>
+            </Border.Effect>
+        </Border>
+        <ContentPresenter Content="{Binding Content, RelativeSource={RelativeSource AncestorType=controls:GlassPanel}}"
+                          Margin="{Binding Padding, RelativeSource={RelativeSource AncestorType=controls:GlassPanel}}"/>
+    </Grid>
+</avalonia:UserControl>
