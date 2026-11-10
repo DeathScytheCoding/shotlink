@@ -46,6 +46,12 @@ public partial class MainWindow : Window
         // Keep the maximize/restore caption button glyph in sync with the window state.
         PropertyChanged += OnWindowPropertyChanged;
 
+        // Route the whole-window drag through a tunneling handler on PointerPressedEvent so every
+        // region of the custom title bar moves the window, even where caption-button children would
+        // otherwise swallow the bubbling PointerPressed before it reaches the border. Avalonia has no
+        // separate Preview event, so subscribe with AddHandler + RoutingStrategies.Tunnel.
+        AddHandler(PointerPressedEvent, OnTitleBarPointerPressed, RoutingStrategies.Tunnel);
+
         // The window requests acrylic blur (TransparencyLevelHint="AcrylicBlur"). On Windows 11
         // with transparency enabled this gives a real frosted backdrop; on Windows 10, or when the
         // user has disabled transparency / is running under a remote session or low-power mode,
@@ -399,16 +405,20 @@ public partial class MainWindow : Window
     // --- Window dragging ---
 
     // The custom title bar replaces the native title bar (WindowDecorations="BorderOnly"), so the
-    // OS no longer moves the window when the title bar region is dragged. With the native
-    // ElementRole="TitleBar" drag handling unreliable on the installed Avalonia version, this
-    // handler restores drag behavior by invoking BeginMoveDrag on the left button press. The
-    // title bar's look and layout are unchanged; this is the only functional addition.
+    // OS no longer moves the window when the title bar region is dragged. This handler restores drag
+    // behavior by invoking BeginMoveDrag on any left button press over the title-bar border.
+    //
+    // It subscribes with RoutingStrategies.Tunnel on PointerPressedEvent, so it runs on the tunneling
+    // (top-down) phase of the routed event rather than the border's own bubbling PointerPressed.
+    // The caption buttons and other children swallow the bubbling event (they mark it Handled) before
+    // it reaches the border, so presses on the empty space beside/between controls were never handled
+    // and the window would not drag. A tunneling event reaches the window ancestor BEFORE any child can
+    // mark Handled, so every region of the bar now drags uniformly.
     //
     // The Menu and the caption buttons both live inside this border, so a press on either a menu
-    // item or a caption button (minimize/maximize/restore/close) would otherwise bubble up here and
-    // start a window-move drag that cancels the button's click. Skip the drag when the press
-    // originates inside a MenuItem or a caption button (or any nested control).
-
+    // item or a caption button (minimize/maximize/restore/close) would otherwise start a window-move
+    // drag that cancels the button's click. Skip the drag when the press originates inside a MenuItem
+    // or a caption button (or any nested control).
     private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         // Other buttons pass through; only the left mouse button starts a window move.
@@ -439,7 +449,10 @@ public partial class MainWindow : Window
     // and bail out when we reach a Button carrying a caption-element role or any nested MenuItem.
     private static bool IsInsideCaptionChrome(object? source)
     {
-        var element = source as Avalonia.Controls.Control;
+        // Walk the visual tree from the pressed element up to the window. Start from Visual
+        // (not Control) because the caption glyph is a TextBlock, which is not a Control and would
+        // otherwise slip through and start a window drag instead of clicking the caption button.
+        var element = source as Avalonia.Visual;
         while (element is not null)
         {
             if (element is MenuItem)
@@ -450,7 +463,7 @@ public partial class MainWindow : Window
                 CaptionButtonRoles.Contains(role))
                 return true;
 
-            element = element.GetVisualParent() as Avalonia.Controls.Control;
+            element = element.GetVisualParent();
         }
         return false;
     }

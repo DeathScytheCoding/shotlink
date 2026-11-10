@@ -104,8 +104,7 @@
         <Border Grid.Row="0"
                 Background="{DynamicResource GlassSurfaceStrong}"
                 BorderThickness="0,0,0,1"
-                BorderBrush="{DynamicResource GlassRimBrush}"
-                PointerPressed="OnTitleBarPointerPressed">
+                BorderBrush="{DynamicResource GlassRimBrush}">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
@@ -186,17 +185,20 @@
                     </MenuItem>
                 </Menu>
 
-                <!-- Center: project name. Marked as the title-bar drag region so it moves the window
-                     and supports native double-click-to-maximize. Menus and caption buttons sit in
-                     the side columns and are excluded from drag behavior. -->
+                <!-- Center: project name. This is a plain label only — dragging lives entirely in the
+                     title-bar Border's PointerPressed handler (OnTitleBarPointerPressed) so that every
+                     region of the bar, including the menu and caption columns, drags uniformly. The
+                     native ElementRole="TitleBar" is intentionally not used here: with WindowDecorations
+                     =BorderOnly it is a no-op on this Avalonia version (AvaloniaUI/Avalonia#21202), and
+                     letting it coexist with the manual handler caused a double-fire that stuttered the
+                     move. Menus and caption buttons sit in the side columns and are excluded from drag. -->
                 <TextBlock Grid.Column="1"
                            Text="{Binding Title}"
                            Foreground="White"
                            VerticalAlignment="Center"
                            HorizontalAlignment="Center"
                            FontSize="13"
-                           Margin="0,0,0,2"
-                           chrome:WindowDecorationProperties.ElementRole="TitleBar"/>
+                           Margin="0,0,0,2"/>
 
                 <!-- Right: minimize, maximize/restore, close caption buttons. The glyphs are built in
                      code-behind as Segoe MDL2 Assets icon fonts so they render centered in the title
