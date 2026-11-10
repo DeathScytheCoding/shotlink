@@ -215,11 +215,15 @@
                             Foreground="White"
                             chrome:WindowDecorationProperties.ElementRole="MinimizeButton"
                             Click="OnCaptionButtonClicked">
+                        <!-- Caption buttons sit on a frosted title bar, so a transparent hover
+                             overlay is nearly invisible. Use a subtly frosted white that stays
+                             hidden until the pointer is over the button, then turns clearly
+                             visible; the background already spans the full title-bar height. -->
                         <Button.Resources>
-                            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#26000000"/>
-                            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#26000000"/>
-                            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#33000000"/>
-                            <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#33000000"/>
+                            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#33FFFFFF"/>
+                            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#33FFFFFF"/>
+                            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#26FFFFFF"/>
+                            <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#26FFFFFF"/>
                         </Button.Resources>
                     </Button>
                     <Button x:Name="MaximizeButton"
@@ -231,10 +235,10 @@
                             chrome:WindowDecorationProperties.ElementRole="MaximizeButton"
                             Click="OnCaptionButtonClicked">
                         <Button.Resources>
-                            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#26000000"/>
-                            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#26000000"/>
-                            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#33000000"/>
-                            <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#33000000"/>
+                            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#33FFFFFF"/>
+                            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#33FFFFFF"/>
+                            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#26FFFFFF"/>
+                            <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#26FFFFFF"/>
                         </Button.Resources>
                     </Button>
                     <Button x:Name="CloseButton"
