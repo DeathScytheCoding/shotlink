@@ -3,6 +3,7 @@ using Avalonia.Animation;
 using Avalonia.VisualTree;
 using Avalonia.Controls;
 using Avalonia.Controls.Chrome;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -425,12 +426,48 @@ public partial class MainWindow : Window
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
             return;
 
-        // Don't start a window drag when the press is on a menu item or caption button — that would
-        // swallow the click and make the title-bar controls unusable.
+        // Never start a window drag over a title-bar control. BeginMoveDrag captures the pointer,
+        // so the controls routed events (button click, listbox selection) would be lost. A caption
+        // button or menu item has no click to preserve, but a pane button must still click, so we
+        // also bail when the press is over any interactive control.
         if (IsInsideCaptionChrome(e.Source))
             return;
 
+        if (IsOverInteractiveControl(e.Source))
+            return;
+
         BeginMoveDrag(e);
+    }
+
+    // True when the pressed element is a control that needs its own routed input: a caption or menu
+    // item, or any interactive widget such as a button, tab, text box, slider, checkbox, combo box,
+    // list item, or scrollbar thumb. Starting a window drag over any of these would swallow its
+    // events, so we skip the drag for all of them.
+    private static bool IsOverInteractiveControl(object? source)
+    {
+        var element = source as Avalonia.Visual;
+        while (element is not null)
+        {
+            // Match the clickable children but not the Menu container itself: the Menu spans the whole
+            // left title-bar column, so a bare ItemsControl match would swallow the drag for that
+            // entire region. Only its actual clickable children (MenuItem) need their events routed.
+            if (element is Button
+                || element is MenuItem
+                || element is TabItem
+                || element is TabStrip
+                || element is TextBox
+                || element is Slider
+                || element is CheckBox
+                || element is RadioButton
+                || element is ToggleButton
+                || element is ComboBox
+                || element is ScrollViewer
+                || element is Thumb)
+                return true;
+
+            element = element.GetVisualParent();
+        }
+        return false;
     }
 
     // The caption buttons expose their native role through this attached property, so a press on the
