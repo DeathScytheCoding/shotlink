@@ -342,16 +342,17 @@
                                        Text="Shots"
                                        FontSize="16"
                                        FontWeight="SemiBold"
-                                       Margin="0,0,0,4"/>
+                                       Margin="8,0,8,4"/>
 
                             <!-- Add / Import buttons (right, below the title). The bottom margin
                                  is kept small so the gap to the shot list matches the Link page's
-                                 toolbar-to-pane spacing instead of looking cramped. -->
+                                 toolbar-to-pane spacing instead of looking cramped. Left and right
+                                 margins are equal so the buttons' far edge lines up with the pane rim. -->
                             <StackPanel Grid.Row="1"
                                         Orientation="Horizontal"
                                         HorizontalAlignment="Right"
                                         Spacing="8"
-                                        Margin="0,0,0,4">
+                                        Margin="8,0,8,4">
                                 <Button x:Name="AddShotButton"
                                         Content="Add"
                                         Padding="12,4"
@@ -404,14 +405,15 @@
                               pane inset from the window edge; the dedicated Link Clip column provides
                               the gap to the seam. -->
                          <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto,*" Margin="8">
-                            <TextBlock Grid.Row="0" Text="Media Files" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                            <TextBlock Grid.Row="0" Text="Media Files" FontSize="16" FontWeight="SemiBold" Margin="8,0,8,4"/>
 
                             <StackPanel Grid.Row="1"
                                          Orientation="Horizontal"
-                                         HorizontalAlignment="Right">
+                                         HorizontalAlignment="Right"
+                                         Spacing="8"
+                                         Margin="8,0,8,4">
                                 <Button Content="Add Video Files…"
                                         Padding="12,4"
-                                        Margin="0,0,8,0"
                                         Click="OnAddVideoFilesClicked"
                                         IsEnabled="{Binding ProjectBar.IsProjectOpen}"/>
                                 <Button Content="Refresh"
@@ -481,10 +483,10 @@
                               The symmetric margin keeps the pane inset from the window edge; the
                               dedicated Link Clip column provides the gap to the seam. -->
                          <Grid Grid.Column="2" ColumnDefinitions="*" RowDefinitions="Auto,Auto,*" Margin="8">
-                            <TextBlock Grid.Row="0" Text="Shots" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                            <TextBlock Grid.Row="0" Text="Shots" FontSize="16" FontWeight="SemiBold" Margin="8,0,8,4"/>
 
                             <!-- Add / Edit Shot toolbar (right-aligned) -->
-                            <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,0,0,4">
+                            <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="8,0,8,4">
                                 <Button Content="+ Add Shot" Padding="12,4" Click="OnAddShotClicked"
                                         IsEnabled="{Binding ProjectBar.IsProjectOpen}"/>
                                 <Button Content="Edit Shot" Padding="12,4" IsEnabled="{Binding CanEditShot}" Click="OnEditShotClicked"/>
@@ -599,9 +601,9 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="Shots" FontSize="16" FontWeight="SemiBold"/>
+                            <TextBlock Grid.Column="0" Text="Shots" FontSize="16" FontWeight="SemiBold" Margin="8,0,0,0"/>
                             <TextBlock Grid.Column="1" Text="Clips" FontSize="16" FontWeight="SemiBold"
-                                       HorizontalAlignment="Right"/>
+                                       HorizontalAlignment="Right" Margin="0,0,8,0"/>
                         </Grid>
 
                         <!-- Buttons row: the right-pane toolbar (right-aligned) beneath "Clips". -->
@@ -613,7 +615,8 @@
                             <StackPanel Grid.Column="1"
                                         Orientation="Horizontal"
                                         HorizontalAlignment="Right"
-                                        Spacing="8">
+                                        Spacing="8"
+                                        Margin="8,0,8,4">
                                 <!-- Export actions are condensed into a single Export dropdown button.
                                      Copy to Folders stays a separate, standalone button below. -->
                                 <DropDownButton x:Name="ExportBtn"
