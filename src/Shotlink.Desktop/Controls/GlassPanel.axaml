@@ -5,27 +5,15 @@
               x:Class="Shotlink.Desktop.Controls.GlassPanel"
               Padding="16">
     <!--
-        GlassPanel: a larger frosted-glass surface for panes. Uses a higher opacity
-        material than GlassCard so it reads as a solid panel while still refracting the
-        backdrop. Consumer content is rendered by the ContentPresenter stacked on top of
-        the glass layer.
+        GlassPanel: a transparent pane container for the larger panes. It has no background
+        fill so the app's backdrop shows through every option in the list. A thin rim frames
+        the pane; the frosted glass material and blur were removed on purpose so nothing
+        opaque sits behind the list items.
     -->
-    <UserControl.Styles>
-        <!-- Frosted-Prism motion: the surface brightens on hover. -->
-        <Style Selector="Border:pointerover">
-            <Setter Property="Background" Value="{DynamicResource GlassSurfaceStrong}"/>
-        </Style>
-    </UserControl.Styles>
     <Grid>
-        <Border x:Name="Surface"
-                Background="{DynamicResource GlassSurface}"
-                CornerRadius="16"
+        <Border CornerRadius="16"
                 BorderThickness="1"
-                BorderBrush="{DynamicResource GlassRimBrush}">
-            <Border.Effect>
-                <BlurEffect Radius="32"/>
-            </Border.Effect>
-        </Border>
+                BorderBrush="{DynamicResource GlassRimBrush}"/>
         <ContentPresenter Content="{Binding Content, RelativeSource={RelativeSource AncestorType=controls:GlassPanel}}"
                           Margin="{Binding Padding, RelativeSource={RelativeSource AncestorType=controls:GlassPanel}}"/>
     </Grid>

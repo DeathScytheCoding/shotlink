@@ -1,15 +1,74 @@
 <Application xmlns="https://github.com/avaloniaui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             x:Class="Shotlink.Desktop.App"
-             xmlns:views="clr-namespace:Shotlink.Desktop"
-             RequestedThemeVariant="Dark">
+              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+              x:Class="Shotlink.Desktop.App"
+              xmlns:views="clr-namespace:Shotlink.Desktop"
+              xmlns:chrome="using:Avalonia.Controls.Chrome"
+              xmlns:helpers="clr-namespace:Shotlink.Desktop.Helpers"
+              RequestedThemeVariant="Dark">
     <!-- "Dark" is the default because the Frosted-Prism design is tuned for a
-         cinematic dark backdrop. A Light variant dictionary (below) overrides the
-         tokens when the user switches theme at runtime. FluentTheme itself is
-         theme-variant aware, so stock controls adapt alongside the glass tokens. -->
+          cinematic dark backdrop. A Light variant dictionary (below) overrides the
+          tokens when the user switches theme at runtime. FluentTheme itself is
+          theme-variant aware, so stock controls adapt alongside the glass tokens. -->
 
     <Application.Styles>
         <FluentTheme />
+
+        <!-- Purple hover for standard content buttons. Fluent's Button template paints a
+             ContentPresenter with its own gray pointer-over and press brushes. These override
+             them to purple so no button shows gray on hover. Title-bar caption buttons carry a
+             "Caption" class so they are excluded and keep their native colors, with red for
+             close. -->
+        <!-- Hand cursor on every clickable button (Add Video Files, Add Shot, Export, the
+             per-clip unlink button, etc.). Buttons are interactive controls, so the hand
+             reinforces that they can be pressed; the Chrome caption buttons (close/min/max) are
+             not Avalonia Buttons and are left with the default arrow. -->
+        <Style Selector="Button">
+            <Setter Property="Cursor" Value="{helpers:HandCursor}"/>
+        </Style>
+
+        <Style Selector="Button:pointerover:not(.Caption) /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource ButtonPointerOverBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ButtonPointerOverBrush}"/>
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+        <Style Selector="Button:pressed:not(.Caption) /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource ButtonPressedBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ButtonPressedBrush}"/>
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+
+        <!-- Per-clip unlink buttons (Shot page, Link page). Transparent background so nothing
+             shows until hovered; on hover the button foreground turns a bright purple. The X's
+             stroke is set to match by code-behind pointer handlers (compiled bindings can't
+             resolve TemplatedParent for the nested Path). -->
+        <Style Selector="Button.Unlink">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+        <Style Selector="Button.Unlink:pointerover">
+            <Setter Property="Foreground" Value="{DynamicResource ButtonPointerOverBrush}"/>
+        </Style>
+
+        <!-- Purple hover for list items across all pages (Shot, Link, Transfer). The panes
+             have no background fill, so a hovered item lights up as the only visible highlight.
+             Fluent's ListBoxItem template paints an internal ContentPresenter#PART_ContentPresenter
+             with its own gray pointer-over/pressed brushes, so we override that presenter directly.
+             The base style resets it to transparent; the pointerover/pressed styles paint it purple. -->
+        <Style Selector="ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+        <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource ItemPointerOverBrush}"/>
+        </Style>
+        <Style Selector="ListBoxItem:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource ItemPressedBrush}"/>
+        </Style>
+        <!-- Purple hover for the Transfer page's custom clip rows (hand cursor, pointer
+             handlers) so hovering a clip lights it the same way list items do. -->
+        <Style Selector="ListBoxItem:pointerover /template/ Border">
+            <Setter Property="Background" Value="{DynamicResource ItemPointerOverBrush}"/>
+        </Style>
 
         <!-- Frosted-Prism flyout chrome (global, so every MenuFlyout across the app is covered).
              MenuFlyout renders its background inside a template PopupRoot, so the glass panel and
@@ -34,6 +93,20 @@
 
     <Application.Resources>
         <ResourceDictionary>
+
+            <!-- Purple hover brushes for standard buttons. Fluent paints a gray pointer-over overlay. -->
+            <SolidColorBrush x:Key="ButtonPointerOverBrush" Color="#7C3AED"/>
+            <SolidColorBrush x:Key="ButtonPressedBrush" Color="#6D28D9"/>
+
+            <!-- Hover purple for the per-clip unlink X. Brighter than ItemPointerOverBrush so the
+                 X stands out against the row's purple hover instead of blending into it. -->
+            <SolidColorBrush x:Key="UnlinkPointerOverBrush" Color="#D8B4FE"/>
+            <SolidColorBrush x:Key="UnlinkPressedBrush" Color="#C084FC"/>
+
+            <!-- Purple hover brushes for list items. The panes have no background, so hovering a
+                 list item lights it purple as the only visible highlight. -->
+            <SolidColorBrush x:Key="ItemPointerOverBrush" Color="#7C3AED"/>
+            <SolidColorBrush x:Key="ItemPressedBrush" Color="#6D28D9"/>
 
             <!-- Frosted-Prism theme dictionaries. Per-theme-variant resources live in a
                  ResourceDictionary.ThemeDictionaries collection keyed by "Light" and "Dark"

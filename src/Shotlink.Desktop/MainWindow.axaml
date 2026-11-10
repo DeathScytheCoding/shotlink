@@ -20,9 +20,7 @@
         WindowDecorations="BorderOnly"
         ExtendClientAreaToDecorationsHint="True"
         TransparencyLevelHint="AcrylicBlur"
-        Background="Transparent"
-        Loaded="OnWindowLoaded">
-
+        Background="Transparent">
     <Design.DataContext>
         <vm:MainWindowViewModel />
     </Design.DataContext>
@@ -210,6 +208,7 @@
                              VerticalAlignment="Center"
                              HorizontalAlignment="Right">
                     <Button x:Name="MinimizeButton"
+                            Classes="Caption"
                             Width="44" Height="40"
                             Background="Transparent"
                             BorderThickness="0"
@@ -224,6 +223,7 @@
                         </Button.Resources>
                     </Button>
                     <Button x:Name="MaximizeButton"
+                            Classes="Caption"
                             Width="44" Height="40"
                             Background="Transparent"
                             BorderThickness="0"
@@ -238,6 +238,7 @@
                         </Button.Resources>
                     </Button>
                     <Button x:Name="CloseButton"
+                            Classes="Caption"
                             Width="44" Height="40"
                             Background="Transparent"
                             BorderThickness="0"
@@ -257,7 +258,8 @@
 
         <!-- The TabControl fills the fixed page row. Its content gets a stable viewport and its
              bottom tab strip sits directly above the shared status footer. -->
-            <TabControl Grid.Row="1" TabStripPlacement="Bottom" Margin="0">
+            <TabControl x:Name="MainTabControl" Grid.Row="1" TabStripPlacement="Bottom" Margin="0"
+                        SelectionChanged="OnTabControlSelectionChanged">
                 <TabControl.Styles>
                     <Style Selector="TabControl > TabItem">
                         <Setter Property="Padding" Value="16,8"/>
@@ -527,9 +529,26 @@
                                                             <DataTemplate x:DataType="vm:LinkedClip">
                                                                 <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2">
                                                                     <TextBlock Text="{Binding FileName}" Opacity="0.9" VerticalAlignment="Center"/>
-                                                                    <Button Content="&#x2718;" Width="24" Height="24" Padding="0"
+                                                                    <Button Classes="Unlink" Padding="0" Width="24" Height="24"
+                                                                            VerticalAlignment="Center"
                                                                             ToolTip.Tip="Unlink this clip from the shot"
-                                                                            Click="OnUnlinkClipClicked"/>
+                                                                            Click="OnUnlinkClipClicked"
+                                                                            PointerEntered="OnUnlinkPointerEntered"
+                                                                            PointerExited="OnUnlinkPointerExited">
+                                                                        <Button.Content>
+                                                                            <Path x:Name="UnlinkMark" Stretch="Uniform"
+                                                                                  Width="12" Height="12"
+                                                                                  Stroke="White"
+                                                                                  StrokeThickness="1.5">
+                                                                                <Path.Data>
+                                                                                    <GeometryGroup>
+                                                                                        <LineGeometry StartPoint="2,2" EndPoint="10,10"/>
+                                                                                        <LineGeometry StartPoint="10,2" EndPoint="2,10"/>
+                                                                                    </GeometryGroup>
+                                                                                </Path.Data>
+                                                                            </Path>
+                                                                        </Button.Content>
+                                                                    </Button>
                                                                 </StackPanel>
                                                             </DataTemplate>
                                                         </ItemsControl.ItemTemplate>
@@ -551,7 +570,8 @@
                     </Grid>
                 </TabItem>
 
-                <TabItem Header="Transfer"
+                <TabItem x:Name="TransferNavItem"
+                         Header="Transfer"
                          IsSelected="{Binding SelectedPage, Converter={StaticResource PageToIsSelectedConverter}, ConverterParameter=Transfer}">
                     <!-- Three-row layout mirroring the other pages: a titles row, a buttons row, then a
                          shared panes row. Both panes live in equal-width columns so they appear as
@@ -618,8 +638,9 @@
                                 Margin="8"
                                 DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}"/>
 
-                            <!-- RIGHT: clips for the selected shot. Starts invisible and fades in on
-                                 window open (Phase 10 staggered reveal). -->
+                            <!-- RIGHT: clips for the selected shot. Starts invisible and fades in
+                                 when the Transfer tab is selected (the tab content is not realized at
+                                 window load, so a window-load fade-in would leave it stuck invisible). -->
                             <views:TransferClipsPane x:Name="TransferClipsPane" Grid.Column="1"
                                 Opacity="0"
                                 DataContext="{Binding DataContext.TransferPane, ElementName=RootWindow}"/>

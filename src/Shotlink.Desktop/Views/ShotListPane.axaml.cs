@@ -1,5 +1,7 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using Shotlink.Core.ViewModels;
 
@@ -39,5 +41,29 @@ public partial class ShotListPane : UserControl
             }
             element = control.GetVisualParent();
         }
+    }
+
+    // Per-clip unlink hover: the button's Foreground already turns purple via the .Unlink:pointerover
+    // style, but the compiled-binding compiler can't resolve TemplatedParent for the nested Path.
+    // PointerEntered/Exited flip the Path stroke between the default white and the purple hover brush.
+    private const string UnlinkMarkName = "UnlinkMark";
+
+    private void OnUnlinkPointerEntered(object? sender, RoutedEventArgs e)
+    {
+        var brush = FindUnlinkMark(sender as Button);
+        if (brush is not null)
+            brush.SetValue(Shape.StrokeProperty, new SolidColorBrush(Color.Parse("#D8B4FE")));
+    }
+
+    private void OnUnlinkPointerExited(object? sender, RoutedEventArgs e)
+    {
+        var brush = FindUnlinkMark(sender as Button);
+        if (brush is not null)
+            brush.SetValue(Shape.StrokeProperty, new SolidColorBrush(Colors.White));
+    }
+
+    private static Path? FindUnlinkMark(Button? button)
+    {
+        return button?.Content as Path;
     }
 }

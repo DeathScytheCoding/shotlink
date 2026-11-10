@@ -87,6 +87,15 @@ public partial class ShotListViewModel : BaseViewModel
     private bool _hasShots;
 
     /// <summary>
+    /// Whether each shot row renders its linked clips (with per-clip unlink). The shared shot list
+    /// shows clips on the Shot and Link pages; the Transfer page hides them so the left pane lists
+    /// shots only and the right pane holds the clips. Bound to the clip <c>ItemsControl</c> on the
+    /// <see cref="ShotItemViewModel"/> DataContext, which owns the clip template.
+    /// </summary>
+    [ObservableProperty]
+    private bool _showLinkedClips = true;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="ShotListViewModel"/> class.
     /// </summary>
     public ShotListViewModel(

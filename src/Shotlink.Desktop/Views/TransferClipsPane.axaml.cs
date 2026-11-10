@@ -74,53 +74,55 @@ public partial class TransferClipsPane : UserControl
         _dragClip = null;
         _dragStarted = false;
     }
-private static TransferClipViewModel? ResolveClip(object? sender)
-{
-    if (sender is not Control control)
-        return null;
 
-    // The DataTemplate's Border DataContext is the clip's view model.
-    return control.DataContext as TransferClipViewModel;
-}
-/// <summary>
-/// Packages the clip's original media file as a native Copy drag. Returns immediately when the
-/// clip is missing, its file no longer exists, or the window has no storage provider.
-/// </summary>
-private async Task StartDragAsync(TransferClipViewModel? clip, PointerPressedEventArgs pressed)
-{
-    if (clip is null || clip.IsMissing)
-        return;
-
-    if (!File.Exists(clip.ResolvedFilePath))
-        return;
-
-    var topLevel = TopLevel.GetTopLevel(this);
-    var storageProvider = topLevel?.StorageProvider;
-    if (storageProvider is null)
-        return;
-
-    var storageFile = await storageProvider.TryGetFileFromPathAsync(clip.ResolvedFilePath);
-    if (storageFile is null)
-        return;
-
-    var data = new DataTransfer();
-    data.Add(DataTransferItem.CreateFile(storageFile));
-
-    // Copy is the only advertised effect; Move and Link are intentionally omitted.
-    try
+    private static TransferClipViewModel? ResolveClip(object? sender)
     {
-        await DragDrop.DoDragDropAsync(pressed, data, DragDropEffects.Copy);
+        if (sender is not Control control)
+            return null;
+
+        // The DataTemplate's Border DataContext is the clip's view model.
+        return control.DataContext as TransferClipViewModel;
     }
-    catch
+
+    /// <summary>
+    /// Packages the clip's original media file as a native Copy drag. Returns immediately when the
+    /// clip is missing, its file no longer exists, or the window has no storage provider.
+    /// </summary>
+    private async Task StartDragAsync(TransferClipViewModel? clip, PointerPressedEventArgs pressed)
     {
-        // A routine drag failure (for example the storage provider rejecting the file) must not
-        // crash the UI, and no modal dialog is shown for it; the row stays available to retry.
+        if (clip is null || clip.IsMissing)
+            return;
+
+        if (!File.Exists(clip.ResolvedFilePath))
+            return;
+
+        var topLevel = TopLevel.GetTopLevel(this);
+        var storageProvider = topLevel?.StorageProvider;
+        if (storageProvider is null)
+            return;
+
+        var storageFile = await storageProvider.TryGetFileFromPathAsync(clip.ResolvedFilePath);
+        if (storageFile is null)
+            return;
+
+        var data = new DataTransfer();
+        data.Add(DataTransferItem.CreateFile(storageFile));
+
+        // Copy is the only advertised effect; Move and Link are intentionally omitted.
+        try
+        {
+            await DragDrop.DoDragDropAsync(pressed, data, DragDropEffects.Copy);
+        }
+        catch
+        {
+            // A routine drag failure (for example the storage provider rejecting the file) must not
+            // crash the UI, and no modal dialog is shown for it; the row stays available to retry.
+        }
+        finally
+        {
+            _dragStarted = false;
+            _dragPressed = null;
+            _dragClip = null;
+        }
     }
-    finally
-    {
-        _dragStarted = false;
-        _dragPressed = null;
-        _dragClip = null;
-    }
-}
 }

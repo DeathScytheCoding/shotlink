@@ -24,7 +24,14 @@
     <controls:GlassPanel Margin="8">
         <Panel>
             <ListBox ItemsSource="{Binding Clips}" IsVisible="{Binding HasClips}">
-                <ListBox.Styles><Style Selector="ListBoxItem"><Setter Property="Padding" Value="8,6"/></Style></ListBox.Styles>
+                <ListBox.Styles>
+                    <Style Selector="ListBoxItem"><Setter Property="Padding" Value="8,6"/></Style>
+                    <!-- Purple hover for the custom clip rows. The row Border is transparent, so
+                         the ListBoxItem template's ContentPresenter shows the highlight through it. -->
+                    <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
+                        <Setter Property="Background" Value="{DynamicResource ItemPointerOverBrush}"/>
+                    </Style>
+                </ListBox.Styles>
                 <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="vm:TransferClipViewModel">
                         <Border Background="Transparent" Padding="8,6" Cursor="Hand"

@@ -24,7 +24,7 @@
                 <TextBlock Text="Name" FontWeight="SemiBold"/>
                 <TextBox x:Name="NameBox" PlaceholderText="Shot name"/>
                 <TextBlock Text="Notes" FontWeight="SemiBold"/>
-                <TextBox x:Name="NotesBox" PlaceholderText="Optional notes" AcceptsReturn="True" Height="96"/>
+                <TextBox x:Name="NotesBox" PlaceholderText="Optional notes" AcceptsReturn="True" Height="96" TextWrapping="Wrap"/>
                 <TextBlock Text="Minimum Clips Wanted" FontWeight="SemiBold"/>
                 <TextBox x:Name="MinimumClipsBox" PlaceholderText="Optional (e.g. 3)"/>
                 <TextBlock x:Name="ErrorMessage"

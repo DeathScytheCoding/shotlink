@@ -203,6 +203,11 @@ public partial class MainWindowViewModel : BaseViewModel
 
         // Keep the transfer pane's clip list in sync when the selected shot changes.
         ShotList.PropertyChanged += OnShotListSelectionChanged;
+
+        // Hide/show the per-shot linked clips on the shared shot list when the selected page
+        // changes, so the transfer/shot pages hide them and the link page keeps them.
+        ShotList.PropertyChanged += OnSelectedPageChanged;
+        PropertyChanged += OnSelectedPageChanged;
     }
 
     /// <summary>
@@ -212,7 +217,25 @@ public partial class MainWindowViewModel : BaseViewModel
     private async void OnShotListSelectionChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(ShotList.SelectedShot))
+        {
             await TransferPane.LoadForSelectedShotAsync(ShotList.SelectedShot, ProjectRoot);
+        }
+    }
+
+    /// <summary>
+    /// When the selected page changes, hide the per-shot linked clips on the transfer and shot
+    /// pages' left panes (the transfer page owns the clip list on its right pane) but keep them
+    /// on the link page, where clips live in the shot list row.
+    /// </summary>
+    private void OnSelectedPageChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ShotList.SelectedShot) ||
+            e.PropertyName == nameof(MainWindowViewModel.SelectedPage))
+        {
+            var showClips = SelectedPage == AppPage.Link;
+            if (ShotList.ShowLinkedClips != showClips)
+                ShotList.ShowLinkedClips = showClips;
+        }
     }
 
     /// <summary>

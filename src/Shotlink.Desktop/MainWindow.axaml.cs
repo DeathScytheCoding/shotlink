@@ -3,6 +3,7 @@ using Avalonia.Animation;
 using Avalonia.VisualTree;
 using Avalonia.Controls;
 using Avalonia.Controls.Chrome;
+using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -54,39 +55,53 @@ public partial class MainWindow : Window
         ApplyTransparencyFallback();
     }
 
-    // --- Staggered window-open reveal (Phase 10) ---
+    // --- Transfer-page reveal ---
 
-    // The main window's panes start invisible; on first load they fade in with a small stagger so
-    // the app appears to assemble itself rather than pop in all at once. Only Opacity is animated,
-    // which is cheap and keeps the backdrop blur itself from animating. The transfer panes are the
-    // only named, staggered panes here; the Shot/Link panes are already visible once the window
-    // opens (they are not named, so they are left untouched).
-    private async void OnWindowLoaded(object? sender, RoutedEventArgs e)
+    // The Transfer page's clip list lives inside a lazily-realized TabItem (the Transfer tab is not
+    // the default page), so a window-load fade-in fires before that content exists and leaves the
+    // pane stuck at Opacity 0. Instead we fade the clip list in when the Transfer tab is selected, so
+    // the animation runs against realized content. Only Opacity is animated, which is cheap and keeps
+    // the backdrop blur itself from animating. TabItem has no SelectionChanged event, so we subscribe
+    // to the parent TabControl and gate on the Transfer tab being selected.
+    private void OnTabControlSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        var panes = new[] { TransferClipsPane };
-        for (var i = 0; i < panes.Length; i++)
+        // The TabControl raises SelectionChanged during its own initialization, before the x:Name
+        // fields are assigned, so TransferNavItem can still be null then. Guard against that and
+        // against a programmatic re-entrance so the fade-in runs only on a real user selection.
+        if (TransferNavItem is null)
+            return;
+
+        // Fade in only once: the fade-in settles the pane at Opacity 1 (see FadeInTransferClipsAsync),
+        // so once it has run the pane is no longer at its base Opacity 0 and later selections (e.g.
+        // picking a different shot) must not re-trigger it.
+        if (TransferNavItem.IsSelected && TransferClipsPane.Opacity < 1d)
+            _ = FadeInTransferClipsAsync(TransferClipsPane);
+    }
+
+    private static async Task FadeInTransferClipsAsync(Control pane)
+    {
+        var animation = new Animation
         {
-            var pane = panes[i];
-            var animation = new Animation
+            Delay = TimeSpan.FromMilliseconds(120),
+            Duration = TimeSpan.FromMilliseconds(350),
+            Children =
             {
-                Delay = TimeSpan.FromMilliseconds(120 * i),
-                Duration = TimeSpan.FromMilliseconds(350),
-                Children =
+                new KeyFrame
                 {
-                    new KeyFrame
-                    {
-                        Cue = new Cue(0),
-                        Setters = { new Setter { Property = OpacityProperty, Value = 0d } },
-                    },
-                    new KeyFrame
-                    {
-                        Cue = new Cue(1),
-                        Setters = { new Setter { Property = OpacityProperty, Value = 1d } },
-                    },
+                    Cue = new Cue(0),
+                    Setters = { new Setter { Property = OpacityProperty, Value = 0d } },
                 },
-            };
-            await animation.RunAsync(pane);
-        }
+                new KeyFrame
+                {
+                    Cue = new Cue(1),
+                    Setters = { new Setter { Property = OpacityProperty, Value = 1d } },
+                },
+            },
+        };
+        await animation.RunAsync(pane);
+        // An animation releases its hold on the property when it completes, so without this the
+        // pane reverts to its base Opacity="0" from the XAML. Force the final value to settle it.
+        pane.Opacity = 1d;
     }
 
     // The window requests acrylic blur. On Windows 11 with transparency enabled this gives a real
@@ -553,5 +568,29 @@ public partial class MainWindow : Window
             }
             element = control.GetVisualParent();
         }
+    }
+
+    // Per-clip unlink hover: mirrors ShotListPane. The button's Foreground turns purple via the
+    // .Unlink:pointerover style, but the compiled-binding compiler can't resolve TemplatedParent for
+    // the nested Path, so PointerEntered/Exited flip the Path stroke directly.
+    private const string UnlinkMarkName = "UnlinkMark";
+
+    private void OnUnlinkPointerEntered(object? sender, RoutedEventArgs e)
+    {
+        var brush = FindUnlinkMark(sender as Button);
+        if (brush is not null)
+            brush.SetValue(Shape.StrokeProperty, new SolidColorBrush(Color.Parse("#D8B4FE")));
+    }
+
+    private void OnUnlinkPointerExited(object? sender, RoutedEventArgs e)
+    {
+        var brush = FindUnlinkMark(sender as Button);
+        if (brush is not null)
+            brush.SetValue(Shape.StrokeProperty, new SolidColorBrush(Colors.White));
+    }
+
+    private static Path? FindUnlinkMark(Button? button)
+    {
+        return button?.Content as Path;
     }
 }
