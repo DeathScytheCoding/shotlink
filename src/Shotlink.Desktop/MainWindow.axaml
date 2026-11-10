@@ -326,12 +326,10 @@
                          Header="Shot"
                          Margin="0,0,2,0"
                          IsSelected="{Binding SelectedPage, Converter={StaticResource PageToIsSelectedConverter}, ConverterParameter=Shot}">
-                    <Grid ColumnDefinitions="*,120,*">
-                        <!-- LEFT: shot list with header. The middle column is widened from 1px to
-                             120px so the editor has enough room and the shot list width matches the
-                             Link page's. The divider moves to sit in this wider gap between the shot
-                             list and the editor. Margin="8" matches the Link page panes so the shot
-                             list sits the same distance from the window edge. -->
+                    <Grid ColumnDefinitions="*,*">
+                        <!-- LEFT: shot list with header. Now in an equal-width column matching the
+                             Link and Transfer pages, so the left pane is the same size and placement
+                             on every page. -->
                         <Grid Grid.Column="0" Margin="8">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
@@ -380,40 +378,32 @@
                                                 DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}"/>
                         </Grid>
 
-                        <!-- Divider, centered in the widened middle column so it sits between the
-                             shot list and the editor (matching the Link page's divider position). -->
-                        <Border Grid.Column="1"
-                                Width="1"
-                                VerticalAlignment="Stretch"
-                                HorizontalAlignment="Center"
-                                Background="{DynamicResource SystemControlBorderBrush}"/>
-
-                        <!-- RIGHT: selection-driven shot editor. -->
-                        <views:ShotEditorPane Grid.Column="2"
+                        <!-- RIGHT: selection-driven shot editor, in an equal-width column so it
+                             matches the other pages' right pane. Margin="8" mirrors the left pane. -->
+                        <views:ShotEditorPane Grid.Column="1"
+                                              Margin="8"
                                               DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}"/>
                     </Grid>
                 </TabItem>
 
                 <TabItem Header="Link"
                          IsSelected="{Binding SelectedPage, Converter={StaticResource PageToIsSelectedConverter}, ConverterParameter=Link}">
-                    <!-- Link page: file list | link button | shot list. Preserved exactly as the
-                         original Link screen; all bindings, x:DataType, and code-behind handlers
-                         (OnAddVideoFilesClicked, OnRefreshMetadataClicked, OnAddShotClicked,
-                         OnEditShotClicked, OnUnlinkClipClicked) are unchanged. -->
-                    <Grid ColumnDefinitions="*, Auto, *">
+                    <!-- Three columns so the media pane and shot list are the same size and placement
+                          as the left pane on the other pages, with a dedicated auto-width column for
+                          the Link Clip button between them. The button lives in its own column and
+                          sizes to its content, so the auto column stays just wide enough for the
+                          button and never steals width from the panes. The button sits in that
+                          dedicated column instead of being overlaid on the seam, so it never overlaps
+                          either pane and the layout stays correct as the window is resized. All
+                          bindings, x:DataType, and code-behind handlers (OnAddVideoFilesClicked,
+                          OnRefreshMetadataClicked, OnAddShotClicked, OnEditShotClicked,
+                          OnUnlinkClipClicked) are unchanged. -->
+                     <Grid ColumnDefinitions="*,Auto,*">
 
-                        <!-- Middle column: links the selected clip to the selected shot -->
-                        <Button Grid.Column="1"
-                                Content="Link Clip"
-                                Padding="8,6"
-                                Margin="4,0"
-                                VerticalAlignment="Center"
-                                IsEnabled="{Binding CanLinkClip}"
-                                Command="{Binding LinkClipCommand}"
-                                ToolTip.Tip="Select a media file on the left and a shot on the right, then press this button to link them."/>
-
-                        <!-- LEFT pane: Folder browser / scanned files -->
-                        <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto,*" Margin="8">
+                        <!-- LEFT pane: Folder browser / scanned files. The symmetric margin keeps the
+                              pane inset from the window edge; the dedicated Link Clip column provides
+                              the gap to the seam. -->
+                         <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto,*" Margin="8">
                             <TextBlock Grid.Row="0" Text="Media Files" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4"/>
 
                             <StackPanel Grid.Row="1"
@@ -487,8 +477,10 @@
 
                         </Grid>
 
-                        <!-- RIGHT pane: Shot list -->
-                        <Grid Grid.Column="2" ColumnDefinitions="*" RowDefinitions="Auto,Auto,*" Margin="8">
+                        <!-- RIGHT pane: Shot list, in an equal-width column matching the other pages.
+                              The symmetric margin keeps the pane inset from the window edge; the
+                              dedicated Link Clip column provides the gap to the seam. -->
+                         <Grid Grid.Column="2" ColumnDefinitions="*" RowDefinitions="Auto,Auto,*" Margin="8">
                             <TextBlock Grid.Row="0" Text="Shots" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4"/>
 
                             <!-- Add / Edit Shot toolbar (right-aligned) -->
@@ -573,6 +565,20 @@
                                 </Panel>
                             </desktopcontrols:GlassCard>
                         </Grid>
+
+                        <!-- Link Clip button, in its own dedicated column between the two panes. It sizes
+                              to its content (centered, not stretched) so the auto column stays just wide
+                              enough for the button and the panes keep their equal width. Placed last so
+                              it overlays the seam. -->
+                         <Button Grid.Column="1"
+                                 HorizontalAlignment="Center"
+                                 VerticalAlignment="Center"
+                                 Margin="8,0"
+                                 Content="Link Clip"
+                                 Padding="8,6"
+                                 IsEnabled="{Binding CanLinkClip}"
+                                 Command="{Binding LinkClipCommand}"
+                                 ToolTip.Tip="Select a media file on the left and a shot on the right, then press this button to link them."/>
                     </Grid>
                 </TabItem>
 
