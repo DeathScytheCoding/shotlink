@@ -137,6 +137,9 @@ public partial class App : Application
                 Services.GetRequiredService<Shotlink.Core.Projects.ClipFolderExporter>(), vm);
 
             desktop.MainWindow = mainWindow;
+            // Dispose the view model (and its shot rows) when the window closes so the
+            // per-shot parent-event subscriptions are released instead of leaking.
+            mainWindow.Closed += (_, _) => vm.Dispose();
             mainWindow.Show();
             // Start only after the framework initialization callback has returned. Blocking
             // here with GetResult deadlocks Avalonia's UI dispatcher while ShowDialog waits

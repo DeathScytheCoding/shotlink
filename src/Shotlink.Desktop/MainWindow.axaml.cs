@@ -52,14 +52,6 @@ public partial class MainWindow : Window
         // otherwise swallow the bubbling PointerPressed before it reaches the border. Avalonia has no
         // separate Preview event, so subscribe with AddHandler + RoutingStrategies.Tunnel.
         AddHandler(PointerPressedEvent, OnTitleBarPointerPressed, RoutingStrategies.Tunnel);
-
-        // The window requests acrylic blur (TransparencyLevelHint="AcrylicBlur"). On Windows 11
-        // with transparency enabled this gives a real frosted backdrop; on Windows 10, or when the
-        // user has disabled transparency / is running under a remote session or low-power mode,
-        // Avalonia cannot produce a transparent window and falls back to an opaque one. Either way
-        // the solid BackdropBase resource is already visible behind the glass controls, so the UI
-        // degrades gracefully instead of showing a black or flickering window.
-        ApplyTransparencyFallback();
     }
 
     // --- Transfer-page reveal ---
@@ -109,18 +101,6 @@ public partial class MainWindow : Window
         // An animation releases its hold on the property when it completes, so without this the
         // pane reverts to its base Opacity="0" from the XAML. Force the final value to settle it.
         pane.Opacity = 1d;
-    }
-
-    // The window requests acrylic blur. On Windows 11 with transparency enabled this gives a real
-    // frosted backdrop; on Windows 10, low-transparency mode, or remote sessions, Avalonia cannot
-    // produce a transparent window and falls back to opaque. Either way the solid BackdropBase
-    // gradient is already visible behind the glass controls, so the UI degrades gracefully instead
-    // of showing a black or flickering window.
-    private void ApplyTransparencyFallback()
-    {
-        // No-op: Avalonia already honors TransparencyLevelHint and falls back to an opaque window
-        // when blur is unsupported. The BackdropBase gradient in MainWindow.axaml is the visual
-        // floor for all glass controls in both the transparent and opaque cases.
     }
 
     // Returns a Segoe MDL2 Assets icon font for the given glyph code point, sized to the caption
@@ -619,11 +599,6 @@ public partial class MainWindow : Window
             element = control.GetVisualParent();
         }
     }
-
-    // Per-clip unlink hover: mirrors ShotListPane. The button's Foreground turns purple via the
-    // .Unlink:pointerover style, but the compiled-binding compiler can't resolve TemplatedParent for
-    // the nested Path, so PointerEntered/Exited flip the Path stroke directly.
-    private const string UnlinkMarkName = "UnlinkMark";
 
     private void OnUnlinkPointerEntered(object? sender, RoutedEventArgs e)
     {

@@ -11,9 +11,10 @@ namespace Shotlink.Core.ViewModels;
 /// unlink command. Status is always derived by <see cref="ShotStatusCalculator"/> on the
 /// parent <see cref="ShotListViewModel"/>; this view model only reflects it for binding.
 /// </summary>
-public partial class ShotItemViewModel : BaseViewModel
+public partial class ShotItemViewModel : BaseViewModel, IDisposable
 {
     private readonly ShotListViewModel? _parent;
+    private bool _disposed;
 
 
     /// <summary>
@@ -117,6 +118,23 @@ public partial class ShotItemViewModel : BaseViewModel
     {
         if (e.PropertyName == nameof(ShotListViewModel.ShowLinkedClips))
             OnPropertyChanged(nameof(ShowLinkedClips));
+    }
+
+    /// <summary>
+    /// Removes the parent event subscription so a discarded row cannot be retained by the
+    /// parent's <see cref="INotifyPropertyChanged.PropertyChanged"/> event. The parent owns the
+    /// lifecycle of the rows it creates, so it should own their disposal.
+    /// </summary>
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        if (_parent is not null)
+            _parent.PropertyChanged -= OnParentPropertyChanged;
+
+        _disposed = true;
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>

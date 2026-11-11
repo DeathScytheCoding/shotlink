@@ -43,11 +43,6 @@ public partial class ShotListPane : UserControl
         }
     }
 
-    // Per-clip unlink hover: the button's Foreground already turns purple via the .Unlink:pointerover
-    // style, but the compiled-binding compiler can't resolve TemplatedParent for the nested Path.
-    // PointerEntered/Exited flip the Path stroke between the default white and the purple hover brush.
-    private const string UnlinkMarkName = "UnlinkMark";
-
     private void OnUnlinkPointerEntered(object? sender, RoutedEventArgs e)
     {
         var brush = FindUnlinkMark(sender as Button);

@@ -1,3 +1,5 @@
+using System;
+using System.ComponentModel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shotlink.Core.Entities;
@@ -149,5 +151,38 @@ public class ShotItemViewModelTests
         Assert.Equal(0, vm.ClipCount);
         Assert.Empty(vm.LinkedClips);
         Assert.Equal(ShotStatus.Missing, vm.Status);
+    }
+
+    [Fact]
+    public void Dispose_UnsubscribesFromParentPropertyChanged()
+    {
+        // Arrange: a parent and a row that subscribes to its PropertyChanged in the constructor.
+        var (db, parent) = CreateParent();
+        var vm = new ShotItemViewModel(
+            new Shot { Name = "S" },
+            Enumerable.Empty<LinkedClip>(),
+            parent);
+
+        // Track whether the row's internal handler still fires when the parent raises PropertyChanged.
+        bool fired = false;
+        var original = vm.ShowLinkedClips;
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ShotItemViewModel.ShowLinkedClips))
+                fired = true;
+        };
+
+        // Act + Assert (before dispose): toggling the parent's ShowLinkedClips reaches the row.
+        parent.ShowLinkedClips = !original;
+        Assert.True(fired);
+
+        // Act: dispose the row, which must unsubscribe from the parent's PropertyChanged.
+        vm.Dispose();
+
+        // Assert: the parent's PropertyChanged no longer reaches the row, so a discarded row
+        // cannot be retained by the parent event (the leak this test guards against).
+        fired = false;
+        parent.ShowLinkedClips = !parent.ShowLinkedClips;
+        Assert.False(fired);
     }
 }

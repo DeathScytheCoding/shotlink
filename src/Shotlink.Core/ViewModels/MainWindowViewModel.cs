@@ -1,3 +1,4 @@
+using System;
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -19,12 +20,13 @@ public enum AppPage { Shot = 0, Link = 1, Transfer = 2 }
 /// ViewModel for the main application window.
 /// Composes the shot list and folder browser panels and coordinates clip-to-shot linking.
 /// </summary>
-public partial class MainWindowViewModel : BaseViewModel
+public partial class MainWindowViewModel : BaseViewModel, IDisposable
 {
     private readonly DbContextOptions<ProductionContext> _dbOptions;
     private readonly IProjectService _projectService;
     private readonly ILogger<MainWindowViewModel> _logger;
     private readonly Projects.PathResolver _pathResolver;
+    private bool _disposed;
 
     /// <summary>
     /// Gets or sets the active project's display name, shown in the window title.
@@ -206,8 +208,28 @@ public partial class MainWindowViewModel : BaseViewModel
 
         // Hide/show the per-shot linked clips on the shared shot list when the selected page
         // changes, so the transfer/shot pages hide them and the link page keeps them.
-        ShotList.PropertyChanged += OnSelectedPageChanged;
-        PropertyChanged += OnSelectedPageChanged;
+        ShotList.PropertyChanged += OnShotListSelectionChangedForPage;
+        PropertyChanged += OnSelectedPageChangedForPage;
+    }
+
+    /// <summary>
+    /// Releases the child view models and long-lived event subscriptions this view model owns.
+    /// Disposing the <see cref="ShotList"/> disposes its shot rows, which unsubscribe from the
+    /// parent <see cref="INotifyPropertyChanged.PropertyChanged"/> event and end the per-row leak.
+    /// The project/dirty handlers live on the singleton <see cref="IProjectService"/> and must be
+    /// detached so the singleton does not retain this (now transient) view model.
+    /// </summary>
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        _projectService.ProjectChanged -= OnProjectChanged;
+        _projectService.DirtyChanged -= OnDirtyChanged;
+        ShotList.Dispose();
+
+        _disposed = true;
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>
@@ -223,19 +245,37 @@ public partial class MainWindowViewModel : BaseViewModel
     }
 
     /// <summary>
-    /// When the selected page changes, hide the per-shot linked clips on the transfer and shot
-    /// pages' left panes (the transfer page owns the clip list on its right pane) but keep them
-    /// on the link page, where clips live in the shot list row.
+    /// When the shot list's selected shot changes, re-evaluate whether the per-shot linked clips
+    /// should be shown for the current page. Runs on the shot list's PropertyChanged so it also
+    /// fires when the page itself changes (the page lives on this view model).
     /// </summary>
-    private void OnSelectedPageChanged(object? sender, PropertyChangedEventArgs e)
+    private void OnShotListSelectionChangedForPage(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(ShotList.SelectedShot) ||
-            e.PropertyName == nameof(MainWindowViewModel.SelectedPage))
-        {
-            var showClips = SelectedPage == AppPage.Link;
-            if (ShotList.ShowLinkedClips != showClips)
-                ShotList.ShowLinkedClips = showClips;
-        }
+        if (e.PropertyName == nameof(ShotList.SelectedShot))
+            UpdateShowLinkedClips();
+    }
+
+    /// <summary>
+    /// When this view model's selected page changes, re-evaluate whether the per-shot linked clips
+    /// should be shown. The page lives on this view model, so the shot list's own PropertyChanged
+    /// would not fire on a page switch — this subscription covers that case.
+    /// </summary>
+    private void OnSelectedPageChangedForPage(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MainWindowViewModel.SelectedPage))
+            UpdateShowLinkedClips();
+    }
+
+    /// <summary>
+    /// Hides the per-shot linked clips on the transfer and shot pages (the transfer page owns the
+    /// clip list on its right pane) but keeps them on the link page, where clips live in the shot
+    /// list row.
+    /// </summary>
+    private void UpdateShowLinkedClips()
+    {
+        var showClips = SelectedPage == AppPage.Link;
+        if (ShotList.ShowLinkedClips != showClips)
+            ShotList.ShowLinkedClips = showClips;
     }
 
     /// <summary>

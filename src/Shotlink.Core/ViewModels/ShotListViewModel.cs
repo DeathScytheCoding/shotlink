@@ -14,11 +14,12 @@ namespace Shotlink.Core.ViewModels;
 /// Loads Shots from the database, manages clip linking/unlinking, and owns all
 /// database access for shots. Status is always derived via <see cref="ShotStatusCalculator"/>.
 /// </summary>
-public partial class ShotListViewModel : BaseViewModel
+public partial class ShotListViewModel : BaseViewModel, IDisposable
 {
     private ILogger<ShotListViewModel> _logger;
     private IProjectService? _projectService;
     private DbContextOptions<ProductionContext> _dbOptions = null!;
+    private bool _disposed;
 
     /// <summary>
     /// The production database options (the application's own store). Used as the fallback store
@@ -225,8 +226,29 @@ public partial class ShotListViewModel : BaseViewModel
     /// </summary>
     public void ClearShots()
     {
+        // Dispose the rows before dropping them so their parent-event subscriptions are released;
+        // Shots.Clear() alone would leave dead ShotItemViewModels retained by the parent event.
+        foreach (var shot in Shots)
+            shot.Dispose();
         Shots.Clear();
         HasShots = false;
+    }
+
+    /// <summary>
+    /// Disposes the shot rows this view model created so their parent-event subscriptions are
+    /// released. The parent owns the lifecycle of the rows it constructs.
+    /// </summary>
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        foreach (var shot in Shots)
+            shot.Dispose();
+        Shots.Clear();
+
+        _disposed = true;
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>
