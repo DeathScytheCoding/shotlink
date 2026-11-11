@@ -9,7 +9,8 @@
     <!-- The read-only right panel of the Transfer page. Its DataContext is the TransferPaneViewModel
          owned by the MainWindowViewModel, so it lists the clips linked to the currently selected
          shot with per-clip metadata (duration, resolution, codec, file size).
-         Glass: wrapped in a GlassPanel so the Transfer page's right pane refracts the backdrop. -->
+         Glass: wrapped in a GlassCard so the Transfer page's right pane refracts the backdrop and
+         its padding/corner radius match the Link page's shot list pane. -->
 
     <!-- Exposes InverseBooleanConverter under "InverseBoolToVis" so the empty-state IsVisible
          binding can resolve it locally, mirroring ShotListPane. -->
@@ -21,7 +22,7 @@
         <vm:TransferPaneViewModel/>
     </Design.DataContext>
 
-    <controls:GlassPanel Margin="8">
+    <controls:GlassCard>
         <Panel>
             <ListBox ItemsSource="{Binding Clips}" IsVisible="{Binding HasClips}">
                 <ListBox.Styles>
@@ -59,5 +60,5 @@
                        IsVisible="{Binding ShowNoClipsHint}"
                        HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.6"/>
         </Panel>
-    </controls:GlassPanel>
+    </controls:GlassCard>
 </UserControl>
