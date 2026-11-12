@@ -39,7 +39,7 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
         {
             if (_dbOptions is { } previous && !ReferenceEquals(previous, value))
             {
-                Shots.Clear();
+                DisposeRows();
                 HasShots = false;
             }
 
@@ -184,7 +184,7 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
             }
 
             // Rebuild the collection on the caller's context (UI thread when called from UI).
-            Shots.Clear();
+            DisposeRows();
             foreach (var shot in shots)
             {
                 var linkedClips = shot.Clips
@@ -226,11 +226,7 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
     /// </summary>
     public void ClearShots()
     {
-        // Dispose the rows before dropping them so their parent-event subscriptions are released;
-        // Shots.Clear() alone would leave dead ShotItemViewModels retained by the parent event.
-        foreach (var shot in Shots)
-            shot.Dispose();
-        Shots.Clear();
+        DisposeRows();
         HasShots = false;
     }
 
@@ -243,12 +239,23 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
         if (_disposed)
             return;
 
-        foreach (var shot in Shots)
-            shot.Dispose();
-        Shots.Clear();
+        DisposeRows();
 
         _disposed = true;
         GC.SuppressFinalize(this);
+    }
+
+    /// <summary>
+    /// Disposes every shot row currently in the collection so their parent-event subscriptions
+    /// are released, then empties the collection. Every path that replaces the collection must
+    /// go through this so discarded rows cannot be retained by the parent's
+    /// <see cref="INotifyPropertyChanged.PropertyChanged"/> event.
+    /// </summary>
+    private void DisposeRows()
+    {
+        foreach (var shot in Shots)
+            shot.Dispose();
+        Shots.Clear();
     }
 
     /// <summary>
@@ -590,7 +597,10 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
 
             var shotItem = Shots.FirstOrDefault(s => s.ShotId == shotId);
             if (shotItem is not null)
+            {
+                shotItem.Dispose();
                 Shots.Remove(shotItem);
+            }
             HasShots = Shots.Count > 0;
 
             // Keep a selection when possible so the shot list never ends up empty after a delete.

@@ -101,11 +101,19 @@
              native title bar is removed and replaced with this custom chrome. The left column
              holds the application menus, the centered column holds the draggable project name,
              and the right column holds the minimize/maximize/restore/close caption buttons. -->
-        <Border Grid.Row="0"
-                Background="{DynamicResource GlassSurfaceStrong}"
-                BorderThickness="0,0,0,1"
-                BorderBrush="{DynamicResource GlassRimBrush}">
+        <ExperimentalAcrylicBorder x:Name="TitleBar" Grid.Row="0"
+                                   CornerRadius="0">
+            <ExperimentalAcrylicBorder.Material>
+                <DynamicResource ResourceKey="GlassSurfaceStrong"/>
+            </ExperimentalAcrylicBorder.Material>
             <Grid>
+                <!-- Rim: thin near-white edge on the bottom of the title bar.
+                     ExperimentalAcrylicBorder has no BorderBrush, so the rim is a nested
+                     1px Border layered behind the content. -->
+                <Border Background="{DynamicResource GlassRimBrush}"
+                        Height="1"
+                        VerticalAlignment="Bottom"
+                        IsHitTestVisible="False"/>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
@@ -260,7 +268,7 @@
                     </Button>
                 </StackPanel>
             </Grid>
-        </Border>
+        </ExperimentalAcrylicBorder>
 
         <!-- The TabControl fills the fixed page row. Its content gets a stable viewport and its
              bottom tab strip sits directly above the shared status footer. -->

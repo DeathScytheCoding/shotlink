@@ -1,20 +1,24 @@
-<avalonia:UserControl xmlns="https://github.com/avaloniaui"
-              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-              xmlns:avalonia="https://github.com/avaloniaui"
-              xmlns:controls="clr-namespace:Shotlink.Desktop.Controls"
-              x:Class="Shotlink.Desktop.Controls.GlassPanel"
-              Padding="16">
+<avalonia:ContentControl xmlns="https://github.com/avaloniaui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+               xmlns:avalonia="https://github.com/avaloniaui"
+               xmlns:controls="clr-namespace:Shotlink.Desktop.Controls"
+               x:Class="Shotlink.Desktop.Controls.GlassPanel"
+               Padding="16">
     <!--
         GlassPanel: a transparent pane container for the larger panes. It has no background
         fill so the app's backdrop shows through every option in the list. A thin rim frames
         the pane; the frosted glass material and blur were removed on purpose so nothing
         opaque sits behind the list items.
     -->
-    <Grid>
-        <Border CornerRadius="16"
-                BorderThickness="1"
-                BorderBrush="{DynamicResource GlassRimBrush}"/>
-        <ContentPresenter Content="{Binding Content, RelativeSource={RelativeSource AncestorType=controls:GlassPanel}}"
-                          Margin="{Binding Padding, RelativeSource={RelativeSource AncestorType=controls:GlassPanel}}"/>
-    </Grid>
-</avalonia:UserControl>
+    <avalonia:ContentControl.Template>
+        <ControlTemplate TargetType="avalonia:ContentControl">
+            <Grid>
+                <Border CornerRadius="16"
+                        BorderThickness="1"
+                        BorderBrush="{DynamicResource GlassRimBrush}"/>
+                <ContentPresenter Content="{TemplateBinding Content}"
+                                  Margin="{TemplateBinding Padding}"/>
+            </Grid>
+        </ControlTemplate>
+    </avalonia:ContentControl.Template>
+</avalonia:ContentControl>

@@ -406,6 +406,13 @@ public partial class MainWindow : Window
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
             return;
 
+        // The handler is registered on the whole window (tunneling), so it receives presses from the
+        // entire client area, not just the title bar. Only start a window move when the press actually
+        // originates inside the title-bar border; otherwise blank space in the panes or footer would
+        // drag the window.
+        if (!IsPressWithinTitleBar(e.Source))
+            return;
+
         // Never start a window drag over a title-bar control. BeginMoveDrag captures the pointer,
         // so the controls routed events (button click, listbox selection) would be lost. A caption
         // button or menu item has no click to preserve, but a pane button must still click, so we
@@ -417,6 +424,22 @@ public partial class MainWindow : Window
             return;
 
         BeginMoveDrag(e);
+    }
+
+    // True when the pressed element sits inside the custom title-bar border. The drag handler is
+    // registered on the whole window, so this gates the move to presses that actually originate in the
+    // title bar; presses elsewhere (panes, footer, blank space) must not drag the window.
+    private static bool IsPressWithinTitleBar(object? source)
+    {
+        var element = source as Avalonia.Visual;
+        while (element is not null)
+        {
+            if (element is Border border && border.Name == "TitleBar")
+                return true;
+
+            element = element.GetVisualParent();
+        }
+        return false;
     }
 
     // True when the pressed element is a control that needs its own routed input: a caption or menu

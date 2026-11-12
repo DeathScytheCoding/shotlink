@@ -71,10 +71,40 @@
         </Style>
 
         <!-- Frosted-Prism flyout chrome (global, so every MenuFlyout across the app is covered).
-             MenuFlyout renders its background inside a template PopupRoot, so the glass panel and
-             rim are applied there; menu items get transparent glass tiles that brighten on hover. -->
+              MenuFlyout renders its background inside a template PopupRoot, so the glass panel and
+              rim are applied there; menu items get transparent glass tiles that brighten on hover. -->
+
+        <!-- Glass panel + rim live on the PopupRoot's Material. PopupRoot has no Material or
+             BorderBrush property, so override its template with an ExperimentalAcrylicBorder that
+             hosts the transparency fallback and VisualLayerManager from the theme template. -->
         <Style Selector="MenuFlyout /template/ PopupRoot">
-            <Setter Property="Background" Value="{DynamicResource GlassSurface}"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="PopupRoot">
+                        <LayoutTransformControl LayoutTransform="{TemplateBinding Transform}">
+                            <ExperimentalAcrylicBorder CornerRadius="{TemplateBinding CornerRadius}">
+                                <ExperimentalAcrylicBorder.Material>
+                                    <DynamicResource ResourceKey="GlassSurface"/>
+                                </ExperimentalAcrylicBorder.Material>
+                                <Panel>
+                                    <Border Name="PART_TransparencyFallback"
+                                            IsHitTestVisible="False"/>
+                                    <VisualLayerManager Name="PART_VisualLayerManager">
+                                        <ContentPresenter Name="PART_ContentPresenter"
+                                                          Content="{TemplateBinding Content}"
+                                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                          Padding="{TemplateBinding Padding}"/>
+                                    </VisualLayerManager>
+                                </Panel>
+                            </ExperimentalAcrylicBorder>
+                        </LayoutTransformControl>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- Rim: thin near-white edge around the flyout. -->
+        <Style Selector="MenuFlyout /template/ PopupRoot /template/ Border">
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="BorderBrush" Value="{DynamicResource GlassRimBrush}"/>
             <Setter Property="CornerRadius" Value="8"/>
@@ -83,10 +113,15 @@
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Padding" Value="12,6"/>
         </Style>
-        <Style Selector="MenuFlyout > MenuItem:pointerover /template/ Border">
-            <Setter Property="Background" Value="{DynamicResource GlassSurfaceStrong}"/>
-        </Style>
+        <!-- Hover: keep items on a transparent glass tile and brighten the text. The tile's
+             strong glass would need to go on a Material, but PART_LayoutRoot is a theme Border
+             that binds Background (an IBrush), so a material can't be assigned there. The theme's
+             own pointer-over background already highlights the tile, so only the foreground
+             brightening is applied. -->
         <Style Selector="MenuFlyout > MenuItem:pointerover">
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+        <Style Selector="MenuFlyout > MenuItem:pointerover /template/ ContentPresenter#PART_HeaderPresenter">
             <Setter Property="Foreground" Value="White"/>
         </Style>
     </Application.Styles>
@@ -116,8 +151,13 @@
                  DynamicResource-bound glass surface updates immediately. FluentTheme's own
                  brushes adapt text/border colors alongside these. -->
 
-            <!-- DARK variant tokens (default). The glass refracts a dark cinematic backdrop. -->
-            <ResourceDictionary x:Key="Dark">
+           <!-- Register the Dark and Light dictionaries as theme dictionaries so the tokens
+                participate in theme switching. Plain keyed resources would not be picked up by
+                DynamicResource lookups when the theme variant changes. -->
+           <ResourceDictionary.ThemeDictionaries>
+
+           <!-- DARK variant tokens (default). The glass refracts a dark cinematic backdrop. -->
+           <ResourceDictionary x:Key="Dark">
 
                 <!-- Glass materials. Materials use BackgroundSource="Digger" so each panel
                      refracts a slightly zoomed, warped sample of the backdrop behind it.
@@ -232,6 +272,8 @@
                 <FontFamily x:Key="FontBody">avares://Shotlink.Desktop/Assets/Fonts/WorkSans-Regular.ttf#Work Sans</FontFamily>
 
             </ResourceDictionary>
+
+        </ResourceDictionary.ThemeDictionaries>
 
         </ResourceDictionary>
     </Application.Resources>
