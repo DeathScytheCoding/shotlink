@@ -429,12 +429,16 @@ public partial class MainWindow : Window
     // True when the pressed element sits inside the custom title-bar border. The drag handler is
     // registered on the whole window, so this gates the move to presses that actually originate in the
     // title bar; presses elsewhere (panes, footer, blank space) must not drag the window.
+    //
+    // Matched against Decorator (not Border) because the title-bar element is an
+    // ExperimentalAcrylicBorder, which derives from Decorator rather than Border. Decorator is the
+    // common base of both, so this keeps matching the current acrylic border and any plain border.
     private static bool IsPressWithinTitleBar(object? source)
     {
         var element = source as Avalonia.Visual;
         while (element is not null)
         {
-            if (element is Border border && border.Name == "TitleBar")
+            if (element is Decorator decorator && decorator.Name == "TitleBar")
                 return true;
 
             element = element.GetVisualParent();
