@@ -88,7 +88,7 @@ public partial class App : Application
             AppDomain.CurrentDomain.UnhandledException += OnAppDomainUnhandledException;
             TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
-            var mainWindow = new MainWindow();
+            var mainWindow = new MainWindow(Services.GetRequiredService<ILogger<MainWindow>>());
             // Resolve the ViewModel from DI so dependencies are injected.
             var vm = new MainWindowViewModel(
                 Services.GetRequiredService<DbContextOptions<ProductionContext>>(),

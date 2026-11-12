@@ -34,7 +34,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _statusAutoClearTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private DateTime? _lastStatusShownAt;
 
-    public MainWindow()
+    public MainWindow(ILogger<MainWindow> logger)
     {
         InitializeComponent();
 
@@ -406,44 +406,32 @@ public partial class MainWindow : Window
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
             return;
 
-        // The handler is registered on the whole window (tunneling), so it receives presses from the
-        // entire client area, not just the title bar. Only start a window move when the press actually
-        // originates inside the title-bar border; otherwise blank space in the panes or footer would
-        // drag the window.
-        if (!IsPressWithinTitleBar(e.Source))
-            return;
-
-        // Never start a window drag over a title-bar control. BeginMoveDrag captures the pointer,
-        // so the controls routed events (button click, listbox selection) would be lost. A caption
-        // button or menu item has no click to preserve, but a pane button must still click, so we
-        // also bail when the press is over any interactive control.
+        // Skip presses that must route to their own control: a caption button (minimize/maximize/
+        // restore/close) or a menu item. Starting a window-move drag over either would swallow that
+        // control's click, so we bail for those before we look at position.
         if (IsInsideCaptionChrome(e.Source))
             return;
 
         if (IsOverInteractiveControl(e.Source))
             return;
 
+        // Gate the move on the press position relative to the title-bar border itself, not on the
+        // control that happens to sit under the pointer. The caption buttons, the title-text label,
+        // and the empty band between them all live inside this border, but a press can originate in a
+        // control layered over the band that is a sibling of the border rather than a descendant of
+        // it. Measuring against the border's own bounds keeps those presses draggable while still
+        // rejecting presses below the band (panes, footer).
+        if (TitleBar is null)
+            return;
+
+        var relative = e.GetCurrentPoint(TitleBar);
+        if (relative.Position.X < 0
+            || relative.Position.Y < 0
+            || relative.Position.X > TitleBar.Bounds.Width
+            || relative.Position.Y > TitleBar.Bounds.Height)
+            return;
+
         BeginMoveDrag(e);
-    }
-
-    // True when the pressed element sits inside the custom title-bar border. The drag handler is
-    // registered on the whole window, so this gates the move to presses that actually originate in the
-    // title bar; presses elsewhere (panes, footer, blank space) must not drag the window.
-    //
-    // Matched against Decorator (not Border) because the title-bar element is an
-    // ExperimentalAcrylicBorder, which derives from Decorator rather than Border. Decorator is the
-    // common base of both, so this keeps matching the current acrylic border and any plain border.
-    private static bool IsPressWithinTitleBar(object? source)
-    {
-        var element = source as Avalonia.Visual;
-        while (element is not null)
-        {
-            if (element is Decorator decorator && decorator.Name == "TitleBar")
-                return true;
-
-            element = element.GetVisualParent();
-        }
-        return false;
     }
 
     // True when the pressed element is a control that needs its own routed input: a caption or menu
