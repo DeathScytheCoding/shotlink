@@ -1,10 +1,10 @@
 <Application xmlns="https://github.com/avaloniaui"
-              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-              x:Class="Shotlink.Desktop.App"
-              xmlns:views="clr-namespace:Shotlink.Desktop"
-              xmlns:chrome="using:Avalonia.Controls.Chrome"
-              xmlns:helpers="clr-namespace:Shotlink.Desktop.Helpers"
-              RequestedThemeVariant="Dark">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Shotlink.Desktop.App"
+             xmlns:views="clr-namespace:Shotlink.Desktop"
+             xmlns:chrome="using:Avalonia.Controls.Chrome"
+             xmlns:helpers="clr-namespace:Shotlink.Desktop.Helpers"
+             RequestedThemeVariant="Dark">
     <!-- "Dark" is the default because the Frosted-Prism design is tuned for a
           cinematic dark backdrop. A Light variant dictionary (below) overrides the
           tokens when the user switches theme at runtime. FluentTheme itself is
@@ -117,12 +117,13 @@
              strong glass would need to go on a Material, but PART_LayoutRoot is a theme Border
              that binds Background (an IBrush), so a material can't be assigned there. The theme's
              own pointer-over background already highlights the tile, so only the foreground
-             brightening is applied. -->
+             brightening is applied. On the light theme the flyout glass is pale, so the hover
+             text must flip to dark; the token is keyed by ThemeVariant. -->
         <Style Selector="MenuFlyout > MenuItem:pointerover">
-            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Foreground" Value="{DynamicResource OnGlassTextBrush}"/>
         </Style>
         <Style Selector="MenuFlyout > MenuItem:pointerover /template/ ContentPresenter#PART_HeaderPresenter">
-            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Foreground" Value="{DynamicResource OnGlassTextBrush}"/>
         </Style>
     </Application.Styles>
 
@@ -154,141 +155,150 @@
            <!-- Register the Dark and Light dictionaries as theme dictionaries so the tokens
                 participate in theme switching. Plain keyed resources would not be picked up by
                 DynamicResource lookups when the theme variant changes. -->
-           <ResourceDictionary.ThemeDictionaries>
+          <ResourceDictionary.ThemeDictionaries>
 
            <!-- DARK variant tokens (default). The glass refracts a dark cinematic backdrop. -->
-           <ResourceDictionary x:Key="Dark">
+          <ResourceDictionary x:Key="Dark">
 
-                <!-- Glass materials. Materials use BackgroundSource="Digger" so each panel
-                     refracts a slightly zoomed, warped sample of the backdrop behind it.
-                     TintColor is near-white so the glass reads as frosted rather than colored.
-                     FallbackColor guarantees a clean surface when acrylic blur is unavailable
-                     (Windows low-transparency mode, Linux, macOS). -->
-                <!-- Default panel glass, frosted and low tint so the backdrop shows through. -->
-                <ExperimentalAcrylicMaterial x:Key="GlassSurface"
-                                             BackgroundSource="Digger"
-                                             TintColor="#E8EEF5"
-                                             TintOpacity="0.16"
-                                             MaterialOpacity="0.22"
-                                             FallbackColor="#14181F" />
+               <!-- Glass materials. Materials use BackgroundSource="Digger" so each panel
+                    refracts a slightly zoomed, warped sample of the backdrop behind it.
+                    TintColor is near-white so the glass reads as frosted rather than colored.
+                    FallbackColor guarantees a clean surface when acrylic blur is unavailable
+                    (Windows low-transparency mode, Linux, macOS). -->
+               <!-- Default panel glass, frosted and low tint so the backdrop shows through. -->
+               <ExperimentalAcrylicMaterial x:Key="GlassSurface"
+                                            BackgroundSource="Digger"
+                                            TintColor="#E8EEF5"
+                                            TintOpacity="0.16"
+                                            MaterialOpacity="0.22"
+                                            FallbackColor="#14181F" />
 
-                <!-- Stronger glass for the title bar and primary call-to-action buttons. -->
-                <ExperimentalAcrylicMaterial x:Key="GlassSurfaceStrong"
-                                             BackgroundSource="Digger"
-                                             TintColor="#E8EEF5"
-                                             TintOpacity="0.30"
-                                             MaterialOpacity="0.34"
-                                             FallbackColor="#1A1F29" />
+               <!-- Stronger glass for the title bar and primary call-to-action buttons. -->
+               <ExperimentalAcrylicMaterial x:Key="GlassSurfaceStrong"
+                                            BackgroundSource="Digger"
+                                            TintColor="#E8EEF5"
+                                            TintOpacity="0.30"
+                                            MaterialOpacity="0.34"
+                                            FallbackColor="#1A1F29" />
 
-                <!-- Weakest glass for subtle chips, badges, and toolbar accents. -->
-                <ExperimentalAcrylicMaterial x:Key="GlassSurfaceWeak"
-                                             BackgroundSource="Digger"
-                                             TintColor="#E8EEF5"
-                                             TintOpacity="0.10"
-                                             MaterialOpacity="0.14"
-                                             FallbackColor="#10141B" />
+               <!-- Weakest glass for subtle chips, badges, and toolbar accents. -->
+               <ExperimentalAcrylicMaterial x:Key="GlassSurfaceWeak"
+                                            BackgroundSource="Digger"
+                                            TintColor="#E8EEF5"
+                                            TintOpacity="0.10"
+                                            MaterialOpacity="0.14"
+                                            FallbackColor="#10141B" />
 
-                <!-- Brush fallbacks for Background bindings. Materials are not IBrush values, so a
-                     solid tint at the material's own opacity is used wherever a Background needs a
-                     brush instead of a Material (e.g. the tab-strip chips). The backdrop still shows
-                     through the translucency, preserving the glass read. -->
-                <SolidColorBrush x:Key="GlassSurfaceBrush" Color="#E8EEF5" Opacity="0.22"/>
-                <SolidColorBrush x:Key="GlassSurfaceStrongBrush" Color="#E8EEF5" Opacity="0.34"/>
-                <SolidColorBrush x:Key="GlassSurfaceWeakBrush" Color="#E8EEF5" Opacity="0.14"/>
+               <!-- Brush fallbacks for Background bindings. Materials are not IBrush values, so a
+                    solid tint at the material's own opacity is used wherever a Background needs a
+                    brush instead of a Material (e.g. the tab-strip chips). The backdrop still shows
+                    through the translucency, preserving the glass read. -->
+               <SolidColorBrush x:Key="GlassSurfaceBrush" Color="#E8EEF5" Opacity="0.22"/>
+               <SolidColorBrush x:Key="GlassSurfaceStrongBrush" Color="#E8EEF5" Opacity="0.34"/>
+               <SolidColorBrush x:Key="GlassSurfaceWeakBrush" Color="#E8EEF5" Opacity="0.14"/>
 
-                <!-- Rim highlight: thin near-white edge catching light on the bottom of a surface. -->
-                <LinearGradientBrush x:Key="GlassRimBrush" StartPoint="0,0" EndPoint="0,1">
-                    <GradientStop Color="#00FFFFFF" Offset="0"/>
-                    <GradientStop Color="#24FFFFFF" Offset="1"/>
-                </LinearGradientBrush>
+               <!-- Rim highlight: thin near-white edge catching light on the bottom of a surface. -->
+               <LinearGradientBrush x:Key="GlassRimBrush" StartPoint="0,0" EndPoint="0,1">
+                   <GradientStop Color="#00FFFFFF" Offset="0"/>
+                   <GradientStop Color="#24FFFFFF" Offset="1"/>
+               </LinearGradientBrush>
 
-                <!-- Backdrop: deep cinematic base gradient the glass refracts over. -->
-                <LinearGradientBrush x:Key="BackdropBase" StartPoint="0,0" EndPoint="0,1">
-                    <GradientStop Color="#0B0F16" Offset="0"/>
-                    <GradientStop Color="#141B28" Offset="1"/>
-                </LinearGradientBrush>
+               <!-- Backdrop: deep cinematic base gradient the glass refracts over. -->
+               <LinearGradientBrush x:Key="BackdropBase" StartPoint="0,0" EndPoint="0,1">
+                   <GradientStop Color="#0B0F16" Offset="0"/>
+                   <GradientStop Color="#141B28" Offset="1"/>
+               </LinearGradientBrush>
 
-                <!-- Prism orb colors, decorative and heavily blurred. -->
-                <SolidColorBrush x:Key="PrismCyan" Color="#22D3EE"/>
-                <SolidColorBrush x:Key="PrismViolet" Color="#7C3AED"/>
-                <SolidColorBrush x:Key="PrismAmber" Color="#F59E0B"/>
+               <!-- Prism orb colors, decorative and heavily blurred. -->
+               <SolidColorBrush x:Key="PrismCyan" Color="#22D3EE"/>
+               <SolidColorBrush x:Key="PrismViolet" Color="#7C3AED"/>
+               <SolidColorBrush x:Key="PrismAmber" Color="#F59E0B"/>
 
-                <!-- Accent colors, sharp and sparing. -->
-                <SolidColorBrush x:Key="AccentMissing" Color="#DC2626"/>
-                <SolidColorBrush x:Key="AccentIncomplete" Color="#D97706"/>
-                <SolidColorBrush x:Key="AccentComplete" Color="#16A34A"/>
-                <SolidColorBrush x:Key="AccentTabGlow" Color="#22D3EE"/>
+                               <!-- Accent colors, sharp and sparing. -->
+                               <SolidColorBrush x:Key="AccentMissing" Color="#DC2626"/>
+                               <SolidColorBrush x:Key="AccentIncomplete" Color="#D97706"/>
+                               <SolidColorBrush x:Key="AccentComplete" Color="#16A34A"/>
+                               <SolidColorBrush x:Key="AccentTabGlow" Color="#22D3EE"/>
+               
+                               <!-- Typography: Sora (display), Work Sans (body). -->
+                               <FontFamily x:Key="FontDisplay">avares://Shotlink.Desktop/Assets/Fonts/Sora.ttf#Sora</FontFamily>
+                               <FontFamily x:Key="FontBody">avares://Shotlink.Desktop/Assets/Fonts/WorkSans-Regular.ttf#Work Sans</FontFamily>
+               
+                               <!-- Text on the dark glass title bar, tabs, buttons, and flyouts. On the light
+                                    theme these tokens are redefined with black so the text stays legible over
+                                    the pale glass. -->
+                               <SolidColorBrush x:Key="OnGlassTextBrush" Color="White"/>
+                               <SolidColorBrush x:Key="OnGlassTextMutedBrush" Color="#C9D1D9"/>
+                           
+                           </ResourceDictionary>
+           <!-- LIGHT variant tokens. Loaded only when the app's theme variant is Light,
+                providing a light backdrop and light-tinted glass so surfaces remain legible. -->
+           <ResourceDictionary x:Key="Light">
 
-                <!-- Typography: Sora (display), Work Sans (body). -->
-                <FontFamily x:Key="FontDisplay">avares://Shotlink.Desktop/Assets/Fonts/Sora.ttf#Sora</FontFamily>
-                <FontFamily x:Key="FontBody">avares://Shotlink.Desktop/Assets/Fonts/WorkSans-Regular.ttf#Work Sans</FontFamily>
+               <!-- Light glass: higher tint so the frosted panels read clearly over a light
+                    backdrop. FallbackColor matches the light surface when blur is unavailable. -->
+               <ExperimentalAcrylicMaterial x:Key="GlassSurface"
+                                            BackgroundSource="Digger"
+                                            TintColor="#D8DEE6"
+                                            TintOpacity="0.45"
+                                            MaterialOpacity="0.35"
+                                            FallbackColor="#E2E8EE" />
 
-            </ResourceDictionary>
+               <ExperimentalAcrylicMaterial x:Key="GlassSurfaceStrong"
+                                            BackgroundSource="Digger"
+                                            TintColor="#C6D0DC"
+                                            TintOpacity="0.55"
+                                            MaterialOpacity="0.45"
+                                            FallbackColor="#D0D8E2" />
 
-            <!-- LIGHT variant tokens. Loaded only when the app's theme variant is Light,
-                 providing a light backdrop and light-tinted glass so surfaces remain legible. -->
-            <ResourceDictionary x:Key="Light">
+               <ExperimentalAcrylicMaterial x:Key="GlassSurfaceWeak"
+                                            BackgroundSource="Digger"
+                                            TintColor="#E8EEF3"
+                                            TintOpacity="0.40"
+                                            MaterialOpacity="0.30"
+                                            FallbackColor="#EEF2F6" />
 
-                <!-- Light glass: higher tint so the frosted panels read clearly over a light
-                     backdrop. FallbackColor matches the light surface when blur is unavailable. -->
-                <ExperimentalAcrylicMaterial x:Key="GlassSurface"
-                                             BackgroundSource="Digger"
-                                             TintColor="#D8DEE6"
-                                             TintOpacity="0.45"
-                                             MaterialOpacity="0.35"
-                                             FallbackColor="#E2E8EE" />
+               <!-- Brush fallbacks for Background bindings (Light variant). Materials are not IBrush,
+                    so a solid tint at the material's opacity is used for Background properties. -->
+               <SolidColorBrush x:Key="GlassSurfaceBrush" Color="#E8EEF3" Opacity="0.35"/>
+               <SolidColorBrush x:Key="GlassSurfaceStrongBrush" Color="#C6D0DC" Opacity="0.45"/>
+               <SolidColorBrush x:Key="GlassSurfaceWeakBrush" Color="#E8EEF3" Opacity="0.30"/>
 
-                <ExperimentalAcrylicMaterial x:Key="GlassSurfaceStrong"
-                                             BackgroundSource="Digger"
-                                             TintColor="#C6D0DC"
-                                             TintOpacity="0.55"
-                                             MaterialOpacity="0.45"
-                                             FallbackColor="#D0D8E2" />
+               <!-- Rim highlight: thin subtle edge on light surfaces. -->
+               <LinearGradientBrush x:Key="GlassRimBrush" StartPoint="0,0" EndPoint="0,1">
+                   <GradientStop Color="#00FFFFFF" Offset="0"/>
+                   <GradientStop Color="#309AA6B4" Offset="1"/>
+               </LinearGradientBrush>
 
-                <ExperimentalAcrylicMaterial x:Key="GlassSurfaceWeak"
-                                             BackgroundSource="Digger"
-                                             TintColor="#E8EEF3"
-                                             TintOpacity="0.40"
-                                             MaterialOpacity="0.30"
-                                             FallbackColor="#EEF2F6" />
+               <!-- Backdrop: soft light base gradient the glass refracts over. -->
+               <LinearGradientBrush x:Key="BackdropBase" StartPoint="0,0" EndPoint="0,1">
+                   <GradientStop Color="#E8EEF5" Offset="0"/>
+                   <GradientStop Color="#C6D2E0" Offset="1"/>
+               </LinearGradientBrush>
 
-                <!-- Brush fallbacks for Background bindings (Light variant). Materials are not IBrush,
-                     so a solid tint at the material's opacity is used for Background properties. -->
-                <SolidColorBrush x:Key="GlassSurfaceBrush" Color="#E8EEF3" Opacity="0.35"/>
-                <SolidColorBrush x:Key="GlassSurfaceStrongBrush" Color="#C6D0DC" Opacity="0.45"/>
-                <SolidColorBrush x:Key="GlassSurfaceWeakBrush" Color="#E8EEF3" Opacity="0.30"/>
+               <!-- Prism orb colors, decorative and heavily blurred. -->
+               <SolidColorBrush x:Key="PrismCyan" Color="#0EA5B4"/>
+               <SolidColorBrush x:Key="PrismViolet" Color="#6D28D9"/>
+               <SolidColorBrush x:Key="PrismAmber" Color="#D97706"/>
+               <!-- Accent colors, sharp and sparing. -->
+               <SolidColorBrush x:Key="AccentMissing" Color="#DC2626"/>
+               <SolidColorBrush x:Key="AccentIncomplete" Color="#B45309"/>
+               <SolidColorBrush x:Key="AccentComplete" Color="#15803D"/>
+               <SolidColorBrush x:Key="AccentTabGlow" Color="#0EA5B4"/>
 
-                <!-- Rim highlight: thin subtle edge on light surfaces. -->
-                <LinearGradientBrush x:Key="GlassRimBrush" StartPoint="0,0" EndPoint="0,1">
-                    <GradientStop Color="#00FFFFFF" Offset="0"/>
-                    <GradientStop Color="#309AA6B4" Offset="1"/>
-                </LinearGradientBrush>
+               <!-- Typography: Sora (display), Work Sans (body). -->
+               <FontFamily x:Key="FontDisplay">avares://Shotlink.Desktop/Assets/Fonts/Sora.ttf#Sora</FontFamily>
+               <FontFamily x:Key="FontBody">avares://Shotlink.Desktop/Assets/Fonts/WorkSans-Regular.ttf#Work Sans</FontFamily>
 
-                <!-- Backdrop: soft light base gradient the glass refracts over. -->
-                <LinearGradientBrush x:Key="BackdropBase" StartPoint="0,0" EndPoint="0,1">
-                    <GradientStop Color="#E8EEF5" Offset="0"/>
-                    <GradientStop Color="#C6D2E0" Offset="1"/>
-                </LinearGradientBrush>
+               <!-- Text on the light glass title bar, tabs, buttons, and flyouts. Black keeps
+                    the text legible over the pale frosted glass. -->
+               <SolidColorBrush x:Key="OnGlassTextBrush" Color="Black"/>
+               <SolidColorBrush x:Key="OnGlassTextMutedBrush" Color="#4A4A4A"/>
 
-                <!-- Prism orb colors, decorative and heavily blurred. -->
-                <SolidColorBrush x:Key="PrismCyan" Color="#0EA5B4"/>
-                <SolidColorBrush x:Key="PrismViolet" Color="#6D28D9"/>
-                <SolidColorBrush x:Key="PrismAmber" Color="#D97706"/>
+           </ResourceDictionary>
 
-                <!-- Accent colors, sharp and sparing. -->
-                <SolidColorBrush x:Key="AccentMissing" Color="#DC2626"/>
-                <SolidColorBrush x:Key="AccentIncomplete" Color="#B45309"/>
-                <SolidColorBrush x:Key="AccentComplete" Color="#15803D"/>
-                <SolidColorBrush x:Key="AccentTabGlow" Color="#0EA5B4"/>
+       </ResourceDictionary.ThemeDictionaries>
 
-                <!-- Typography: Sora (display), Work Sans (body). -->
-                <FontFamily x:Key="FontDisplay">avares://Shotlink.Desktop/Assets/Fonts/Sora.ttf#Sora</FontFamily>
-                <FontFamily x:Key="FontBody">avares://Shotlink.Desktop/Assets/Fonts/WorkSans-Regular.ttf#Work Sans</FontFamily>
-
-            </ResourceDictionary>
-
-        </ResourceDictionary.ThemeDictionaries>
-
-        </ResourceDictionary>
-    </Application.Resources>
+       </ResourceDictionary>
+   </Application.Resources>
 </Application>
