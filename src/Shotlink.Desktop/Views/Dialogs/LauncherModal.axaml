@@ -5,6 +5,7 @@
         xmlns:helpers="using:Shotlink.Desktop.Helpers"
         xmlns:local="using:Shotlink.Desktop.Views.Dialogs"
         xmlns:projects="using:Shotlink.Core.Projects"
+        xmlns:controls="clr-namespace:Shotlink.Desktop.Controls"
         mc:Ignorable="d" d:DesignWidth="520" d:DesignHeight="640"
         x:Class="Shotlink.Desktop.Views.Dialogs.LauncherModal"
         x:DataType="local:LauncherModal"
@@ -20,7 +21,8 @@
         <helpers:InverseBooleanConverter x:Key="InverseBoolToVis"/>
     </Window.Resources>
 
-    <Grid Margin="28" RowDefinitions="Auto,Auto,Auto,*,Auto">
+    <controls:GlassCard>
+        <Grid Margin="16" RowDefinitions="Auto,Auto,Auto,*,Auto">
         <!-- Header -->
         <StackPanel Grid.Row="0" Spacing="6" HorizontalAlignment="Center">
             <TextBlock Text="ShotLink"
@@ -99,5 +101,6 @@
                     Margin="0,0,0,8"
                     Click="OnOpenProjectClicked"/>
         </StackPanel>
-    </Grid>
+        </Grid>
+    </controls:GlassCard>
 </Window>

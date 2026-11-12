@@ -1,0 +1,61 @@
+> Last updated: 2026-11-09
+> Session: Liquid-glass main-screen redesign (planning complete). Resolve `.drb` export is deferred for now.
+> Branch: `feature/transfer-page` (working from `E:/Software Projects/shotlink`)
+
+## What's In Progress
+
+- **Liquid-glass main-screen redesign** (planning complete, implementation pending user approval). Full plan is at [`plans/liquid-glass-main-screen.md`](plans/liquid-glass-main-screen.md). Awaiting decisions on the 4 open questions (dependency, fonts, dialog scope, target platform) before a coding agent starts Phase 0. Covers the Shot, Link, and Transfer pages plus title bar, tab strip, dialogs, motion, and light/dark variants. **This is the only feature being worked on right now.**
+- **Resolve `.drb` export is DEFERRED for now** — implementation is complete and tested; the manual Resolve import verification and any follow-up fixes are parked. Do not pick this back up unless the user asks.
+
+## Current State
+
+- Transfer page UI, shot clip list, JSON bin manifest export, folder-tree export, and native clip drag-and-drop are implemented.
+- The Transfer Export dropdown offers **Shotlink Bin Manifest (.json)**, **Folder Tree**, and **Resolve Bins (.drb)**. Resolve export opens a `.drb` save picker; the chosen file base name becomes the top bin name and each shot is emitted as a child bin.
+- `ResolveBinExporter` uses the embedded Resolve 21.1.1 archive template, rewrites the clip payload paths, and writes the result as a ZIP-based `.drb`.
+- The solution builds with 0 warnings and 0 errors. The full test suite passes (195 tests).
+- **Resolve `.drb` export is deferred** — implementation and tests are done; the manual Resolve import verification is parked, not blocked on the current liquid-glass work.
+- **Main screen redesign is planned but NOT implemented.** All three pages still use the current non-glass chrome in `src/Shotlink.Desktop/MainWindow.axaml` and the pane views (`Views/ShotListPane.axaml`, `Views/ShotEditorPane.axaml`, `Views/TransferClipsPane.axaml`).
+
+## Recent Decisions
+
+- **Export model:** shots become bins and linked files become clips; no timeline or sequence is exported. `ExportQuery`, `ExportableShot`, and `ExportableClip` provide ordered shots/clips and resolved media paths.
+- **Native `.drb` strategy:** clone the supplied Resolve-authored ZIP/XML template and preserve opaque fields. See `plans/resolve-drb-export.md`.
+- **`.drb` compatibility:** the embedded template targets DaVinci Resolve 21.1.1. Do not claim support for other Resolve versions without separate templates and import validation.
+- **Liquid-glass approach:** Route A (native Avalonia primitives only — `TransparencyLevelHint="AcrylicBlur"` + `ExperimentalAcrylicBorder` with `ExperimentalAcrylicMaterial`, `BackgroundSource="Digger"`). Route B (`Fluid.Avalonia.Acrylic` NuGet) only with explicit approval — project rules forbid new dependencies without consent. See `plans/liquid-glass-main-screen.md` §2.
+- **Redesign scope:** Desktop visual layer only. `Shotlink.Core` and `tests/` must NOT change. All ViewModels, entities, services, DI, converters, and `*.axaml.cs` event handlers stay intact.
+
+## Landmines
+
+- **Core must not reference Avalonia.** Keep UI changes in `src/Shotlink.Desktop/`. ViewModels stay in `Shotlink.Core.ViewModels`.
+- **Database lifetime:** `DbContextOptions<ProductionContext>` may be singleton, but use a short-lived `ProductionContext` per operation.
+- **SQLite initialization:** use migrations (`MigrateAsync`/test `Migrate()`), never `EnsureCreated`.
+- **FileEntry identity:** Guid matched by normalized absolute path (`Path.GetFullPath`); re-scanning updates the row in place and preserves its Guid.
+- **Delete semantics:** `Shot -> ShotClip` cascades; `FileEntry -> ShotClip` is Restrict (delete linked clips explicitly, don't rely on cascade).
+- **Glass backdrop:** guard with `ActualTransparencyLevel` at runtime; on Linux/macOS it degrades. Set glass `ExperimentalAcrylicBorder.IsHitTestVisible="False"` so decorative layers never block clicks.
+- **Font loading:** fonts resolve via `avares://` URIs in `FontFamily` resources; add TTFs under `src/Shotlink.Desktop/Assets/Fonts/` (already globbed by `Assets\**`).
+- **Resolve template:** `ResolveDrbTemplateProvider.KnownPaths` must match the five actual embedded template entries.
+- **Payload codec:** do not raw-replace bytes in the compressed `.drb`. Decompress Zstandard payload, update path/name TLV fields and UTF-8 lengths, recompress, update outer length.
+- **Avalonia export dropdown:** use `MenuFlyout`, not `ContextMenu` (AVLN3000).
+
+## Resume Here
+
+1. **First:** get the 4 approvals from `plans/liquid-glass-main-screen.md` §8 (dependency = native-only vs Fluid.Avalonia.Acrylic; fonts = bundle OFL vs system fonts; dialog scope = all dialogs or main window only; target platform = Windows 11 full acrylic vs cross-platform fallback).
+2. Then start the coding agent at **Phase 0** (baseline `dotnet build Shotlink.slnx` + `dotnet test`, screenshot the current main screen).
+3. Follow Phases 1–13 in order. Each page (Shot/Link/Transfer) is a separate phase; keep all bindings and handlers intact. Test fallback rendering and regression after Phase 12.
+4. **`.drb` export is deferred** — do not work on it unless the user reopens it. If asked to verify later, manually import an app-generated `.drb` into Resolve 21.1.1 and report any import/hierarchy/media-link issue; if it fails, use the Resolve-generated template + test coverage in `plans/resolve-drb-export.md` to isolate the archive difference.
+
+## Completed
+
+- Page navigation, Shot page editor, CSV import, Transfer page, JSON bin manifest, folder-tree export, and native clip drag-and-drop are implemented.
+- Resolve `.drb` reverse engineering and fixture validation informed the template-based exporter.
+- Main-screen liquid-glass redesign is **planned** (`plans/liquid-glass-main-screen.md`) but not implemented.
+- Verification: `dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj` passed (195/195); `dotnet build Shotlink.slnx` succeeded with 0 warnings and 0 errors.
+
+## Environment & Setup
+
+- .NET 10, EF Core 9 (SQLite 9.0.0), Avalonia 12.1.3, CommunityToolkit.Mvvm 8.4.2.
+- Build: `dotnet build Shotlink.slnx` (solution is `.slnx`, not `.sln`). Tests: `dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj`.
+- SQLite native patch: `SQLitePCLRaw.lib.e_sqlite3 3.50.3` in the Core project file.
+- EF migrations use `dotnet-ef`; the repository reports version 10.0.13 installed.
+- DB lives at `%APPDATA%/Shotlink/shotlink.db`; initialized lazily through `MigrateAsync`.
+- Repo uses git worktrees (`.worktreeinclude` present); file states can shift between worktrees.
