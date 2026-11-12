@@ -1,12 +1,14 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:Shotlink.Desktop.Controls"
         x:Class="Shotlink.Desktop.Views.Dialogs.CopyToFoldersProgressDialog"
         Title="Copy to Folders"
         CanResize="False"
         SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
         Width="420">
-    <Grid Margin="24">
+    <controls:GlassCard>
+        <Grid Margin="24">
         <StackPanel Spacing="16">
             <TextBlock Text="Copying clips to folders..." FontSize="18" FontWeight="Bold"/>
             <TextBlock x:Name="StatusText" Text="Starting..." FontSize="13"/>
@@ -16,5 +18,6 @@
             <Button x:Name="CancelButton" Content="Cancel" Width="120"
                     HorizontalAlignment="Center"/>
         </StackPanel>
-    </Grid>
+        </Grid>
+    </controls:GlassCard>
 </Window>

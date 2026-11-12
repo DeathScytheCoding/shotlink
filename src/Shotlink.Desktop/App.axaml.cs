@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,6 +23,8 @@ namespace Shotlink.Desktop;
 
 public partial class App : Application
 {
+    private static App? _current;
+
     /// <summary>
     /// Gets the application's service provider for resolving ViewModels and services.
     /// </summary>
@@ -29,7 +32,23 @@ public partial class App : Application
 
     public override void Initialize()
     {
+        _current = this;
         AvaloniaXamlLoader.Load(this);
+    }
+
+    /// <summary>
+    /// Switches the Frosted-Prism theme at runtime between Dark and Light. The tokens in
+    /// App.axaml are keyed by ThemeVariant, so posting to the UI dispatcher flips every
+    /// DynamicResource-bound glass surface immediately. No rebuild required.
+    /// </summary>
+    public static void SetThemeVariant(ThemeVariant variant)
+    {
+        // Ensure the theme request is applied on the UI dispatcher thread.
+        var app = _current;
+        if (app != null)
+        {
+            Dispatcher.UIThread.Post(() => app.RequestedThemeVariant = variant);
+        }
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -69,7 +88,7 @@ public partial class App : Application
             AppDomain.CurrentDomain.UnhandledException += OnAppDomainUnhandledException;
             TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
-            var mainWindow = new MainWindow();
+            var mainWindow = new MainWindow(Services.GetRequiredService<ILogger<MainWindow>>());
             // Resolve the ViewModel from DI so dependencies are injected.
             var vm = new MainWindowViewModel(
                 Services.GetRequiredService<DbContextOptions<ProductionContext>>(),
@@ -118,6 +137,9 @@ public partial class App : Application
                 Services.GetRequiredService<Shotlink.Core.Projects.ClipFolderExporter>(), vm);
 
             desktop.MainWindow = mainWindow;
+            // Dispose the view model (and its shot rows) when the window closes so the
+            // per-shot parent-event subscriptions are released instead of leaking.
+            mainWindow.Closed += (_, _) => vm.Dispose();
             mainWindow.Show();
             // Start only after the framework initialization callback has returned. Blocking
             // here with GetResult deadlocks Avalonia's UI dispatcher while ShowDialog waits

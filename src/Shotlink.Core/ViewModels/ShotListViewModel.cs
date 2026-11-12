@@ -14,11 +14,12 @@ namespace Shotlink.Core.ViewModels;
 /// Loads Shots from the database, manages clip linking/unlinking, and owns all
 /// database access for shots. Status is always derived via <see cref="ShotStatusCalculator"/>.
 /// </summary>
-public partial class ShotListViewModel : BaseViewModel
+public partial class ShotListViewModel : BaseViewModel, IDisposable
 {
     private ILogger<ShotListViewModel> _logger;
     private IProjectService? _projectService;
     private DbContextOptions<ProductionContext> _dbOptions = null!;
+    private bool _disposed;
 
     /// <summary>
     /// The production database options (the application's own store). Used as the fallback store
@@ -38,7 +39,7 @@ public partial class ShotListViewModel : BaseViewModel
         {
             if (_dbOptions is { } previous && !ReferenceEquals(previous, value))
             {
-                Shots.Clear();
+                DisposeRows();
                 HasShots = false;
             }
 
@@ -85,6 +86,15 @@ public partial class ShotListViewModel : BaseViewModel
     /// </summary>
     [ObservableProperty]
     private bool _hasShots;
+
+    /// <summary>
+    /// Whether each shot row renders its linked clips (with per-clip unlink). The shared shot list
+    /// shows clips on the Shot and Link pages; the Transfer page hides them so the left pane lists
+    /// shots only and the right pane holds the clips. Bound to the clip <c>ItemsControl</c> on the
+    /// <see cref="ShotItemViewModel"/> DataContext, which owns the clip template.
+    /// </summary>
+    [ObservableProperty]
+    private bool _showLinkedClips = true;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ShotListViewModel"/> class.
@@ -174,7 +184,7 @@ public partial class ShotListViewModel : BaseViewModel
             }
 
             // Rebuild the collection on the caller's context (UI thread when called from UI).
-            Shots.Clear();
+            DisposeRows();
             foreach (var shot in shots)
             {
                 var linkedClips = shot.Clips
@@ -216,8 +226,36 @@ public partial class ShotListViewModel : BaseViewModel
     /// </summary>
     public void ClearShots()
     {
-        Shots.Clear();
+        DisposeRows();
         HasShots = false;
+    }
+
+    /// <summary>
+    /// Disposes the shot rows this view model created so their parent-event subscriptions are
+    /// released. The parent owns the lifecycle of the rows it constructs.
+    /// </summary>
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        DisposeRows();
+
+        _disposed = true;
+        GC.SuppressFinalize(this);
+    }
+
+    /// <summary>
+    /// Disposes every shot row currently in the collection so their parent-event subscriptions
+    /// are released, then empties the collection. Every path that replaces the collection must
+    /// go through this so discarded rows cannot be retained by the parent's
+    /// <see cref="INotifyPropertyChanged.PropertyChanged"/> event.
+    /// </summary>
+    private void DisposeRows()
+    {
+        foreach (var shot in Shots)
+            shot.Dispose();
+        Shots.Clear();
     }
 
     /// <summary>
@@ -559,7 +597,10 @@ public partial class ShotListViewModel : BaseViewModel
 
             var shotItem = Shots.FirstOrDefault(s => s.ShotId == shotId);
             if (shotItem is not null)
+            {
+                shotItem.Dispose();
                 Shots.Remove(shotItem);
+            }
             HasShots = Shots.Count > 0;
 
             // Keep a selection when possible so the shot list never ends up empty after a delete.

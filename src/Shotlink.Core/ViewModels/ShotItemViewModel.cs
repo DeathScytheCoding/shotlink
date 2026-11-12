@@ -11,9 +11,10 @@ namespace Shotlink.Core.ViewModels;
 /// unlink command. Status is always derived by <see cref="ShotStatusCalculator"/> on the
 /// parent <see cref="ShotListViewModel"/>; this view model only reflects it for binding.
 /// </summary>
-public partial class ShotItemViewModel : BaseViewModel
+public partial class ShotItemViewModel : BaseViewModel, IDisposable
 {
-    private readonly ShotListViewModel _parent;
+    private readonly ShotListViewModel? _parent;
+    private bool _disposed;
 
 
     /// <summary>
@@ -71,6 +72,13 @@ public partial class ShotItemViewModel : BaseViewModel
     public ObservableCollection<LinkedClip> LinkedClips { get; } = new();
 
     /// <summary>
+    /// Whether the linked clips should be shown for this row. Bound to the clip <see cref="LinkedClips"/>
+    /// <c>ItemsControl</c> here (this is its DataContext). Delegates to the parent shot list view model
+    /// so the transfer and shot pages can hide the sub-items while the link page keeps them.
+    /// </summary>
+    public bool ShowLinkedClips => _parent is not null && _parent.ShowLinkedClips;
+
+    /// <summary>
     /// Raises property-change notifications for the derived flags that depend on Notes.
     /// Called by the source-generated setter for <see cref="Notes"/>.
     /// </summary>
@@ -98,6 +106,35 @@ public partial class ShotItemViewModel : BaseViewModel
 
         foreach (var clip in linkedClips)
             LinkedClips.Add(clip);
+
+        // Re-notify ShowLinkedClips when the parent toggles it (page switch), so the clip
+        // ItemsControl's IsVisible binding updates without a reload. Guarded since the
+        // constructor accepts the sole DB owner, which tests may pass as null.
+        if (_parent is not null)
+            _parent.PropertyChanged += OnParentPropertyChanged;
+    }
+
+    private void OnParentPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ShotListViewModel.ShowLinkedClips))
+            OnPropertyChanged(nameof(ShowLinkedClips));
+    }
+
+    /// <summary>
+    /// Removes the parent event subscription so a discarded row cannot be retained by the
+    /// parent's <see cref="INotifyPropertyChanged.PropertyChanged"/> event. The parent owns the
+    /// lifecycle of the rows it creates, so it should own their disposal.
+    /// </summary>
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        if (_parent is not null)
+            _parent.PropertyChanged -= OnParentPropertyChanged;
+
+        _disposed = true;
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>
@@ -105,5 +142,5 @@ public partial class ShotItemViewModel : BaseViewModel
     /// database access and recomputes/persists status via <see cref="ShotStatusCalculator"/>.
     /// </summary>
     [RelayCommand]
-    public async Task UnlinkClipAsync(Guid clipId) => await _parent.UnlinkClipFromShotAsync(ShotId, clipId);
+    public async Task UnlinkClipAsync(Guid clipId) => await _parent!.UnlinkClipFromShotAsync(ShotId, clipId);
 }

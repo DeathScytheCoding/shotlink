@@ -1,11 +1,15 @@
 using Avalonia;
+using Avalonia.Animation;
 using Avalonia.VisualTree;
 using Avalonia.Controls;
 using Avalonia.Controls.Chrome;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Shotlink.Core.Projects;
@@ -30,7 +34,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _statusAutoClearTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private DateTime? _lastStatusShownAt;
 
-    public MainWindow()
+    public MainWindow(ILogger<MainWindow> logger)
     {
         InitializeComponent();
 
@@ -42,6 +46,61 @@ public partial class MainWindow : Window
 
         // Keep the maximize/restore caption button glyph in sync with the window state.
         PropertyChanged += OnWindowPropertyChanged;
+
+        // Route the whole-window drag through a tunneling handler on PointerPressedEvent so every
+        // region of the custom title bar moves the window, even where caption-button children would
+        // otherwise swallow the bubbling PointerPressed before it reaches the border. Avalonia has no
+        // separate Preview event, so subscribe with AddHandler + RoutingStrategies.Tunnel.
+        AddHandler(PointerPressedEvent, OnTitleBarPointerPressed, RoutingStrategies.Tunnel);
+    }
+
+    // --- Transfer-page reveal ---
+
+    // The Transfer page's clip list lives inside a lazily-realized TabItem (the Transfer tab is not
+    // the default page), so a window-load fade-in fires before that content exists and leaves the
+    // pane stuck at Opacity 0. Instead we fade the clip list in when the Transfer tab is selected, so
+    // the animation runs against realized content. Only Opacity is animated, which is cheap and keeps
+    // the backdrop blur itself from animating. TabItem has no SelectionChanged event, so we subscribe
+    // to the parent TabControl and gate on the Transfer tab being selected.
+    private void OnTabControlSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        // The TabControl raises SelectionChanged during its own initialization, before the x:Name
+        // fields are assigned, so TransferNavItem can still be null then. Guard against that and
+        // against a programmatic re-entrance so the fade-in runs only on a real user selection.
+        if (TransferNavItem is null)
+            return;
+
+        // Fade in only once: the fade-in settles the pane at Opacity 1 (see FadeInTransferClipsAsync),
+        // so once it has run the pane is no longer at its base Opacity 0 and later selections (e.g.
+        // picking a different shot) must not re-trigger it.
+        if (TransferNavItem.IsSelected && TransferClipsPane.Opacity < 1d)
+            _ = FadeInTransferClipsAsync(TransferClipsPane);
+    }
+
+    private static async Task FadeInTransferClipsAsync(Control pane)
+    {
+        var animation = new Animation
+        {
+            Delay = TimeSpan.FromMilliseconds(120),
+            Duration = TimeSpan.FromMilliseconds(350),
+            Children =
+            {
+                new KeyFrame
+                {
+                    Cue = new Cue(0),
+                    Setters = { new Setter { Property = OpacityProperty, Value = 0d } },
+                },
+                new KeyFrame
+                {
+                    Cue = new Cue(1),
+                    Setters = { new Setter { Property = OpacityProperty, Value = 1d } },
+                },
+            },
+        };
+        await animation.RunAsync(pane);
+        // An animation releases its hold on the property when it completes, so without this the
+        // pane reverts to its base Opacity="0" from the XAML. Force the final value to settle it.
+        pane.Opacity = 1d;
     }
 
     // Returns a Segoe MDL2 Assets icon font for the given glyph code point, sized to the caption
@@ -56,8 +115,15 @@ public partial class MainWindow : Window
         VerticalAlignment = VerticalAlignment.Center,
     };
 
+    // Frosted-Prism theme switch (Phase 11). Toggles the app's ThemeVariant, which flips every
+    // DynamicResource-bound glass surface in App.axaml at runtime. Desktop-only glue; the Core
+    // layer is untouched.
+    private void OnThemeLightClicked(object? sender, RoutedEventArgs e) => App.SetThemeVariant(ThemeVariant.Light);
+
+    private void OnThemeDarkClicked(object? sender, RoutedEventArgs e) => App.SetThemeVariant(ThemeVariant.Dark);
+
     private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
-    {
+{
         // Swap the maximize/restore glyph whenever the window state flips. The button's base content
         // is a Segoe MDL2 Assets icon font; this only swaps the glyph code point so the icon stays
         // centered in the title bar.
@@ -320,28 +386,83 @@ public partial class MainWindow : Window
     // --- Window dragging ---
 
     // The custom title bar replaces the native title bar (WindowDecorations="BorderOnly"), so the
-    // OS no longer moves the window when the title bar region is dragged. With the native
-    // ElementRole="TitleBar" drag handling unreliable on the installed Avalonia version, this
-    // handler restores drag behavior by invoking BeginMoveDrag on the left button press. The
-    // title bar's look and layout are unchanged; this is the only functional addition.
+    // OS no longer moves the window when the title bar region is dragged. This handler restores drag
+    // behavior by invoking BeginMoveDrag on any left button press over the title-bar border.
+    //
+    // It subscribes with RoutingStrategies.Tunnel on PointerPressedEvent, so it runs on the tunneling
+    // (top-down) phase of the routed event rather than the border's own bubbling PointerPressed.
+    // The caption buttons and other children swallow the bubbling event (they mark it Handled) before
+    // it reaches the border, so presses on the empty space beside/between controls were never handled
+    // and the window would not drag. A tunneling event reaches the window ancestor BEFORE any child can
+    // mark Handled, so every region of the bar now drags uniformly.
     //
     // The Menu and the caption buttons both live inside this border, so a press on either a menu
-    // item or a caption button (minimize/maximize/restore/close) would otherwise bubble up here and
-    // start a window-move drag that cancels the button's click. Skip the drag when the press
-    // originates inside a MenuItem or a caption button (or any nested control).
-
+    // item or a caption button (minimize/maximize/restore/close) would otherwise start a window-move
+    // drag that cancels the button's click. Skip the drag when the press originates inside a MenuItem
+    // or a caption button (or any nested control).
     private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         // Other buttons pass through; only the left mouse button starts a window move.
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
             return;
 
-        // Don't start a window drag when the press is on a menu item or caption button — that would
-        // swallow the click and make the title-bar controls unusable.
+        // Skip presses that must route to their own control: a caption button (minimize/maximize/
+        // restore/close) or a menu item. Starting a window-move drag over either would swallow that
+        // control's click, so we bail for those before we look at position.
         if (IsInsideCaptionChrome(e.Source))
             return;
 
+        if (IsOverInteractiveControl(e.Source))
+            return;
+
+        // Gate the move on the press position relative to the title-bar border itself, not on the
+        // control that happens to sit under the pointer. The caption buttons, the title-text label,
+        // and the empty band between them all live inside this border, but a press can originate in a
+        // control layered over the band that is a sibling of the border rather than a descendant of
+        // it. Measuring against the border's own bounds keeps those presses draggable while still
+        // rejecting presses below the band (panes, footer).
+        if (TitleBar is null)
+            return;
+
+        var relative = e.GetCurrentPoint(TitleBar);
+        if (relative.Position.X < 0
+            || relative.Position.Y < 0
+            || relative.Position.X > TitleBar.Bounds.Width
+            || relative.Position.Y > TitleBar.Bounds.Height)
+            return;
+
         BeginMoveDrag(e);
+    }
+
+    // True when the pressed element is a control that needs its own routed input: a caption or menu
+    // item, or any interactive widget such as a button, tab, text box, slider, checkbox, combo box,
+    // list item, or scrollbar thumb. Starting a window drag over any of these would swallow its
+    // events, so we skip the drag for all of them.
+    private static bool IsOverInteractiveControl(object? source)
+    {
+        var element = source as Avalonia.Visual;
+        while (element is not null)
+        {
+            // Match the clickable children but not the Menu container itself: the Menu spans the whole
+            // left title-bar column, so a bare ItemsControl match would swallow the drag for that
+            // entire region. Only its actual clickable children (MenuItem) need their events routed.
+            if (element is Button
+                || element is MenuItem
+                || element is TabItem
+                || element is TabStrip
+                || element is TextBox
+                || element is Slider
+                || element is CheckBox
+                || element is RadioButton
+                || element is ToggleButton
+                || element is ComboBox
+                || element is ScrollViewer
+                || element is Thumb)
+                return true;
+
+            element = element.GetVisualParent();
+        }
+        return false;
     }
 
     // The caption buttons expose their native role through this attached property, so a press on the
@@ -360,7 +481,10 @@ public partial class MainWindow : Window
     // and bail out when we reach a Button carrying a caption-element role or any nested MenuItem.
     private static bool IsInsideCaptionChrome(object? source)
     {
-        var element = source as Avalonia.Controls.Control;
+        // Walk the visual tree from the pressed element up to the window. Start from Visual
+        // (not Control) because the caption glyph is a TextBlock, which is not a Control and would
+        // otherwise slip through and start a window drag instead of clicking the caption button.
+        var element = source as Avalonia.Visual;
         while (element is not null)
         {
             if (element is MenuItem)
@@ -371,7 +495,7 @@ public partial class MainWindow : Window
                 CaptionButtonRoles.Contains(role))
                 return true;
 
-            element = element.GetVisualParent() as Avalonia.Controls.Control;
+            element = element.GetVisualParent();
         }
         return false;
     }
@@ -489,5 +613,24 @@ public partial class MainWindow : Window
             }
             element = control.GetVisualParent();
         }
+    }
+
+    private void OnUnlinkPointerEntered(object? sender, RoutedEventArgs e)
+    {
+        var brush = FindUnlinkMark(sender as Button);
+        if (brush is not null)
+            brush.SetValue(Shape.StrokeProperty, new SolidColorBrush(Color.Parse("#D8B4FE")));
+    }
+
+    private void OnUnlinkPointerExited(object? sender, RoutedEventArgs e)
+    {
+        var brush = FindUnlinkMark(sender as Button);
+        if (brush is not null)
+            brush.SetValue(Shape.StrokeProperty, new SolidColorBrush(Colors.White));
+    }
+
+    private static Path? FindUnlinkMark(Button? button)
+    {
+        return button?.Content as Path;
     }
 }
