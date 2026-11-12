@@ -298,7 +298,9 @@
                          part (via /template/) with ThemeStyle priority so the theme's own
                          pointer-over setter does not clobber it. -->
                     <Style Selector="TabControl > TabItem /template/ Border#PART_LayoutRoot">
-                        <Setter Property="Background" Value="{DynamicResource GlassSurfaceWeak}"/>
+                        <!-- Materials are not IBrush, so Background uses the solid-tint brush
+                             fallback; the backdrop still shows through the translucency. -->
+                        <Setter Property="Background" Value="{DynamicResource GlassSurfaceWeakBrush}"/>
                         <Setter Property="BorderThickness" Value="1"/>
                         <Setter Property="BorderBrush" Value="{DynamicResource GlassRimBrush}"/>
                         <Setter Property="CornerRadius" Value="8"/>
@@ -307,7 +309,7 @@
                     <!-- Hover highlight: a hovered tab brightens with a cyan edge glow (reuses
                          the AccentTabGlow token). -->
                     <Style Selector="TabControl > TabItem:pointerover /template/ Border#PART_LayoutRoot">
-                        <Setter Property="Background" Value="{DynamicResource GlassSurface}"/>
+                        <Setter Property="Background" Value="{DynamicResource GlassSurfaceBrush}"/>
                         <Setter Property="BorderBrush" Value="{DynamicResource AccentTabGlow}"/>
                         <Setter Property="TextElement.Foreground" Value="White"/>
                     </Style>
@@ -320,7 +322,7 @@
                          so no CornerRadius is set here to avoid cutting off the underline on
                          non-Link tabs. -->
                     <Style Selector="TabControl > TabItem[IsSelected=true] /template/ Border#PART_LayoutRoot">
-                        <Setter Property="Background" Value="{DynamicResource GlassSurfaceStrong}"/>
+                        <Setter Property="Background" Value="{DynamicResource GlassSurfaceStrongBrush}"/>
                         <Setter Property="BorderBrush" Value="{DynamicResource AccentTabGlow}"/>
                         <Setter Property="TextElement.Foreground" Value="White"/>
                     </Style>

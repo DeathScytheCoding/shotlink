@@ -188,6 +188,14 @@
                                              MaterialOpacity="0.14"
                                              FallbackColor="#10141B" />
 
+                <!-- Brush fallbacks for Background bindings. Materials are not IBrush values, so a
+                     solid tint at the material's own opacity is used wherever a Background needs a
+                     brush instead of a Material (e.g. the tab-strip chips). The backdrop still shows
+                     through the translucency, preserving the glass read. -->
+                <SolidColorBrush x:Key="GlassSurfaceBrush" Color="#E8EEF5" Opacity="0.22"/>
+                <SolidColorBrush x:Key="GlassSurfaceStrongBrush" Color="#E8EEF5" Opacity="0.34"/>
+                <SolidColorBrush x:Key="GlassSurfaceWeakBrush" Color="#E8EEF5" Opacity="0.14"/>
+
                 <!-- Rim highlight: thin near-white edge catching light on the bottom of a surface. -->
                 <LinearGradientBrush x:Key="GlassRimBrush" StartPoint="0,0" EndPoint="0,1">
                     <GradientStop Color="#00FFFFFF" Offset="0"/>
@@ -243,6 +251,12 @@
                                              TintOpacity="0.40"
                                              MaterialOpacity="0.30"
                                              FallbackColor="#EEF2F6" />
+
+                <!-- Brush fallbacks for Background bindings (Light variant). Materials are not IBrush,
+                     so a solid tint at the material's opacity is used for Background properties. -->
+                <SolidColorBrush x:Key="GlassSurfaceBrush" Color="#E8EEF3" Opacity="0.35"/>
+                <SolidColorBrush x:Key="GlassSurfaceStrongBrush" Color="#C6D0DC" Opacity="0.45"/>
+                <SolidColorBrush x:Key="GlassSurfaceWeakBrush" Color="#E8EEF3" Opacity="0.30"/>
 
                 <!-- Rim highlight: thin subtle edge on light surfaces. -->
                 <LinearGradientBrush x:Key="GlassRimBrush" StartPoint="0,0" EndPoint="0,1">
