@@ -136,10 +136,27 @@ public partial class App : Application
             vm.CopyToFoldersHandler = () => mainWindow.RunCopyToFoldersAsync(
                 Services.GetRequiredService<Shotlink.Core.Projects.ClipFolderExporter>(), vm);
 
+            // Wire the Core Toggle Player command to the Desktop video player coordinator. The Core
+            // command cannot reference Avalonia, so the Desktop layer supplies the coordinator (which
+            // owns the shared LibVLC engine) and hands it the IActivePlayer glue (the view model) so it
+            // observes clip/page changes. Constructed here — never via DI — because its IActivePlayer
+            // dependency must be this exact view model instance, and DI cannot bind an interface to a
+            // manually-constructed singleton without creating a second MainWindowViewModel.
+            var playerCoordinator = new VideoPlayerCoordinator(
+                vm,
+                new VideoMediaResolver(Services.GetRequiredService<PathResolver>()),
+                Services.GetRequiredService<ILogger<VideoPlayerCoordinator>>());
+            vm.TogglePlayerHandler = () => playerCoordinator.Toggle();
+
             desktop.MainWindow = mainWindow;
-            // Dispose the view model (and its shot rows) when the window closes so the
-            // per-shot parent-event subscriptions are released instead of leaking.
-            mainWindow.Closed += (_, _) => vm.Dispose();
+            // Dispose the view model (and its shot rows) and the player coordinator (and its native
+            // LibVLC engine) when the window closes so nothing leaks across shutdown.
+            mainWindow.Closed += (_, _) =>
+            {
+                playerCoordinator.Close();
+                vm.Dispose();
+                playerCoordinator.Dispose();
+            };
             mainWindow.Show();
             // Start only after the framework initialization callback has returned. Blocking
             // here with GetResult deadlocks Avalonia's UI dispatcher while ShowDialog waits

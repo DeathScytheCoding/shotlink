@@ -180,6 +180,10 @@
                                   IsChecked="{Binding ShowShots}"
                                   Command="{Binding ToggleShowShotsCommand}"/>
                         <MenuItem Header="_Reset Layout" Command="{Binding ResetLayoutCommand}"/>
+                        <MenuItem Header="_Player"
+                                  ToggleType="CheckBox"
+                                  IsChecked="{Binding IsPlayerOpen}"
+                                  Command="{Binding TogglePlayerCommand}"/>
                         <Separator/>
                         <!-- Frosted-Prism theme switch (Phase 11). Desktop-only: the tokens are
                              keyed by ThemeVariant in App.axaml, so these flip every glass surface at

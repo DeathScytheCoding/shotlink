@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Shotlink.Core.Entities;
 using Shotlink.Core.Projects;
 using Shotlink.Core.Services;
+using Shotlink.Core.VideoPreview;
 
 namespace Shotlink.Core.ViewModels;
 
@@ -20,7 +21,7 @@ public enum AppPage { Shot = 0, Link = 1, Transfer = 2 }
 /// ViewModel for the main application window.
 /// Composes the shot list and folder browser panels and coordinates clip-to-shot linking.
 /// </summary>
-public partial class MainWindowViewModel : BaseViewModel, IDisposable
+public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePlayer
 {
     private readonly DbContextOptions<ProductionContext> _dbOptions;
     private readonly IProjectService _projectService;
@@ -79,6 +80,20 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable
       /// run (no Desktop wiring), in which case <see cref="CopyToFoldersAsync"/> reports "Not available."
       /// </summary>
       public Func<Task<Projects.ClipExportResult>>? CopyToFoldersHandler { get; set; }
+
+      /// <summary>
+      /// Gets or sets a Desktop-layer handler that toggles the video player window open and closed.
+      /// Core cannot reference Avalonia, so the window entry point is supplied by the Desktop layer
+      /// via this delegate. Null when no Desktop wiring exists, in which case the toggle is a no-op.
+      /// </summary>
+      public Action? TogglePlayerHandler { get; set; }
+
+      /// <summary>
+      /// Gets or sets a value indicating whether the video player window is currently open. This is
+      /// the single source of truth for the "Player" View-menu checkmark (FR-2).
+      /// </summary>
+      [ObservableProperty]
+      private bool _isPlayerOpen;
 
       /// <summary>
       /// Gets or sets a value indicating whether a project is currently open.
@@ -157,6 +172,25 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable
     private AppPage _selectedPage = AppPage.Link;
 
     /// <summary>
+    /// The active application page. Exposed by <see cref="IActivePlayer"/> so the Desktop layer can
+    /// detect the Shot and Transfer pages and stop/clear playback (FR-6, FR-7).
+    /// </summary>
+    public object ActivePage => SelectedPage;
+
+    /// <summary>
+    /// Raised when the selected clip on the Link page changes. The Desktop layer observes this to
+    /// drive playback. Payload is the selected <see cref="Entities.FileEntry"/> and the active
+    /// project root so the media path can be resolved.
+    /// </summary>
+    public event SelectedClipChangedHandler? SelectedClipChanged;
+
+    /// <summary>
+    /// Raised when the active application page changes. The Desktop layer observes this to stop and
+    /// clear playback when the user leaves the Link page and to resume when they return.
+    /// </summary>
+    public event Action<AppPage>? PageChanged;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="MainWindowViewModel"/> class.
     /// </summary>
     public MainWindowViewModel(
@@ -210,6 +244,20 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable
         // changes, so the transfer/shot pages hide them and the link page keeps them.
         ShotList.PropertyChanged += OnShotListSelectionChangedForPage;
         PropertyChanged += OnSelectedPageChangedForPage;
+
+        // Notify the Desktop player layer when the active page changes so it can stop and clear
+        // playback on Shot/Transfer and resume on Link (FR-6, FR-7, FR-8).
+        PropertyChanged += OnSelectedPageChangedForPlayer;
+    }
+
+    /// <summary>
+    /// Raises <see cref="VideoPreview.IActivePlayer.PageChanged"/> when the active page changes so
+    /// the Desktop player can stop/clear playback when the user leaves the Link page.
+    /// </summary>
+    private void OnSelectedPageChangedForPlayer(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SelectedPage))
+            PageChanged?.Invoke(SelectedPage);
     }
 
     /// <summary>
@@ -449,6 +497,11 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable
             CanLinkClip = ShotList.SelectedShot is not null && FolderBrowser.SelectedFile is not null;
             CanEditShot = ShotList.SelectedShot is not null;
         }
+
+        // Notify the Desktop player layer when the Link clip selection changes (FR-3). Runs on the
+        // shot list's or folder browser's PropertyChanged, so it fires on both shot and clip changes.
+        if (e.PropertyName == nameof(FolderBrowser.SelectedFile))
+            SelectedClipChanged?.Invoke(FolderBrowser.SelectedFile, ProjectRoot);
     }
 
      /// <summary>Adds selected media files to the active project database.</summary>
@@ -549,5 +602,25 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable
       {
           ShowMediaFiles = true;
           ShowShots = true;
+      }
+
+      /// <summary
+      /// Toggles the video player window open and closed. Maps to the View menu's "Player" toggle.
+      /// Delegates the actual window open/close to the Desktop layer via <see cref="TogglePlayerHandler"/>
+      /// and syncs <see cref="IsPlayerOpen"/> back to the menu checkmark (FR-1, FR-2).
+      /// </summary>
+      [RelayCommand]
+      public void TogglePlayer()
+      {
+          if (TogglePlayerHandler is null)
+          {
+              ShowTransientStatus("The video player is not available.");
+              return;
+          }
+
+          // Let the coordinator decide and write IsPlayerOpen. Flipping it here first inverts the
+          // coordinator's Open/Close decision (it reads IsPlayerOpen to pick a branch), which is why
+          // clicking Player always logged "Closing" and opened nothing. See VideoPlayerCoordinator.Toggle().
+          TogglePlayerHandler();
       }
   }
