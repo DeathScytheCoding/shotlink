@@ -43,6 +43,7 @@ public sealed class VideoPlayerCoordinator : IDisposable
     private MediaPlayer? _mediaPlayer;
     private IPlayerSurface? _surface;
     private VideoPlayerViewModel? _vm;
+    private VideoPlayerWindow? _window;
     private FileEntry? _lastSelectedFile;
     private string? _lastProjectRoot;
     private bool _disposed;
@@ -90,7 +91,9 @@ public sealed class VideoPlayerCoordinator : IDisposable
     {
         lock (_gate)
         {
-            if (_player.IsPlayerOpen)
+            // Guard on the actual window, not the binding, which flips IsPlayerOpen before the
+            // command runs and would otherwise invert the Open/Close decision.
+            if (_window is not null)
                 Close();
             else
                 Open();
@@ -106,7 +109,7 @@ public sealed class VideoPlayerCoordinator : IDisposable
     {
         lock (_gate)
         {
-            if (_player.IsPlayerOpen)
+            if (_window is not null)
                 return;
 
             _logger.LogInformation("Opening video player window.");
@@ -114,16 +117,18 @@ public sealed class VideoPlayerCoordinator : IDisposable
             _mediaPlayer = new MediaPlayer(_libVlc);
             WireEvents();
 
-            var window = new VideoPlayerWindow();
+            var window = new VideoPlayerWindow(_logger);
             var vm = new VideoPlayerViewModel(this);
             window.SetViewModel(vm, this);
+            _window = window;
             _vm = vm;
             _surface = window;
             window.Show();
 
             _player.IsPlayerOpen = true;
-            // Hand the coordinator's shared player to the surface so VideoView renders it.
-            _surface.Player = _mediaPlayer;
+            // The shared player is assigned to the VideoView after the window loads (see
+            // VideoPlayerWindow.OnLoaded), so the native rendering surface is parented inside this
+            // window instead of floating separately as its own window.
             vm.HasMedia = false;
             vm.ClipLabel = string.Empty;
 
@@ -143,7 +148,7 @@ public sealed class VideoPlayerCoordinator : IDisposable
     {
         lock (_gate)
         {
-            if (!_player.IsPlayerOpen)
+            if (_window is null)
                 return;
 
             _logger.LogInformation("Closing video player window.");
@@ -155,6 +160,12 @@ public sealed class VideoPlayerCoordinator : IDisposable
             _surface?.Player = null;
             _surface = null;
             _vm = null;
+
+            // Close the window so the OS releases it and the window's own Closed handler runs.
+            // CloseFromCoordinator() sets the window's recursion guard so OnClosed does not call
+            // _coordinator.Close() again (which would recurse).
+            _window.CloseFromCoordinator();
+            _window = null;
 
             _player.IsPlayerOpen = false;
         }
@@ -353,6 +364,8 @@ public sealed class VideoPlayerCoordinator : IDisposable
             {
                 var media = new LibVLCSharp.Shared.Media(_libVlc, new Uri(path));
                 _mediaPlayer.Media = media;
+                // Media only loads the resource; Play() is required to start rendering.
+                _mediaPlayer.Play();
             }
             else
             {

@@ -83,7 +83,11 @@ public partial class VideoPlayerViewModel : ObservableObject
 
     /// <summary>Resumes playback.</summary>
     [RelayCommand(CanExecute = nameof(CanTransport))]
-    private void Play() => _coordinator.Play();
+    private void Play()
+    {
+        System.Diagnostics.Debug.WriteLine($"[VM] Play() CanTransport={CanTransport} HasMedia={HasMedia}");
+        _coordinator.Play();
+    }
 
     /// <summary>Pauses playback.</summary>
     [RelayCommand(CanExecute = nameof(CanTransport))]
