@@ -107,15 +107,27 @@ private VideoView? FindVideoView()
     /// <inheritdoc/>
     public MediaPlayer? Player
     {
-        get => this.FindControl<VideoView>("VideoView")?.MediaPlayer;
-        set => this.FindControl<VideoView>("VideoView")?.MediaPlayer = value;
+        get
+        {
+            var view = FindVideoView();
+            _logger.LogDebug("Player.get; VideoView={Found}.", view is not null);
+            return view?.MediaPlayer;
+        }
+        set
+        {
+            var view = FindVideoView();
+            _logger.LogDebug("Player.set={Value}; VideoView={Found}.", value is not null, view is not null);
+            view?.MediaPlayer = value;
+        }
     }
 
     private void OnClosed(object? sender, EventArgs e)
     {
         Closed -= OnClosed;
+        var view = FindVideoView();
+        _logger.LogDebug("OnClosed; VideoView={Found}; closingFromCoordinator={Guard}.", view is not null, _closingFromCoordinator);
         // Releasing the player from the surface lets the coordinator fully dispose it on Close.
-        this.FindControl<VideoView>("VideoView")?.MediaPlayer = null;
+        view?.MediaPlayer = null;
 
         // The coordinator calls window.Close() to close the window, then nulls its _window field
         // and sets IsPlayerOpen=false. If OnClosed ran because of that, the coordinator is already

@@ -163,12 +163,13 @@
                             <!-- Volume -->
                             <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
                                 <Button x:Name="MuteButton"
-                                        Classes="Caption"
-                                        Width="40" Height="40"
-                                        Background="Transparent"
-                                        BorderThickness="0"
-                                        AutomationProperties.Name="Mute"
-                                        Content="🔊"/>
+                                         Classes="Caption"
+                                         Width="40" Height="40"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         AutomationProperties.Name="Mute"
+                                         Content="{Binding MuteGlyph}"
+                                         Command="{Binding ToggleMuteCommand}"/>
                                 <Slider x:Name="VolumeSlider"
                                         Width="90"
                                         Height="24"

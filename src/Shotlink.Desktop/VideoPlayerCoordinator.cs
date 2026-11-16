@@ -7,6 +7,7 @@ using LibVLCSharp;
 using LibVLCSharp.Shared;
 using Microsoft.Extensions.Logging;
 using Shotlink.Core.Entities;
+using Shotlink.Core.Projects;
 using Shotlink.Core.ViewModels;
 using Shotlink.Core.VideoPreview;
 using Shotlink.Desktop.Views;
@@ -131,6 +132,8 @@ public sealed class VideoPlayerCoordinator : IDisposable
             // window instead of floating separately as its own window.
             vm.HasMedia = false;
             vm.ClipLabel = string.Empty;
+            // Reflect the player's current volume/mute on the slider and mute glyph.
+            vm.SyncVolume();
 
             // If a clip was already selected before the window opened, resume it (FR-3).
             if (_lastSelectedFile is not null)
@@ -149,17 +152,42 @@ public sealed class VideoPlayerCoordinator : IDisposable
         lock (_gate)
         {
             if (_window is null)
+            {
+                _logger.LogDebug("Close() called but _window is null; ignoring.");
                 return;
+            }
 
-            _logger.LogInformation("Closing video player window.");
+            _logger.LogInformation("Closing video player window. Player={Player}; Surface={Surface}.", _mediaPlayer is not null, _surface is not null);
             SetMedia(null);
             _mediaPlayer?.Stop();
             UnwireEvents();
-            _mediaPlayer?.Dispose();
-            _mediaPlayer = null;
+
+            // Detach the shared player from the VideoView BEFORE disposing it. The player stays bound
+            // to the surface until it is cleared here; if the surface's Player setter cannot reach the
+            // VideoView (it lives in the window's ControlTemplate), the reference is held and a disposed
+            // player is later touched as the window detaches — the native fault that crashes the app.
+            var detached = _surface?.Player is not null;
             _surface?.Player = null;
+            _logger.LogDebug("Close() detached surface (had player={Had}).", detached);
             _surface = null;
             _vm = null;
+
+            var player = _mediaPlayer;
+            _mediaPlayer = null;
+
+            // Dispose LibVLC off the UI thread: its Dispose/Stop can deadlock or fault on the UI thread.
+            if (player is not null)
+                _ = Task.Run(() =>
+                {
+                    try
+                    {
+                        player.Dispose();
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "Error disposing shared MediaPlayer.");
+                    }
+                });
 
             // Close the window so the OS releases it and the window's own Closed handler runs.
             // CloseFromCoordinator() sets the window's recursion guard so OnClosed does not call
@@ -182,35 +210,49 @@ public sealed class VideoPlayerCoordinator : IDisposable
         _lastSelectedFile = file;
         _lastProjectRoot = projectRoot;
 
-        var page = (AppPage)_player.ActivePage;
-        if (page == AppPage.Shot || page == AppPage.Transfer)
+        try
         {
-            _logger.LogInformation("Ignoring clip change while on {Page} (FR-6/FR-7).", page);
-            StopAndClear();
-            return;
-        }
+            var page = (AppPage)_player.ActivePage;
+            if (page == AppPage.Shot || page == AppPage.Transfer)
+            {
+                _logger.LogInformation("Ignoring clip change while on {Page} (FR-6/FR-7).", page);
+                StopAndClear();
+                return;
+            }
 
-        if (file is null)
-        {
-            _logger.LogInformation("Clip deselected; player idle (FR-4).");
-            StopAndClear();
-            return;
-        }
+            if (file is null)
+            {
+                _logger.LogInformation("Clip deselected; player idle (FR-4).");
+                StopAndClear();
+                return;
+            }
 
-        var result = await Task.Run(() => _resolver.Resolve(file, projectRoot));
-        if (result is null || !result.Exists)
+            var result = await Task.Run(() => _resolver.Resolve(file, projectRoot));
+            if (result is null || !result.Exists)
+            {
+                _logger.LogWarning("Clip {FileId} unavailable or missing: {Path}", file.Id, result?.ResolvedPath ?? "<none>");
+                _ui.Post(() =>
+                {
+                    _vm?.ClipLabel = "This clip could not be found.";
+                    _vm?.HasMedia = false;
+                });
+                SetMedia(null);
+                return;
+            }
+
+            await PlayClipAsync(file, projectRoot, result);
+        }
+        catch (Exception ex)
         {
-            _logger.LogWarning("Clip {FileId} unavailable or missing: {Path}", file.Id, result?.ResolvedPath ?? "<none>");
+            // async void: any throw (e.g. the ActivePage cast) is otherwise unhandled and can crash
+            // the app. Log and surface a benign message so one bad selection never takes down the app.
+            _logger.LogError(ex, "Failed to handle clip change for {FileId}.", file?.Id);
             _ui.Post(() =>
             {
-                _vm?.ClipLabel = "This clip could not be found.";
+                _vm?.ClipLabel = "This clip could not be loaded.";
                 _vm?.HasMedia = false;
             });
-            SetMedia(null);
-            return;
         }
-
-        await PlayClipAsync(file, projectRoot);
     }
 
     /// <summary>
@@ -256,7 +298,7 @@ public sealed class VideoPlayerCoordinator : IDisposable
         lock (_gate)
         {
             _mediaPlayer?.Stop();
-            _ui.Post(() => _vm?.SetPosition(0f));
+            _ui.Post(() => _vm?.UpdatePlaybackPosition(0f));
         }
     }
 
@@ -277,8 +319,18 @@ public sealed class VideoPlayerCoordinator : IDisposable
         {
             lock (_gate)
             {
-                _mediaPlayer?.Volume = (int)Math.Clamp(value, 0f, 1f) * 100;
+                if (_mediaPlayer is not null)
+                    _mediaPlayer.Volume = (int)(Math.Clamp(value, 0f, 1f) * 100);
             }
+        }
+    }
+
+    /// <summary>Mutes or unmutes the shared <see cref="MediaPlayer"/>.</summary>
+    public void SetMute(bool mute)
+    {
+        lock (_gate)
+        {
+            _mediaPlayer?.Mute = mute;
         }
     }
 
@@ -305,11 +357,12 @@ public sealed class VideoPlayerCoordinator : IDisposable
 
     /// <summary>
     /// Resolves and plays <paramref name="file"/>. Resolution runs off the UI thread (NFR-3); UI
-    /// updates are posted to the dispatcher.
+    /// updates are posted to the dispatcher. When <paramref name="existingResult"/> is supplied it is
+    /// the already-resolved result from the caller (used to avoid resolving twice).
     /// </summary>
-    private async Task PlayClipAsync(FileEntry file, string? projectRoot)
+    private async Task PlayClipAsync(FileEntry file, string? projectRoot, PathResolution? existingResult = null)
     {
-        var result = await Task.Run(() => _resolver.Resolve(file, projectRoot));
+        var result = existingResult ?? await Task.Run(() => _resolver.Resolve(file, projectRoot));
         if (result is null || !result.Exists)
         {
             _ui.Post(() =>
@@ -343,7 +396,7 @@ public sealed class VideoPlayerCoordinator : IDisposable
             _ui.Post(() =>
             {
                 _vm?.HasMedia = false;
-                _vm?.SetPosition(0f);
+                _vm?.UpdatePlaybackPosition(0f);
             });
         }
     }
@@ -402,7 +455,7 @@ public sealed class VideoPlayerCoordinator : IDisposable
     /// <summary>Resets the scrubber when the media reaches its end.</summary>
     private void OnEndReached(object? sender, EventArgs e)
     {
-        _ui.Post(() => _vm?.SetPosition(0f));
+        _ui.Post(() => _vm?.UpdatePlaybackPosition(0f));
     }
 
     /// <summary>
@@ -447,14 +500,32 @@ public sealed class VideoPlayerCoordinator : IDisposable
         lock (_gate)
         {
             UnwireEvents();
-            _mediaPlayer?.Dispose();
-            _mediaPlayer = null;
+
+            // Detach the shared player from the surface before disposing it (same ordering as Close()).
             _surface?.Player = null;
             _surface = null;
             _vm = null;
+
+            var player = _mediaPlayer;
+            _mediaPlayer = null;
+
+            // Dispose LibVLC off the UI thread; its Dispose/Stop can deadlock or fault on the UI thread.
+            if (player is not null)
+                _ = Task.Run(() =>
+                {
+                    try
+                    {
+                        player.Dispose();
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "Error disposing shared MediaPlayer.");
+                    }
+                });
+
             _libVlc?.Dispose();
         }
-
+        _logger.LogDebug("VideoPlayerCoordinator.Dispose() complete.");
         _disposed = true;
         GC.SuppressFinalize(this);
     }

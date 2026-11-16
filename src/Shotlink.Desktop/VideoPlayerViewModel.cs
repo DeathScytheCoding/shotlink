@@ -43,6 +43,10 @@ public partial class VideoPlayerViewModel : ObservableObject
     /// visibility and transport enablement (FR-10).
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanTransport))]
+    [NotifyCanExecuteChangedFor(nameof(PlayCommand))]
+    [NotifyCanExecuteChangedFor(nameof(PauseCommand))]
+    [NotifyCanExecuteChangedFor(nameof(StopCommand))]
     private bool _hasMedia;
 
     /// <summary>
@@ -77,9 +81,24 @@ public partial class VideoPlayerViewModel : ObservableObject
     public bool CanTransport => HasMedia;
 
     /// <summary>
-    /// The current volume as a 0–1 fraction, read from the shared <see cref="LibVLCSharp.Shared.MediaPlayer"/>.
+    /// The current volume as a 0–1 fraction, mirrored onto the shared
+    /// <see cref="LibVLCSharp.Shared.MediaPlayer"/> (whose Volume is an int 0–100).
+    /// Two-way bound to the volume slider.
     /// </summary>
-    public float Volume => _coordinator.Volume;
+    [ObservableProperty]
+    private float _volume = 1f;
+
+    partial void OnVolumeChanged(float value) => _coordinator.Volume = value;
+
+    /// <summary>
+    /// Initializes the volume/mute state from the shared player. Called once when the window opens
+    /// so the slider and mute glyph reflect the player's current state.
+    /// </summary>
+    public void SyncVolume()
+    {
+        Volume = _coordinator.Volume;
+        OnPropertyChanged(nameof(MuteGlyph));
+    }
 
     /// <summary>Resumes playback.</summary>
     [RelayCommand(CanExecute = nameof(CanTransport))]
@@ -100,8 +119,21 @@ public partial class VideoPlayerViewModel : ObservableObject
     /// <summary>Seeks the scrubber to the given 0–1 position.</summary>
     public void SetPosition(float position) => _coordinator.Seek(position);
 
-    /// <summary>Sets the volume (0–1) on the shared <see cref="LibVLCSharp.Shared.MediaPlayer"/>.</summary>
-    public void SetVolume(float volume) => _coordinator.Volume = volume;
+    /// <summary>
+    /// Gets or sets a value indicating whether audio is muted. Drives the mute toggle button glyph.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MuteGlyph))]
+    private bool _isMuted;
+
+    /// <summary>The glyph shown on the mute button: muted or unmuted.</summary>
+    public string MuteGlyph => IsMuted ? "🔇" : "🔊";
+
+    partial void OnIsMutedChanged(bool value) => _coordinator.SetMute(value);
+
+    /// <summary>Toggles mute on the shared <see cref="LibVLCSharp.Shared.MediaPlayer"/>.</summary>
+    [RelayCommand]
+    private void ToggleMute() => IsMuted = !IsMuted;
 
     /// <summary>Reflects a playback-state change from the coordinator.</summary>
     public void SetPlaying(bool isPlaying) => IsPlaying = isPlaying;
