@@ -32,14 +32,17 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0"
+                            <TextBlock Grid.Column="1"
                                        Text="Video Player"
                                        FontSize="13"
                                        VerticalAlignment="Center"
+                                       HorizontalAlignment="Center"
                                        Foreground="{DynamicResource OnGlassTextBrush}"/>
-                            <StackPanel Grid.Column="1"
-                                        Orientation="Horizontal">
+                            <StackPanel Grid.Column="2"
+                                        Orientation="Horizontal"
+                                        HorizontalAlignment="Right">
                                 <Button x:Name="MinimizeButton"
                                         Classes="Caption"
                                         Width="44" Height="40"
@@ -48,7 +51,7 @@
                                         AutomationProperties.Name="Minimize"
                                         chrome:WindowDecorationProperties.ElementRole="MinimizeButton"
                                         Click="OnCaptionButtonClicked">
-                                    <Button.Content><TextBlock Text="−" Foreground="{DynamicResource OnGlassTextBrush}"/></Button.Content>
+                                    <Button.Content><TextBlock Text="−" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource OnGlassTextBrush}"/></Button.Content>
                                 </Button>
                                 <Button x:Name="MaximizeButton"
                                         Classes="Caption"
@@ -58,7 +61,7 @@
                                         AutomationProperties.Name="Maximize"
                                         chrome:WindowDecorationProperties.ElementRole="MaximizeButton"
                                         Click="OnCaptionButtonClicked">
-                                    <Button.Content><TextBlock Text="□" Foreground="{DynamicResource OnGlassTextBrush}"/></Button.Content>
+                                    <Button.Content><TextBlock Text="□" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource OnGlassTextBrush}"/></Button.Content>
                                 </Button>
                                 <Button x:Name="CloseButton"
                                         Classes="Caption"
@@ -68,7 +71,7 @@
                                         AutomationProperties.Name="Close"
                                         chrome:WindowDecorationProperties.ElementRole="CloseButton"
                                         Click="OnCaptionButtonClicked">
-                                    <Button.Content><TextBlock Text="✕" Foreground="{DynamicResource OnGlassTextBrush}"/></Button.Content>
+                                    <Button.Content><TextBlock Text="✕" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource OnGlassTextBrush}"/></Button.Content>
                                 </Button>
                             </StackPanel>
                         </Grid>
@@ -113,28 +116,31 @@
                             <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="0,0,6,0">
                                 <Button x:Name="PlayButton"
                                         Classes="Caption"
-                                        Width="32" Height="40"
+                                        Width="40" Height="40"
                                         Background="Transparent"
                                         BorderThickness="0"
                                         AutomationProperties.Name="Play"
-                                        Content="▶"
-                                        Command="{Binding PlayCommand}"/>
+                                        Command="{Binding PlayCommand}">
+                                    <Button.Content><TextBlock Text="▶" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource OnGlassTextBrush}"/></Button.Content>
+                                </Button>
                                 <Button x:Name="PauseButton"
                                         Classes="Caption"
-                                        Width="32" Height="40"
+                                        Width="40" Height="40"
                                         Background="Transparent"
                                         BorderThickness="0"
                                         AutomationProperties.Name="Pause"
-                                        Content="⏸"
-                                        Command="{Binding PauseCommand}"/>
+                                        Command="{Binding PauseCommand}">
+                                    <Button.Content><TextBlock Text="⏸" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource OnGlassTextBrush}"/></Button.Content>
+                                </Button>
                                 <Button x:Name="StopButton"
                                         Classes="Caption"
-                                        Width="32" Height="40"
+                                        Width="40" Height="40"
                                         Background="Transparent"
                                         BorderThickness="0"
                                         AutomationProperties.Name="Stop"
-                                        Content="⏹"
-                                        Command="{Binding StopCommand}"/>
+                                        Command="{Binding StopCommand}">
+                                    <Button.Content><TextBlock Text="⏹" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource OnGlassTextBrush}"/></Button.Content>
+                                </Button>
                             </StackPanel>
 
                             <!-- Clip name + scrubber -->
@@ -169,12 +175,13 @@
                             <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
                                 <Button x:Name="MuteButton"
                                          Classes="Caption"
-                                         Width="32" Height="40"
+                                         Width="40" Height="40"
                                          Background="Transparent"
                                          BorderThickness="0"
                                          AutomationProperties.Name="Mute"
-                                         Content="{Binding MuteGlyph}"
-                                         Command="{Binding ToggleMuteCommand}"/>
+                                         Command="{Binding ToggleMuteCommand}">
+                                    <Button.Content><TextBlock Text="{Binding MuteGlyph}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource OnGlassTextBrush}"/></Button.Content>
+                                </Button>
                                 <Slider x:Name="VolumeSlider"
                                         Width="70"
                                         Height="40"
