@@ -46,6 +46,9 @@ public partial class VideoPlayerWindow : Window, IPlayerSurface
 
         // WindowDecorations="BorderOnly" removes the native title bar, so the OS no longer moves
         // the window on a title-bar drag. Restore dragging here (see OnTitleBarPointerPressed).
+        // Register AFTER InitializeComponent(): AddHandler on a Window only attaches when the element
+        // is materialized, so subscribing at construction time leaves the handler unattached and
+        // the window would not drag. MainWindow registers its handler the same way, after load.
         AddHandler(PointerPressedEvent, OnTitleBarPointerPressed, RoutingStrategies.Tunnel);
     }
 
@@ -74,7 +77,10 @@ public partial class VideoPlayerWindow : Window, IPlayerSurface
         // assign immediately.
         if (view is not null)
         {
+            LogPlayerSurfaceState("before immediate player assignment", view);
             view.MediaPlayer = _coordinator?.MediaPlayer;
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => LogPlayerSurfaceState("after immediate player assignment", view),
+                Avalonia.Threading.DispatcherPriority.Background);
         }
         else
         {
@@ -83,6 +89,7 @@ public partial class VideoPlayerWindow : Window, IPlayerSurface
 
         Closed += OnClosed;
     }
+
 /// <summary>
 /// Assigns the coordinator's shared <see cref="LibVLCSharp.Shared.MediaPlayer"/> to the
 /// <c>VideoView</c> once the window (and its native rendering host) is loaded, so the native
@@ -93,7 +100,74 @@ private void OnLoaded(object? sender, RoutedEventArgs e)
     Loaded -= OnLoaded;
     var view = FindVideoView();
     _logger.LogInformation("Loaded; VideoView found: {Found}. Assigning shared MediaPlayer.", view is not null);
-    view?.MediaPlayer = _coordinator?.MediaPlayer;
+
+    // Airspace fix: the native LibVLC window is a separate floating Win32 window that renders
+    // above Avalonia content and captures input before routed events fire. If its screen
+    // rectangle extends above the window top (into the title-bar region), press there and the
+    // native host swallows them, so the window never drags. Reposition the native surface to sit
+    // exactly over the video area (Row 1) and raise it above Avalonia content.
+    if (view is not null)
+    {
+        LogPlayerSurfaceState("before loaded player assignment", view);
+        view.MediaPlayer = _coordinator?.MediaPlayer;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => LogPlayerSurfaceState("after loaded player assignment", view),
+            Avalonia.Threading.DispatcherPriority.Background);
+    }
+}
+
+private void LogPlayerSurfaceState(string stage, VideoView view)
+{
+    var hwnd = _coordinator?.MediaPlayer?.Hwnd ?? IntPtr.Zero;
+    _logger.LogInformation(
+        "Player surface {Stage}: windowPosition={WindowPosition}; windowBounds={WindowBounds}; videoBounds={VideoBounds}; videoPoint={VideoPoint}; playerHwnd=0x{Hwnd:X8}.",
+        stage, Position, Bounds, view.Bounds, view.TranslatePoint(new Point(0, 0), this), hwnd.ToInt64());
+
+    if (hwnd != IntPtr.Zero)
+        RepositionNativeSurface(view);
+}
+
+/// <summary>
+/// Aligns the native LibVLC window to the video area and raises it above Avalonia content so
+/// the title bar stays drag-able. The native LibVLC window is a separate floating Win32 window
+/// that renders above Avalonia content; when its screen rectangle drifts above the window top
+/// it covers the title bar and swallows presses there, so the window never drags.
+/// </summary>
+private void RepositionNativeSurface(VideoView view)
+{
+    var hwnd = _coordinator?.MediaPlayer?.Hwnd ?? IntPtr.Zero;
+    if (hwnd == IntPtr.Zero)
+    {
+        _logger.LogDebug("RepositionNativeSurface; no native surface yet (Hwnd=Zero).");
+        return;
+    }
+
+    // Report where the native LibVLC window actually is, so we can see whether its airspace covers
+    // the title bar (Row 0) and swallows presses there.
+    GetWindowRect(hwnd, out var nativeRect);
+    _logger.LogInformation(
+        "RepositionNativeSurface; nativeHwnd=0x{Hwnd:X8}; nativeScreenRect=(L={L},T={T},R={R},B={B}); w={W},h={H}.",
+        hwnd.ToInt32(), nativeRect.Left, nativeRect.Top, nativeRect.Right, nativeRect.Bottom,
+        nativeRect.Right - nativeRect.Left, nativeRect.Bottom - nativeRect.Top);
+
+    // Translate the VideoView's window-relative bounds into screen coordinates, then pin the
+    // native surface to that rectangle.
+    var topLeft = view.TranslatePoint(new Point(0, 0), this);
+    var bottomRight = view.TranslatePoint(new Point(view.Bounds.Width, view.Bounds.Height), this);
+    var left = (int)(topLeft?.X ?? 0);
+    var top = (int)(topLeft?.Y ?? 0);
+    var right = (int)(bottomRight?.X ?? left);
+    var bottom = (int)(bottomRight?.Y ?? top);
+    var screenLeft = this.Position.X + left;
+    var screenTop = this.Position.Y + top;
+    var screenRight = this.Position.X + right;
+    var screenBottom = this.Position.Y + bottom;
+
+    _logger.LogInformation(
+        "RepositionNativeSurface; videoScreenRect=(L={L},T={T},R={R},B={B}).",
+        screenLeft, screenTop, screenRight, screenBottom);
+
+    SetWindowPos(hwnd, HWND_TOPMOST, screenLeft, screenTop,
+        screenRight - screenLeft, screenBottom - screenTop, SWP_SHOWWINDOW);
 }
 
 /// <summary>
@@ -187,34 +261,48 @@ private VideoView? FindVideoView()
     /// </summary>
     private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        _logger.LogInformation("Player drag handler: source={Source}; handled={Handled}; windowPoint={Point}; left={Left}.",
+            e.Source?.GetType().Name, e.Handled, e.GetPosition(this), e.GetCurrentPoint(this).Properties.IsLeftButtonPressed);
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed
+            || IsInsideCaptionChrome(e.Source)
+            || IsOverInteractiveControl(e.Source)
+            || TitleBar is null)
             return;
 
-        // A press on a caption button must route to that button, not start a window-move drag.
-        var element = e.Source as Avalonia.Visual;
-        while (element is not null)
-        {
-            if (element is Button b &&
-                b.GetValue(WindowDecorationProperties.ElementRoleProperty) is WindowDecorationsElementRole role &&
-                _captionRoles.Contains(role))
-                return;
-            element = element.GetVisualParent();
-        }
-
-        // Skip presses on interactive controls (scrubber slider, transport buttons, volume slider,
-        // etc.) so their own input isn't hijacked into a window move.
-        var interactive = e.Source as Avalonia.Visual;
-        while (interactive is not null)
-        {
-            if (interactive is Button
-                || interactive is Slider
-                || interactive is TextBox
-                || interactive is CheckBox)
-                return;
-            interactive = interactive.GetVisualParent();
-        }
+        var relative = e.GetCurrentPoint(TitleBar);
+        if (relative.Position.X < 0
+            || relative.Position.Y < 0
+            || relative.Position.X > TitleBar.Bounds.Width
+            || relative.Position.Y > TitleBar.Bounds.Height)
+            return;
 
         BeginMoveDrag(e);
+    }
+
+    private static bool IsOverInteractiveControl(object? source)
+    {
+        var element = source as Visual;
+        while (element is not null)
+        {
+            if (element is Button or Slider or TextBox or CheckBox)
+                return true;
+            element = element.GetVisualParent();
+        }
+        return false;
+    }
+
+    private static bool IsInsideCaptionChrome(object? source)
+    {
+        var element = source as Visual;
+        while (element is not null)
+        {
+            if (element is Button button
+                && button.GetValue(WindowDecorationProperties.ElementRoleProperty) is WindowDecorationsElementRole role
+                && _captionRoles.Contains(role))
+                return true;
+            element = element.GetVisualParent();
+        }
+        return false;
     }
 
     private static readonly HashSet<WindowDecorationsElementRole> _captionRoles = new()
@@ -230,4 +318,20 @@ private VideoView? FindVideoView()
         // view model with a null coordinator so the VS designer does not touch the native LibVLC engine.
         DataContext = new VideoPlayerViewModel(null!);
     }
+[System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+private static extern bool SetWindowPos(IntPtr hwnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
+[System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+private static extern bool GetWindowRect(IntPtr hwnd, out RECT lpRect);
+
+private struct RECT
+{
+    public int Left;
+    public int Top;
+    public int Right;
+    public int Bottom;
+}
+
+private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+private const uint SWP_SHOWWINDOW = 0x0040;
 }

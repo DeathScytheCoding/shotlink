@@ -12,26 +12,22 @@
         MinHeight="240"
         CanResize="True"
         WindowDecorations="BorderOnly"
+        ExtendClientAreaToDecorationsHint="True"
+        TransparencyLevelHint="AcrylicBlur"
+        Background="Transparent"
         WindowStartupLocation="CenterOwner">
-    <Window.Template>
-        <ControlTemplate TargetType="Window">
-            <ExperimentalAcrylicBorder x:Name="TitleBar">
-                <ExperimentalAcrylicBorder.Material>
-                    <DynamicResource ResourceKey="GlassSurfaceStrong"/>
-                </ExperimentalAcrylicBorder.Material>
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="40"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
 
                     <!-- Title bar -->
-                    <Border Grid.Row="0"
-                            Padding="12,8"
-                            Background="{DynamicResource GlassBackgroundBrush}"
-                            BorderBrush="{DynamicResource GlassRimBrush}"
-                            BorderThickness="0,0,0,1">
+                    <ExperimentalAcrylicBorder x:Name="TitleBar" Grid.Row="0" CornerRadius="0">
+                        <ExperimentalAcrylicBorder.Material>
+                            <DynamicResource ResourceKey="GlassSurfaceStrong"/>
+                        </ExperimentalAcrylicBorder.Material>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
@@ -50,6 +46,7 @@
                                         Background="Transparent"
                                         BorderThickness="0"
                                         AutomationProperties.Name="Minimize"
+                                        chrome:WindowDecorationProperties.ElementRole="MinimizeButton"
                                         Click="OnCaptionButtonClicked">
                                     <Button.Content><TextBlock Text="−" Foreground="{DynamicResource OnGlassTextBrush}"/></Button.Content>
                                 </Button>
@@ -59,6 +56,7 @@
                                         Background="Transparent"
                                         BorderThickness="0"
                                         AutomationProperties.Name="Maximize"
+                                        chrome:WindowDecorationProperties.ElementRole="MaximizeButton"
                                         Click="OnCaptionButtonClicked">
                                     <Button.Content><TextBlock Text="□" Foreground="{DynamicResource OnGlassTextBrush}"/></Button.Content>
                                 </Button>
@@ -68,17 +66,21 @@
                                         Background="Transparent"
                                         BorderThickness="0"
                                         AutomationProperties.Name="Close"
+                                        chrome:WindowDecorationProperties.ElementRole="CloseButton"
                                         Click="OnCaptionButtonClicked">
                                     <Button.Content><TextBlock Text="✕" Foreground="{DynamicResource OnGlassTextBrush}"/></Button.Content>
                                 </Button>
                             </StackPanel>
                         </Grid>
-                    </Border>
+                    </ExperimentalAcrylicBorder>
 
                     <!-- Video surface + empty state -->
                     <Grid Grid.Row="1" Margin="0">
                         <!-- VideoView fills the grid cell; it owns its native host background. -->
-                        <vlc:VideoView x:Name="VideoView"/>
+                        <!-- IsHitTestVisible="False" lets pointer presses over the title region
+                             reach the window's drag handler instead of being captured by the LibVLC
+                             native surface, which otherwise swallows them. -->
+                        <vlc:VideoView x:Name="VideoView" IsHitTestVisible="False"/>
                         <Border VerticalAlignment="Center"
                                 HorizontalAlignment="Center">
                             <TextBlock x:Name="EmptyStateText"
@@ -101,17 +103,17 @@
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
 
                             <!-- Transport -->
-                            <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="0,0,12,0">
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="0,0,6,0">
                                 <Button x:Name="PlayButton"
                                         Classes="Caption"
-                                        Width="40" Height="40"
+                                        Width="32" Height="40"
                                         Background="Transparent"
                                         BorderThickness="0"
                                         AutomationProperties.Name="Play"
@@ -119,7 +121,7 @@
                                         Command="{Binding PlayCommand}"/>
                                 <Button x:Name="PauseButton"
                                         Classes="Caption"
-                                        Width="40" Height="40"
+                                        Width="32" Height="40"
                                         Background="Transparent"
                                         BorderThickness="0"
                                         AutomationProperties.Name="Pause"
@@ -127,7 +129,7 @@
                                         Command="{Binding PauseCommand}"/>
                                 <Button x:Name="StopButton"
                                         Classes="Caption"
-                                        Width="40" Height="40"
+                                        Width="32" Height="40"
                                         Background="Transparent"
                                         BorderThickness="0"
                                         AutomationProperties.Name="Stop"
@@ -136,43 +138,47 @@
                             </StackPanel>
 
                             <!-- Clip name + scrubber -->
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock x:Name="ClipNameText"
+                            <TextBlock Grid.Column="1"
+                                           x:Name="ClipNameText"
                                            Text="{Binding ClipLabel}"
                                            VerticalAlignment="Center"
-                                           Margin="0,0,12,0"
-                                           MaxWidth="240"
+                                           Margin="0,0,8,0"
+                                           MaxWidth="130"
                                            TextTrimming="CharacterEllipsis"/>
-                                <Slider x:Name="Scrubber"
-                                        Width="220"
-                                        Height="24"
+                            <Slider Grid.Column="2"
+                                        x:Name="Scrubber"
+                                        MinWidth="70"
+                                        HorizontalAlignment="Stretch"
+                                        Height="40"
+                                        VerticalAlignment="Center"
+                                        Margin="0,0,8,0"
                                         Value="{Binding PlaybackPosition}"
                                         Minimum="0"
                                         Maximum="1"
                                         AutomationProperties.Name="Seek"/>
-                            </StackPanel>
 
                             <!-- Time label -->
-                            <TextBlock Grid.Column="2"
+                            <TextBlock Grid.Column="3"
                                        x:Name="TimeLabel"
                                        Text="00:00 / 00:00"
                                        VerticalAlignment="Center"
-                                       Margin="12,0"
+                                       Margin="6,0"
                                        Foreground="{DynamicResource OnGlassTextBrush}"/>
 
                             <!-- Volume -->
-                            <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                            <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
                                 <Button x:Name="MuteButton"
                                          Classes="Caption"
-                                         Width="40" Height="40"
+                                         Width="32" Height="40"
                                          Background="Transparent"
                                          BorderThickness="0"
                                          AutomationProperties.Name="Mute"
                                          Content="{Binding MuteGlyph}"
                                          Command="{Binding ToggleMuteCommand}"/>
                                 <Slider x:Name="VolumeSlider"
-                                        Width="90"
-                                        Height="24"
+                                        Width="70"
+                                        Height="40"
+                                        VerticalAlignment="Center"
                                         Value="{Binding Volume}"
                                         Minimum="0"
                                         Maximum="1"
@@ -180,8 +186,5 @@
                             </StackPanel>
                         </Grid>
                     </Border>
-                </Grid>
-            </ExperimentalAcrylicBorder>
-        </ControlTemplate>
-    </Window.Template>
+    </Grid>
 </Window>
