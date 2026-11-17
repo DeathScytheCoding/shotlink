@@ -43,17 +43,27 @@ public partial class VideoPlayerViewModel : ObservableObject
     /// visibility and transport enablement (FR-10).
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanTransport))]
-    [NotifyCanExecuteChangedFor(nameof(PlayCommand))]
-    [NotifyCanExecuteChangedFor(nameof(PauseCommand))]
-    [NotifyCanExecuteChangedFor(nameof(StopCommand))]
+    [NotifyPropertyChangedFor(nameof(CanPlay))]
+    [NotifyPropertyChangedFor(nameof(CanPause))]
+    [NotifyPropertyChangedFor(nameof(CanStop))]
     private bool _hasMedia;
 
     /// <summary>
     /// Gets or sets a value indicating whether playback is currently running. Drives Play/Pause glyphs.
+    /// When playback begins, the stopped state is cleared (playing implies not-stopped).
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanPlay))]
+    [NotifyPropertyChangedFor(nameof(CanPause))]
     private bool _isPlaying;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether playback is in the stopped state (after Stop, end-of-media,
+    /// or clear). Drives Stop enablement (FR-10): Stop is disabled while stopped.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanStop))]
+    private bool _isStopped;
 
     /// <summary>
     /// Gets or sets the scrubber position as a 0–1 fraction. Bound two-way to the transport scrubber:
@@ -75,10 +85,22 @@ public partial class VideoPlayerViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Gets a value indicating whether transport controls can run. False when no media is loaded, so the
-    /// UI never invites action that has nothing to drive it (FR-10).
+    /// Gets a value indicating whether Play can run. False when no media is loaded or when playback is
+    /// already running, so the UI never invites a redundant Play (FR-10).
     /// </summary>
-    public bool CanTransport => HasMedia;
+    public bool CanPlay => HasMedia && !IsPlaying;
+
+    /// <summary>
+    /// Gets a value indicating whether Pause can run. False when no media is loaded or when playback is
+    /// not running, so the UI never invites a redundant Pause (FR-10).
+    /// </summary>
+    public bool CanPause => HasMedia && IsPlaying;
+
+    /// <summary>
+    /// Gets a value indicating whether Stop can run. False when no media is loaded or when playback is
+    /// already stopped, so the UI never invites a redundant Stop (FR-10).
+    /// </summary>
+    public bool CanStop => HasMedia && !IsStopped;
 
     /// <summary>
     /// The current volume as a 0–1 fraction, mirrored onto the shared
@@ -101,19 +123,15 @@ public partial class VideoPlayerViewModel : ObservableObject
     }
 
     /// <summary>Resumes playback.</summary>
-    [RelayCommand(CanExecute = nameof(CanTransport))]
-    private void Play()
-    {
-        System.Diagnostics.Debug.WriteLine($"[VM] Play() CanTransport={CanTransport} HasMedia={HasMedia}");
-        _coordinator.Play();
-    }
+    [RelayCommand]
+    private void Play() => _coordinator.Play();
 
     /// <summary>Pauses playback.</summary>
-    [RelayCommand(CanExecute = nameof(CanTransport))]
+    [RelayCommand]
     private void Pause() => _coordinator.Pause();
 
     /// <summary>Stops playback and resets the scrubber; does not clear the media.</summary>
-    [RelayCommand(CanExecute = nameof(CanTransport))]
+    [RelayCommand]
     private void Stop() => _coordinator.Stop();
 
     /// <summary>Seeks the scrubber to the given 0–1 position.</summary>
@@ -135,8 +153,22 @@ public partial class VideoPlayerViewModel : ObservableObject
     [RelayCommand]
     private void ToggleMute() => IsMuted = !IsMuted;
 
-    /// <summary>Reflects a playback-state change from the coordinator.</summary>
-    public void SetPlaying(bool isPlaying) => IsPlaying = isPlaying;
+    /// <summary>
+    /// Reflects a playback-state change from the coordinator. When playback begins, the stopped state is
+    /// cleared (playing implies not-stopped).
+    /// </summary>
+    public void SetPlaying(bool isPlaying)
+    {
+        IsPlaying = isPlaying;
+        if (isPlaying)
+            IsStopped = false;
+    }
+
+    /// <summary>
+    /// Reflects a stopped-state change from the coordinator. While stopped, the Stop control is disabled
+    /// (FR-10).
+    /// </summary>
+    public void SetStopped(bool isStopped) => IsStopped = isStopped;
 
     /// <summary>
     /// Updates the scrubber to reflect playback progress without triggering a seek.

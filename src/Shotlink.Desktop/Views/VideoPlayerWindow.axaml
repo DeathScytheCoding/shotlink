@@ -119,6 +119,7 @@
                                         Width="40" Height="40"
                                         Background="Transparent"
                                         BorderThickness="0"
+                                        IsEnabled="{Binding CanPlay}"
                                         AutomationProperties.Name="Play"
                                         Command="{Binding PlayCommand}">
                                     <Button.Content><TextBlock Text="▶" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource OnGlassTextBrush}"/></Button.Content>
@@ -128,6 +129,7 @@
                                         Width="40" Height="40"
                                         Background="Transparent"
                                         BorderThickness="0"
+                                        IsEnabled="{Binding CanPause}"
                                         AutomationProperties.Name="Pause"
                                         Command="{Binding PauseCommand}">
                                     <Button.Content><TextBlock Text="⏸" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource OnGlassTextBrush}"/></Button.Content>
@@ -137,6 +139,7 @@
                                         Width="40" Height="40"
                                         Background="Transparent"
                                         BorderThickness="0"
+                                        IsEnabled="{Binding CanStop}"
                                         AutomationProperties.Name="Stop"
                                         Command="{Binding StopCommand}">
                                     <Button.Content><TextBlock Text="⏹" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource OnGlassTextBrush}"/></Button.Content>

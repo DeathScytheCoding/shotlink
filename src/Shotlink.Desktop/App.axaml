@@ -37,6 +37,13 @@
             <Setter Property="Foreground" Value="White"/>
         </Style>
 
+        <!-- Disabled buttons: dim the whole control (icon + background) instead of letting the
+             Fluent theme paint a solid fill, so disabled controls read as greyed out while their
+             normal transparent background is preserved. -->
+        <Style Selector="Button:disabled">
+            <Setter Property="Opacity" Value="0.4"/>
+        </Style>
+
         <!-- Per-clip unlink buttons (Shot page, Link page). Transparent background so nothing
              shows until hovered; on hover the button foreground turns a bright purple. The X's
              stroke is set to match by code-behind pointer handlers (compiled bindings can't

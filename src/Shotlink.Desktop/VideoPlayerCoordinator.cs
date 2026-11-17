@@ -298,7 +298,11 @@ public sealed class VideoPlayerCoordinator : IDisposable
         lock (_gate)
         {
             _mediaPlayer?.Stop();
-            _ui.Post(() => _vm?.UpdatePlaybackPosition(0f));
+            _ui.Post(() =>
+            {
+                _vm?.SetStopped(true);
+                _vm?.UpdatePlaybackPosition(0f);
+            });
         }
     }
 
@@ -396,6 +400,7 @@ public sealed class VideoPlayerCoordinator : IDisposable
             _ui.Post(() =>
             {
                 _vm?.HasMedia = false;
+                _vm?.SetStopped(true);
                 _vm?.UpdatePlaybackPosition(0f);
             });
         }
@@ -452,10 +457,16 @@ public sealed class VideoPlayerCoordinator : IDisposable
         _ui.Post(() => _vm?.SetPlaying(false));
     }
 
-    /// <summary>Resets the scrubber when the media reaches its end.</summary>
+    /// <summary>
+    /// Resets the scrubber and marks playback stopped when the media reaches its end.
+    /// </summary>
     private void OnEndReached(object? sender, EventArgs e)
     {
-        _ui.Post(() => _vm?.UpdatePlaybackPosition(0f));
+        _ui.Post(() =>
+        {
+            _vm?.SetStopped(true);
+            _vm?.UpdatePlaybackPosition(0f);
+        });
     }
 
     /// <summary>
