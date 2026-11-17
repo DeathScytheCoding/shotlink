@@ -1,12 +1,15 @@
 # Project Context
 
-> Last updated: 2026-11-13
+> Last updated: 2026-11-17
 > Session: Code — Video Preview Player implementation (Phases 2–4).
 > Branch: `feature/video-preview-player` (working from `E:/Software Projects/shotlink`)
 >
 > > Branch note: the Video Preview Player task brief named branch `feature/video-preview-player`, which matches the actual working branch. No branch switch was made.
+> > Branch is 2 commits ahead of origin (`9434063`, `898f4dc`); working tree clean.
 >
 > ## Session log
+>
+> - 2026-11-17: Session opened to hydrate/refresh context. No new work. Verified repo reality: branch `feature/video-preview-player` is 2 commits ahead of origin, working tree clean. Build clean (`dotnet build Shotlink.slnx` → 2 warnings/0 errors; the 2 are pre-existing AVLN3001 "no public constructor" on `MainWindow.axaml` and `VideoPlayerWindow.axaml`). Tests pass (`dotnet test` → 205/205). Confirmed the 2 commits since the file's 2026-11-13 date are the video-player transport/close/scrubber fixes (`9434063`, 2026-11-15) and the native-window drag-over-title-bar fix (`898f4dc`, 2026-11-16). File's "Resume Here #2" (manual LibVLC playback testing) is still the open item.
 >
 > - 2026-11-13: Began implementing the Video Preview Player per `docs/plans/video-preview-player/`. Phase 0 (LibVLCSharp 3.10.1 + LibVLCSharp.Avalonia 3.10.2 + VideoLAN.LibVLC.Windows 3.0.24, Windows-conditional) and Phase 1 (Core glue: `IActivePlayer`, `MainWindowViewModel.IsPlayerOpen`/`TogglePlayerCommand`/`SelectedClipChanged`/`ActivePage`) complete; Core builds 0/0.
 >   - **2026-11-13 (Phase 3, menu wiring + DI lifecycle):** `View > Player` checkable toggle added to `MainWindow.axaml` (`ToggleType="CheckBox"`, `IsChecked="{Binding IsPlayerOpen}"`, `Command="{Binding TogglePlayerCommand}"`). Coordinator wired **manually** in `App.axaml.cs` — never via DI — because its `IActivePlayer` dependency must be this exact `MainWindowViewModel` instance and DI would construct a second one. `TogglePlayerHandler` delegates to `playerCoordinator.Toggle()`; the window's own `Closed` event calls `coordinator.Close()`, and `App.axaml.cs` disposes the coordinator (native `LibVLC`) plus the VM on shutdown. Build clean.
@@ -28,7 +31,10 @@
 >     - **The `LibVLCSharp.Avalonia` pull of `Avalonia` 11.3.13 is NOT the culprit** — verified the build resolves fine; the earlier `CS0103 'Find'` theory was wrong (the real issue was `FindControl`, which already compiled).
 >   - **2026-11-13 (debug, dehydrate):** Session paused. Video Preview Player Phase 2 Desktop now compiles; manual playback testing is still outstanding.
 >
-## What's In Progress
+>   - **2026-11-15 (transport/close fixes):** `VideoPlayerViewModel.Volume` made writable observable; `HasMedia` now raises change notifications so Play/Pause/Stop `CanExecute` re-evaluate (was leaving controls ghosted). Added `IsMuted` + `ToggleMute`. Fixed close crash: detach from VideoView before disposing shared MediaPlayer; `LibVLC` disposal now runs off UI thread via `Task.Run`. Scrubber reset uses `UpdatePlaybackPosition(0f)` for Stop/StopAndClear/OnEndReached. Hardened `OnSelectedClipChangedAsync` with try/catch.
+>   - **2026-11-16 (native drag fix):** Repositioned/raised the native LibVLC window over the video area via Win32 `SetWindowPos`/`GetWindowRect` so it no longer covers the title bar. `VideoView` set to `IsHitTestVisible="False"` so presses pass through to the drag handler. Restructured window to a top-level grid (away from ControlTemplate); split drag handler into `IsOverInteractiveControl` and `IsInsideCaptionChrome`.
+>
+> ## What's In Progress
 
 - Nothing actively in flight. The **liquid-glass main-screen redesign** is **IMPLEMENTATION COMPLETE** (Phases 1–7 plus motion, regression, polish). The **button-dead bug** that followed the redesign is **FIXED and VERIFIED**.
 - **Video Preview Player: Phases 0–4 (Desktop layer, menu wiring, and Core VM glue tests) all IMPLEMENTED and BUILDING CLEAN.** Remaining: **manual LibVLC playback testing** (the plan designates playback as a manual/UX test — no automated test can exercise native LibVLC from the `net10.0` test host). Full implementation-ready plan authored in 8 documents in [`docs/plans/video-preview-player/`](docs/plans/video-preview-player): README, REQUIREMENTS, TECHNOLOGY_EVALUATION, ARCHITECTURE, UI_SPECIFICATION, IMPLEMENTATION_PLAN, TEST_PLAN, DECISIONS.
