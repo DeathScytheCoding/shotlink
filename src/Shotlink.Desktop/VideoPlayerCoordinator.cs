@@ -48,6 +48,9 @@ public sealed class VideoPlayerCoordinator : IDisposable
     private FileEntry? _lastSelectedFile;
     private string? _lastProjectRoot;
     private bool _disposed;
+    // Tracks the fire-and-forget dispose of the shared MediaPlayer so Dispose() can complete any
+    // in-flight dispose (from Close) before re-disposing, avoiding a double-dispose race.
+    private Task? _disposeTask;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="VideoPlayerCoordinator"/> class. The
@@ -177,7 +180,7 @@ public sealed class VideoPlayerCoordinator : IDisposable
 
             // Dispose LibVLC off the UI thread: its Dispose/Stop can deadlock or fault on the UI thread.
             if (player is not null)
-                _ = Task.Run(() =>
+                _disposeTask = Task.Run(() =>
                 {
                     try
                     {
@@ -207,8 +210,13 @@ public sealed class VideoPlayerCoordinator : IDisposable
     /// </summary>
     public async void OnSelectedClipChangedAsync(FileEntry? file, string? projectRoot)
     {
-        _lastSelectedFile = file;
-        _lastProjectRoot = projectRoot;
+        // Assign the resume value under the same lock Open() reads it on, so a clip selection racing
+        // an open/close cannot leave the resume fields inconsistent with the locked read.
+        lock (_gate)
+        {
+            _lastSelectedFile = file;
+            _lastProjectRoot = projectRoot;
+        }
 
         try
         {
@@ -348,16 +356,6 @@ public sealed class VideoPlayerCoordinator : IDisposable
     }
 
     // --- Internals ---
-
-    /// <summary>
-    /// Builds the <see cref="VideoPlayerWindow"/>, wires it to this coordinator, and shows it.
-    /// Returns the window so the caller can bind the <c>Closed</c> event to <see cref="Close"/>.
-    /// </summary>
-    private VideoPlayerWindow CreateWindowInternal()
-    {
-        // Guarded by _gate in Open(); kept private to preserve the single open path.
-        throw new NotSupportedException();
-    }
 
     /// <summary>
     /// Resolves and plays <paramref name="file"/>. Resolution runs off the UI thread (NFR-3); UI
@@ -502,12 +500,17 @@ public sealed class VideoPlayerCoordinator : IDisposable
     /// <see cref="LibVLCSharp.Shared.Media"/> but intentionally keeps the app-lifetime
     /// <see cref="LibVLC"/> alive across reopen (FR-12, NFR-6). The <see cref="LibVLC"/> native
     /// engine is released here on final disposal.
+    ///
+    /// The shared MediaPlayer is disposed on a background task; call <see cref="DisposeTask"/> to
+    /// obtain that task (e.g. on shutdown, to complete Close()'s fire-and-forget dispose before
+    /// re-disposing). The LibVLC engine dispose itself is synchronous.
     /// </summary>
     public void Dispose()
     {
         if (_disposed)
             return;
 
+        Task disposeTask;
         lock (_gate)
         {
             UnwireEvents();
@@ -520,9 +523,19 @@ public sealed class VideoPlayerCoordinator : IDisposable
             var player = _mediaPlayer;
             _mediaPlayer = null;
 
+            // If Close() started a fire-and-forget dispose, complete it before re-disposing so the
+            // two dispose tasks cannot race on the same shared MediaPlayer.
+            if (_disposeTask is not null)
+            {
+                var pending = _disposeTask;
+                _disposeTask = null;
+                pending.Wait();
+            }
+
             // Dispose LibVLC off the UI thread; its Dispose/Stop can deadlock or fault on the UI thread.
             if (player is not null)
-                _ = Task.Run(() =>
+            {
+                _disposeTask = Task.Run(() =>
                 {
                     try
                     {
@@ -533,6 +546,12 @@ public sealed class VideoPlayerCoordinator : IDisposable
                         _logger.LogError(ex, "Error disposing shared MediaPlayer.");
                     }
                 });
+                disposeTask = _disposeTask;
+            }
+            else
+            {
+                disposeTask = Task.CompletedTask;
+            }
 
             _libVlc?.Dispose();
         }
@@ -540,4 +559,12 @@ public sealed class VideoPlayerCoordinator : IDisposable
         _disposed = true;
         GC.SuppressFinalize(this);
     }
+
+    /// <summary>
+    /// The <see cref="Dispose"/> task that disposes the shared <see cref="MediaPlayer"/>. Returns
+    /// <see cref="Task.CompletedTask"/> when nothing was disposed. Callers that need to ensure the
+    /// background dispose finished (e.g. shutdown, to await Close()'s fire-and-forget dispose) await
+    /// this task.
+    /// </summary>
+    public Task DisposeTask => _disposeTask ?? Task.CompletedTask;
 }

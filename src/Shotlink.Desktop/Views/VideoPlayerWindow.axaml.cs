@@ -36,6 +36,13 @@ public partial class VideoPlayerWindow : Window, IPlayerSurface
     private bool _closingFromCoordinator;
 
     /// <summary>
+    /// Caches the <see cref="VideoView"/> located by <see cref="FindVideoView"/> so repeated
+    /// player/log/dispose accesses do not re-traverse the window's visual tree on every call.
+    /// Invalidated on <see cref="Window.Unloaded"/> when the ControlTemplate content may be rebuilt.
+    /// </summary>
+    private VideoView? _cachedVideoView;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="VideoPlayerWindow"/> class.
     /// </summary>
     public VideoPlayerWindow(ILogger? logger = null)
@@ -50,6 +57,9 @@ public partial class VideoPlayerWindow : Window, IPlayerSurface
         // is materialized, so subscribing at construction time leaves the handler unattached and
         // the window would not drag. MainWindow registers its handler the same way, after load.
         AddHandler(PointerPressedEvent, OnTitleBarPointerPressed, RoutingStrategies.Tunnel);
+        // Invalidate the cached VideoView when the window unloads; the ControlTemplate content can be
+        // rebuilt on reload, so the cached reference may no longer be the live one.
+        Unloaded += OnUnloaded;
     }
 
     /// <summary>
@@ -77,10 +87,9 @@ public partial class VideoPlayerWindow : Window, IPlayerSurface
         // assign immediately.
         if (view is not null)
         {
-            LogPlayerSurfaceState("before immediate player assignment", view);
             view.MediaPlayer = _coordinator?.MediaPlayer;
-            Avalonia.Threading.Dispatcher.UIThread.Post(() => LogPlayerSurfaceState("after immediate player assignment", view),
-                Avalonia.Threading.DispatcherPriority.Background);
+            // Pin the native LibVLC surface to the video area and raise it above Avalonia content.
+            RepositionNativeSurface(view);
         }
         else
         {
@@ -99,32 +108,22 @@ private void OnLoaded(object? sender, RoutedEventArgs e)
 {
     Loaded -= OnLoaded;
     var view = FindVideoView();
-    _logger.LogInformation("Loaded; VideoView found: {Found}. Assigning shared MediaPlayer.", view is not null);
 
-    // Airspace fix: the native LibVLC window is a separate floating Win32 window that renders
-    // above Avalonia content and captures input before routed events fire. If its screen
-    // rectangle extends above the window top (into the title-bar region), press there and the
-    // native host swallows them, so the window never drags. Reposition the native surface to sit
-    // exactly over the video area (Row 1) and raise it above Avalonia content.
+    // Assign the shared player after the window loads (so the native host exists), keeping the
+    // native LibVLC surface parented inside this window instead of floating separately.
     if (view is not null)
     {
-        LogPlayerSurfaceState("before loaded player assignment", view);
         view.MediaPlayer = _coordinator?.MediaPlayer;
-        Avalonia.Threading.Dispatcher.UIThread.Post(() => LogPlayerSurfaceState("after loaded player assignment", view),
-            Avalonia.Threading.DispatcherPriority.Background);
+        // Pin the native LibVLC surface to the video area and raise it above Avalonia content.
+        RepositionNativeSurface(view);
     }
 }
 
-private void LogPlayerSurfaceState(string stage, VideoView view)
-{
-    var hwnd = _coordinator?.MediaPlayer?.Hwnd ?? IntPtr.Zero;
-    _logger.LogInformation(
-        "Player surface {Stage}: windowPosition={WindowPosition}; windowBounds={WindowBounds}; videoBounds={VideoBounds}; videoPoint={VideoPoint}; playerHwnd=0x{Hwnd:X8}.",
-        stage, Position, Bounds, view.Bounds, view.TranslatePoint(new Point(0, 0), this), hwnd.ToInt64());
-
-    if (hwnd != IntPtr.Zero)
-        RepositionNativeSurface(view);
-}
+/// <summary>
+/// Invalidates the cached <see cref="VideoView"/> when the window unloads, since the
+/// ControlTemplate content can be rebuilt on reload and the cached reference may no longer be live.
+/// </summary>
+private void OnUnloaded(object? sender, RoutedEventArgs e) => _cachedVideoView = null;
 
 /// <summary>
 /// Aligns the native LibVLC window to the video area and raises it above Avalonia content so
@@ -136,18 +135,7 @@ private void RepositionNativeSurface(VideoView view)
 {
     var hwnd = _coordinator?.MediaPlayer?.Hwnd ?? IntPtr.Zero;
     if (hwnd == IntPtr.Zero)
-    {
-        _logger.LogDebug("RepositionNativeSurface; no native surface yet (Hwnd=Zero).");
         return;
-    }
-
-    // Report where the native LibVLC window actually is, so we can see whether its airspace covers
-    // the title bar (Row 0) and swallows presses there.
-    GetWindowRect(hwnd, out var nativeRect);
-    _logger.LogInformation(
-        "RepositionNativeSurface; nativeHwnd=0x{Hwnd:X8}; nativeScreenRect=(L={L},T={T},R={R},B={B}); w={W},h={H}.",
-        hwnd.ToInt32(), nativeRect.Left, nativeRect.Top, nativeRect.Right, nativeRect.Bottom,
-        nativeRect.Right - nativeRect.Left, nativeRect.Bottom - nativeRect.Top);
 
     // Translate the VideoView's window-relative bounds into screen coordinates, then pin the
     // native surface to that rectangle.
@@ -162,10 +150,6 @@ private void RepositionNativeSurface(VideoView view)
     var screenRight = this.Position.X + right;
     var screenBottom = this.Position.Y + bottom;
 
-    _logger.LogInformation(
-        "RepositionNativeSurface; videoScreenRect=(L={L},T={T},R={R},B={B}).",
-        screenLeft, screenTop, screenRight, screenBottom);
-
     SetWindowPos(hwnd, HWND_TOPMOST, screenLeft, screenTop,
         screenRight - screenLeft, screenBottom - screenTop, SWP_SHOWWINDOW);
 }
@@ -174,9 +158,15 @@ private void RepositionNativeSurface(VideoView view)
 /// Traverses the window's visual tree (which spans ControlTemplate namescopes) to locate the
 /// <see cref="VideoView"/>. <see cref="FindControl"/> searches only the current namescope and
 /// returns null for controls declared inside the window's ControlTemplate, so a tree walk is used.
+/// The first successful result is cached and reused until the window unloads.
 /// </summary>
 private VideoView? FindVideoView()
-    => this.GetSelfAndVisualDescendants().OfType<VideoView>().FirstOrDefault();
+{
+    if (_cachedVideoView is not null)
+        return _cachedVideoView;
+    _cachedVideoView = this.GetSelfAndVisualDescendants().OfType<VideoView>().FirstOrDefault();
+    return _cachedVideoView;
+}
 
     /// <inheritdoc/>
     public MediaPlayer? Player
@@ -316,7 +306,7 @@ private VideoView? FindVideoView()
     {
         // Design-time preview. The coordinator replaces this at runtime via SetViewModel; construct a
         // view model with a null coordinator so the VS designer does not touch the native LibVLC engine.
-        DataContext = new VideoPlayerViewModel(null!);
+        DataContext = new VideoPlayerViewModel(null);
     }
 [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
 private static extern bool SetWindowPos(IntPtr hwnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
@@ -326,10 +316,20 @@ private static extern bool GetWindowRect(IntPtr hwnd, out RECT lpRect);
 
 private struct RECT
 {
+    // Written by GetWindowRect via the [Out] marshaller, so the compiler's "never assigned"
+    // warning is expected; initialize to zero to silence it.
     public int Left;
     public int Top;
     public int Right;
     public int Bottom;
+
+    public RECT(int left, int top, int right, int bottom)
+    {
+        Left = left;
+        Top = top;
+        Right = right;
+        Bottom = bottom;
+    }
 }
 
 private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);

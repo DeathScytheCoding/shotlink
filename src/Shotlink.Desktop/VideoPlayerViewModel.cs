@@ -14,7 +14,7 @@ namespace Shotlink.Desktop;
 /// </summary>
 public partial class VideoPlayerViewModel : ObservableObject
 {
-    private readonly VideoPlayerCoordinator _coordinator;
+    private readonly VideoPlayerCoordinator? _coordinator;
     private float _playbackPosition;
 
     /// <summary>
@@ -26,8 +26,12 @@ public partial class VideoPlayerViewModel : ObservableObject
     /// <summary>
     /// Initializes a new instance of the <see cref="VideoPlayerViewModel"/> class bound to the owning
     /// <see cref="VideoPlayerCoordinator"/>.
+    ///
+    /// The coordinator is accepted as nullable so the design-time preview can construct the view model
+    /// without a live coordinator (which owns a native LibVLC engine and cannot run in the designer).
+    /// Every coordinator call is guarded, so a design-time instance is a fully inert stub.
     /// </summary>
-    public VideoPlayerViewModel(VideoPlayerCoordinator coordinator)
+    public VideoPlayerViewModel(VideoPlayerCoordinator? coordinator)
     {
         _coordinator = coordinator;
     }
@@ -80,7 +84,7 @@ public partial class VideoPlayerViewModel : ObservableObject
             _playbackPosition = value;
             OnPropertyChanged();
             if (!_isCoordinatorUpdating)
-                _coordinator.Seek(value);
+                _coordinator?.Seek(value);
         }
     }
 
@@ -110,7 +114,7 @@ public partial class VideoPlayerViewModel : ObservableObject
     [ObservableProperty]
     private float _volume = 1f;
 
-    partial void OnVolumeChanged(float value) => _coordinator.Volume = value;
+    partial void OnVolumeChanged(float value) => _coordinator?.Volume = value;
 
     /// <summary>
     /// Initializes the volume/mute state from the shared player. Called once when the window opens
@@ -118,24 +122,24 @@ public partial class VideoPlayerViewModel : ObservableObject
     /// </summary>
     public void SyncVolume()
     {
-        Volume = _coordinator.Volume;
+        Volume = _coordinator?.Volume ?? 1f;
         OnPropertyChanged(nameof(MuteGlyph));
     }
 
     /// <summary>Resumes playback.</summary>
     [RelayCommand]
-    private void Play() => _coordinator.Play();
+    private void Play() => _coordinator?.Play();
 
     /// <summary>Pauses playback.</summary>
     [RelayCommand]
-    private void Pause() => _coordinator.Pause();
+    private void Pause() => _coordinator?.Pause();
 
     /// <summary>Stops playback and resets the scrubber; does not clear the media.</summary>
     [RelayCommand]
-    private void Stop() => _coordinator.Stop();
+    private void Stop() => _coordinator?.Stop();
 
     /// <summary>Seeks the scrubber to the given 0–1 position.</summary>
-    public void SetPosition(float position) => _coordinator.Seek(position);
+    public void SetPosition(float position) => _coordinator?.Seek(position);
 
     /// <summary>
     /// Gets or sets a value indicating whether audio is muted. Drives the mute toggle button glyph.
@@ -147,7 +151,7 @@ public partial class VideoPlayerViewModel : ObservableObject
     /// <summary>The glyph shown on the mute button: muted or unmuted.</summary>
     public string MuteGlyph => IsMuted ? "🔇" : "🔊";
 
-    partial void OnIsMutedChanged(bool value) => _coordinator.SetMute(value);
+    partial void OnIsMutedChanged(bool value) => _coordinator?.SetMute(value);
 
     /// <summary>Toggles mute on the shared <see cref="LibVLCSharp.Shared.MediaPlayer"/>.</summary>
     [RelayCommand]

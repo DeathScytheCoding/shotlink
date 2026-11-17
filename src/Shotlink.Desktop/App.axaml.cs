@@ -155,7 +155,11 @@ public partial class App : Application
             {
                 playerCoordinator.Close();
                 vm.Dispose();
+                // Dispose() completes Close()'s fire-and-forget dispose before re-disposing, avoiding
+                // a double-dispose race on the shared player. Await the resulting task so the process
+                // does not tear down while it is still in flight.
                 playerCoordinator.Dispose();
+                playerCoordinator.DisposeTask.Wait();
             };
             mainWindow.Show();
             // Start only after the framework initialization callback has returned. Blocking
