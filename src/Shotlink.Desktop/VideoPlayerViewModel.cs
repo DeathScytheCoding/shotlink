@@ -1,6 +1,7 @@
 using System;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Shotlink.Core.VideoPreview;
 
 namespace Shotlink.Desktop;
 
@@ -11,6 +12,10 @@ namespace Shotlink.Desktop;
 ///
 /// The window is a "dumb host": <see cref="VideoPlayerWindow"/> sets its <c>VideoView.Player</c> from the
 /// coordinator, and this view model mirrors playback state so controls stay in sync.
+///
+/// The transport enable flags (Play / Pause / Stop) are owned by the UI-agnostic
+/// <see cref="TransportEnableState"/> in Core, so the enable rules stay shared with the coordinator's
+/// playback decisions and testable without a native LibVLC/Avalonia host.
 /// </summary>
 public partial class VideoPlayerViewModel : ObservableObject
 {
@@ -24,6 +29,12 @@ public partial class VideoPlayerViewModel : ObservableObject
     private bool _isCoordinatorUpdating;
 
     /// <summary>
+    /// The UI-agnostic transport enable state. Lives in Core so the enable rules are shared with tests
+    /// and cannot drift from the coordinator's playback decisions.
+    /// </summary>
+    private readonly TransportEnableState _transport;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="VideoPlayerViewModel"/> class bound to the owning
     /// <see cref="VideoPlayerCoordinator"/>.
     ///
@@ -34,6 +45,20 @@ public partial class VideoPlayerViewModel : ObservableObject
     public VideoPlayerViewModel(VideoPlayerCoordinator? coordinator)
     {
         _coordinator = coordinator;
+        _transport = new TransportEnableState(hasMedia: false, isPlaying: false, isStopped: true, position: 0f);
+
+        // Re-evaluate the bound enable flags whenever the shared state changes. Subscribe to both the
+        // media/position events and the playing event so every transition (load, play, pause, stop,
+        // position) re-evaluates CanPlay / CanPause / CanStop / CanMute.
+        void RefreshEnableFlags()
+        {
+            OnPropertyChanged(nameof(CanPlay));
+            OnPropertyChanged(nameof(CanPause));
+            OnPropertyChanged(nameof(CanStop));
+            OnPropertyChanged(nameof(CanMute));
+        }
+        _transport.HasMediaChanged += (_, _) => RefreshEnableFlags();
+        _transport.IsPlayingChanged += (_, _) => RefreshEnableFlags();
     }
 
     /// <summary>
@@ -47,9 +72,6 @@ public partial class VideoPlayerViewModel : ObservableObject
     /// visibility and transport enablement (FR-10).
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanPlay))]
-    [NotifyPropertyChangedFor(nameof(CanPause))]
-    [NotifyPropertyChangedFor(nameof(CanStop))]
     private bool _hasMedia;
 
     /// <summary>
@@ -57,16 +79,14 @@ public partial class VideoPlayerViewModel : ObservableObject
     /// When playback begins, the stopped state is cleared (playing implies not-stopped).
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanPlay))]
-    [NotifyPropertyChangedFor(nameof(CanPause))]
     private bool _isPlaying;
 
     /// <summary>
     /// Gets or sets a value indicating whether playback is in the stopped state (after Stop, end-of-media,
-    /// or clear). Drives Stop enablement (FR-10): Stop is disabled while stopped.
+    /// or clear). It drives Stop enablement alongside position (FR-10): Stop is disabled at the very
+    /// beginning (position 0, not playing) and while stopped.
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanStop))]
     private bool _isStopped;
 
     /// <summary>
@@ -92,19 +112,28 @@ public partial class VideoPlayerViewModel : ObservableObject
     /// Gets a value indicating whether Play can run. False when no media is loaded or when playback is
     /// already running, so the UI never invites a redundant Play (FR-10).
     /// </summary>
-    public bool CanPlay => HasMedia && !IsPlaying;
+    public bool CanPlay => _transport.CanPlay;
 
     /// <summary>
-    /// Gets a value indicating whether Pause can run. False when no media is loaded or when playback is
-    /// not running, so the UI never invites a redundant Pause (FR-10).
+    /// Gets a value indicating whether Pause can run. Disabled when no media is loaded or when playback
+    /// is not running, so the UI never invites a redundant Pause (FR-10).
     /// </summary>
-    public bool CanPause => HasMedia && IsPlaying;
+    public bool CanPause => _transport.CanPause;
 
     /// <summary>
-    /// Gets a value indicating whether Stop can run. False when no media is loaded or when playback is
-    /// already stopped, so the UI never invites a redundant Stop (FR-10).
+    /// Gets a value indicating whether Stop can run. Disabled when no media is loaded, when playback is
+    /// at the very beginning (position 0 and not playing), or after Stop/end-of-media, so the UI never
+    /// invites a redundant Stop (FR-10).
     /// </summary>
-    public bool CanStop => HasMedia && !IsStopped;
+    public bool CanStop => _transport.CanStop;
+
+    /// <summary>
+    /// Gets a value indicating whether Mute can run. Enabled whenever media is loaded and disabled only
+    /// when nothing is loaded, so Mute is always available once a clip is loaded.
+    /// </summary>
+    public bool CanMute => _transport.CanMute;
+
+    partial void OnHasMediaChanged(bool value) => _transport.HasMedia = value;
 
     /// <summary>
     /// The current volume as a 0–1 fraction, mirrored onto the shared
@@ -145,7 +174,6 @@ public partial class VideoPlayerViewModel : ObservableObject
     /// Gets or sets a value indicating whether audio is muted. Drives the mute toggle button glyph.
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(MuteGlyph))]
     private bool _isMuted;
 
     /// <summary>The glyph shown on the mute button: muted or unmuted.</summary>
@@ -159,26 +187,32 @@ public partial class VideoPlayerViewModel : ObservableObject
 
     /// <summary>
     /// Reflects a playback-state change from the coordinator. When playback begins, the stopped state is
-    /// cleared (playing implies not-stopped).
+    /// cleared (playing implies not-stopped). The shared <see cref="TransportEnableState"/> re-evaluates
+    /// the transport enable flags on each change.
     /// </summary>
     public void SetPlaying(bool isPlaying)
     {
         IsPlaying = isPlaying;
-        if (isPlaying)
-            IsStopped = false;
+        _transport.SetPlaying(isPlaying);
     }
 
     /// <summary>
     /// Reflects a stopped-state change from the coordinator. While stopped, the Stop control is disabled
     /// (FR-10).
     /// </summary>
-    public void SetStopped(bool isStopped) => IsStopped = isStopped;
+    public void SetStopped(bool isStopped)
+    {
+        IsStopped = isStopped;
+        _transport.SetStopped(isStopped);
+    }
 
     /// <summary>
-    /// Updates the scrubber to reflect playback progress without triggering a seek.
+    /// Updates the scrubber to reflect playback progress without triggering a seek. Also feeds the
+    /// position to <see cref="TransportEnableState"/> so Stop/Play enablement re-evaluates.
     /// </summary>
     public void UpdatePlaybackPosition(float position)
     {
+        _transport.SetPosition(position);
         _isCoordinatorUpdating = true;
         PlaybackPosition = position;
         _isCoordinatorUpdating = false;

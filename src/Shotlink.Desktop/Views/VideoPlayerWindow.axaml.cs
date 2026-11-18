@@ -10,7 +10,6 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.VisualTree;
-using LibVLCSharp.Avalonia;
 using LibVLCSharp.Shared;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -21,10 +20,15 @@ namespace Shotlink.Desktop.Views;
 /// <summary>
 /// Standalone, modeless video preview window (FR-9). A "dumb host": the
 /// <see cref="VideoPlayerCoordinator"/> owns the shared <see cref="LibVLCSharp.Shared.MediaPlayer"/>
-/// and hands it to <see cref="VideoView"/> via <see cref="SetViewModel"/>; this window never constructs
+/// and hands it to <see cref="EmbeddedVideoView"/> via <see cref="SetViewModel"/>; this window never constructs
 /// or disposes the player. Closing the window posts <see cref="VideoPlayerCoordinator.Close"/> so the
 /// coordinator disposes its resources and re-syncs <c>IsPlayerOpen</c> to the View > Player checkmark
 /// (FR-2).
+///
+/// The LibVLC render window is embedded inside this window via <see cref="EmbeddedVideoView"/> (an
+/// <see cref="Avalonia.Controls.NativeControlHost"/> subclass), so it is a genuine child of the Avalonia
+/// surface and does not float as a separate <c>vlc (Direct3D11 output)</c> window. The obsolete Win32
+/// <c>SetWindowPos</c> reposition mitigation that pinned a floating window to the video area is removed.
 /// </summary>
 public partial class VideoPlayerWindow : Window, IPlayerSurface
 {
@@ -36,11 +40,11 @@ public partial class VideoPlayerWindow : Window, IPlayerSurface
     private bool _closingFromCoordinator;
 
     /// <summary>
-    /// Caches the <see cref="VideoView"/> located by <see cref="FindVideoView"/> so repeated
+    /// Caches the <see cref="EmbeddedVideoView"/> located by <see cref="FindVideoView"/> so repeated
     /// player/log/dispose accesses do not re-traverse the window's visual tree on every call.
     /// Invalidated on <see cref="Window.Unloaded"/> when the ControlTemplate content may be rebuilt.
     /// </summary>
-    private VideoView? _cachedVideoView;
+    private EmbeddedVideoView? _cachedVideoView;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="VideoPlayerWindow"/> class.
@@ -57,15 +61,15 @@ public partial class VideoPlayerWindow : Window, IPlayerSurface
         // is materialized, so subscribing at construction time leaves the handler unattached and
         // the window would not drag. MainWindow registers its handler the same way, after load.
         AddHandler(PointerPressedEvent, OnTitleBarPointerPressed, RoutingStrategies.Tunnel);
-        // Invalidate the cached VideoView when the window unloads; the ControlTemplate content can be
+        // Invalidate the cached EmbeddedVideoView when the window unloads; the ControlTemplate content can be
         // rebuilt on reload, so the cached reference may no longer be the live one.
         Unloaded += OnUnloaded;
     }
 
     /// <summary>
     /// Binds this window to the view model and coordinator. The coordinator's shared
-    /// <see cref="LibVLCSharp.Shared.MediaPlayer"/> is surfaced on <see cref="VideoView"/> so the window
-    /// renders it, and the <see cref="Closed"/> event is wired to the coordinator's
+    /// <see cref="LibVLCSharp.Shared.MediaPlayer"/> is surfaced on <see cref="EmbeddedVideoView"/> so the window
+    /// renders it. The <see cref="Closed"/> event is wired to the coordinator's
     /// <see cref="VideoPlayerCoordinator.Close"/>.
     /// </summary>
     public void SetViewModel(VideoPlayerViewModel viewModel, VideoPlayerCoordinator coordinator)
@@ -74,99 +78,45 @@ public partial class VideoPlayerWindow : Window, IPlayerSurface
         _coordinator = coordinator;
         DataContext = viewModel;
 
-        // The coordinator owns the shared player; the surface only receives it for rendering.
-        // VideoView lives inside the Window.Template ControlTemplate, so FindControl (which searches
-        // the current namescope) cannot reach it — it returns null. Resolve it by traversing the
-        // visual tree, which spans namescopes.
-        var view = IsLoaded ? FindVideoView() : null;
-
-        // LibVLCSharp sets MediaPlayer.Hwnd = the VideoView's native host handle only when that host
-        // exists (attached + initialized). If MediaPlayer is assigned before the host exists, libvlc
-        // renders into its own top-level "vlc (Direct3D11 output)" window and the video floats. Assign
-        // the player after the window is loaded (so the native host exists); if it is already loaded,
-        // assign immediately.
-        if (view is not null)
-        {
-            view.MediaPlayer = _coordinator?.MediaPlayer;
-            // Pin the native LibVLC surface to the video area and raise it above Avalonia content.
-            RepositionNativeSurface(view);
-        }
-        else
-        {
-            Loaded += OnLoaded;
-        }
+        // EmbeddedVideoView attaches the LibVLC render window to the Avalonia-allocated native handle
+        // when the control first attaches to the visual tree, so assigning the player here (or once
+        // loaded) embeds it as a child of this window without any manual repositioning. Defer to Load
+        // so the EmbeddedVideoView reference is actually in the tree.
+        Loaded += OnLoaded;
 
         Closed += OnClosed;
     }
 
-/// <summary>
-/// Assigns the coordinator's shared <see cref="LibVLCSharp.Shared.MediaPlayer"/> to the
-/// <c>VideoView</c> once the window (and its native rendering host) is loaded, so the native
-/// surface is parented inside this window instead of floating separately.
-/// </summary>
-private void OnLoaded(object? sender, RoutedEventArgs e)
-{
-    Loaded -= OnLoaded;
-    var view = FindVideoView();
-
-    // Assign the shared player after the window loads (so the native host exists), keeping the
-    // native LibVLC surface parented inside this window instead of floating separately.
-    if (view is not null)
+    /// <summary>
+    /// Assigns the coordinator's shared <see cref="LibVLCSharp.Shared.MediaPlayer"/> to the
+    /// <see cref="EmbeddedVideoView"/> once the window (and its native rendering host) is loaded, so the
+    /// LibVLC render window is embedded inside this window as a child of the Avalonia surface.
+    /// </summary>
+    private void OnLoaded(object? sender, RoutedEventArgs e)
     {
-        view.MediaPlayer = _coordinator?.MediaPlayer;
-        // Pin the native LibVLC surface to the video area and raise it above Avalonia content.
-        RepositionNativeSurface(view);
+        Loaded -= OnLoaded;
+        FindVideoView()?.MediaPlayer = _coordinator?.MediaPlayer;
     }
-}
 
-/// <summary>
-/// Invalidates the cached <see cref="VideoView"/> when the window unloads, since the
-/// ControlTemplate content can be rebuilt on reload and the cached reference may no longer be live.
-/// </summary>
-private void OnUnloaded(object? sender, RoutedEventArgs e) => _cachedVideoView = null;
+    /// <summary>
+    /// Invalidates the cached <see cref="EmbeddedVideoView"/> when the window unloads, since the
+    /// ControlTemplate content can be rebuilt on reload and the cached reference may no longer be live.
+    /// </summary>
+    private void OnUnloaded(object? sender, RoutedEventArgs e) => _cachedVideoView = null;
 
-/// <summary>
-/// Aligns the native LibVLC window to the video area and raises it above Avalonia content so
-/// the title bar stays drag-able. The native LibVLC window is a separate floating Win32 window
-/// that renders above Avalonia content; when its screen rectangle drifts above the window top
-/// it covers the title bar and swallows presses there, so the window never drags.
-/// </summary>
-private void RepositionNativeSurface(VideoView view)
-{
-    var hwnd = _coordinator?.MediaPlayer?.Hwnd ?? IntPtr.Zero;
-    if (hwnd == IntPtr.Zero)
-        return;
-
-    // Translate the VideoView's window-relative bounds into screen coordinates, then pin the
-    // native surface to that rectangle.
-    var topLeft = view.TranslatePoint(new Point(0, 0), this);
-    var bottomRight = view.TranslatePoint(new Point(view.Bounds.Width, view.Bounds.Height), this);
-    var left = (int)(topLeft?.X ?? 0);
-    var top = (int)(topLeft?.Y ?? 0);
-    var right = (int)(bottomRight?.X ?? left);
-    var bottom = (int)(bottomRight?.Y ?? top);
-    var screenLeft = this.Position.X + left;
-    var screenTop = this.Position.Y + top;
-    var screenRight = this.Position.X + right;
-    var screenBottom = this.Position.Y + bottom;
-
-    SetWindowPos(hwnd, HWND_TOPMOST, screenLeft, screenTop,
-        screenRight - screenLeft, screenBottom - screenTop, SWP_SHOWWINDOW);
-}
-
-/// <summary>
-/// Traverses the window's visual tree (which spans ControlTemplate namescopes) to locate the
-/// <see cref="VideoView"/>. <see cref="FindControl"/> searches only the current namescope and
-/// returns null for controls declared inside the window's ControlTemplate, so a tree walk is used.
-/// The first successful result is cached and reused until the window unloads.
-/// </summary>
-private VideoView? FindVideoView()
-{
-    if (_cachedVideoView is not null)
+    /// <summary>
+    /// Traverses the window's visual tree (which spans ControlTemplate namescopes) to locate the
+    /// <see cref="EmbeddedVideoView"/>. <see cref="FindControl"/> searches only the current namescope and
+    /// returns null for controls declared inside the window's ControlTemplate, so a tree walk is used.
+    /// The first successful result is cached and reused until the window unloads.
+    /// </summary>
+    private EmbeddedVideoView? FindVideoView()
+    {
+        if (_cachedVideoView is not null)
+            return _cachedVideoView;
+        _cachedVideoView = this.GetSelfAndVisualDescendants().OfType<EmbeddedVideoView>().FirstOrDefault();
         return _cachedVideoView;
-    _cachedVideoView = this.GetSelfAndVisualDescendants().OfType<VideoView>().FirstOrDefault();
-    return _cachedVideoView;
-}
+    }
 
     /// <inheritdoc/>
     public MediaPlayer? Player
@@ -174,13 +124,15 @@ private VideoView? FindVideoView()
         get
         {
             var view = FindVideoView();
-            _logger.LogDebug("Player.get; VideoView={Found}.", view is not null);
+            _logger.LogDebug("Player.get; EmbeddedVideoView={Found}.", view is not null);
             return view?.MediaPlayer;
         }
         set
         {
             var view = FindVideoView();
-            _logger.LogDebug("Player.set={Value}; VideoView={Found}.", value is not null, view is not null);
+            _logger.LogDebug("Player.set={Value}; EmbeddedVideoView={Found}.", value is not null, view is not null);
+            // EmbeddedVideoView detaches the player from its native host when set to null, so the
+            // coordinator can dispose it cleanly after this.
             view?.MediaPlayer = value;
         }
     }
@@ -189,7 +141,7 @@ private VideoView? FindVideoView()
     {
         Closed -= OnClosed;
         var view = FindVideoView();
-        _logger.LogDebug("OnClosed; VideoView={Found}; closingFromCoordinator={Guard}.", view is not null, _closingFromCoordinator);
+        _logger.LogDebug("OnClosed; EmbeddedVideoView={Found}; closingFromCoordinator={Guard}.", view is not null, _closingFromCoordinator);
         // Releasing the player from the surface lets the coordinator fully dispose it on Close.
         view?.MediaPlayer = null;
 
@@ -308,30 +260,4 @@ private VideoView? FindVideoView()
         // view model with a null coordinator so the VS designer does not touch the native LibVLC engine.
         DataContext = new VideoPlayerViewModel(null);
     }
-[System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
-private static extern bool SetWindowPos(IntPtr hwnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
-
-[System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
-private static extern bool GetWindowRect(IntPtr hwnd, out RECT lpRect);
-
-private struct RECT
-{
-    // Written by GetWindowRect via the [Out] marshaller, so the compiler's "never assigned"
-    // warning is expected; initialize to zero to silence it.
-    public int Left;
-    public int Top;
-    public int Right;
-    public int Bottom;
-
-    public RECT(int left, int top, int right, int bottom)
-    {
-        Left = left;
-        Top = top;
-        Right = right;
-        Bottom = bottom;
-    }
-}
-
-private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
-private const uint SWP_SHOWWINDOW = 0x0040;
 }

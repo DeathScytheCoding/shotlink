@@ -10,12 +10,14 @@ public sealed class FileLogger : ILogger
     private readonly string _categoryName;
     private readonly string _logFilePath;
     private readonly object _gate;
+    private readonly LogLevel _minimumLevel;
 
-    internal FileLogger(string categoryName, string logFilePath, object gate)
+    internal FileLogger(string categoryName, string logFilePath, object gate, LogLevel minimumLevel = LogLevel.Information)
     {
         _categoryName = categoryName;
         _logFilePath = logFilePath;
         _gate = gate;
+        _minimumLevel = minimumLevel;
     }
 
     /// <inheritdoc />
@@ -42,7 +44,7 @@ public sealed class FileLogger : ILogger
     }
 
     /// <inheritdoc />
-    public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Information;
+    public bool IsEnabled(LogLevel logLevel) => logLevel >= _minimumLevel;
 
     /// <inheritdoc />
     public void Log<TState>(

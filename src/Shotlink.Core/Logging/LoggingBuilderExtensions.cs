@@ -31,11 +31,32 @@ public static class LoggingBuilderExtensions
     /// in a <c>logs</c> folder next to the executable.
     /// </param>
     /// <returns>The same <paramref name="builder"/> instance for chaining.</returns>
-    public static ILoggingBuilder AddFileLogger(this ILoggingBuilder builder, string? logFilePath = null)
+    public static ILoggingBuilder AddFileLogger(
+        this ILoggingBuilder builder,
+        string? logFilePath = null,
+        LogLevel minimumLevel = LogLevel.Information)
     {
         logFilePath ??= DefaultLogFilePath();
-        builder.AddProvider(new FileLoggerProvider(logFilePath));
+        builder.AddProvider(new FileLoggerProvider(logFilePath, minimumLevel));
         return builder;
+    }
+
+    /// <summary>
+    /// Parses a user-supplied log-level flag (for example <c>--log-level warning</c>) into a
+    /// <see cref="LogLevel"/>. Parsing is case-insensitive and tolerant of surrounding whitespace.
+    /// </summary>
+    /// <param name="value">The flag value. When <c>null</c> or blank, <see cref="LogLevel.Information"/>
+    /// is returned so the default verbosity is preserved.</param>
+    /// <returns>The parsed <see cref="LogLevel"/>, or <see cref="LogLevel.Information"/> when the
+    /// value is missing or cannot be recognized.</returns>
+    public static LogLevel ParseLogLevel(string? value)
+    {
+        if (!string.IsNullOrWhiteSpace(value) && Enum.TryParse(value, true, out LogLevel level))
+        {
+            return level;
+        }
+
+        return LogLevel.Information;
     }
 
     /// <summary>

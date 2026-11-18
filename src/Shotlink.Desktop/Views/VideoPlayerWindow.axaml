@@ -1,7 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:Shotlink.Desktop"
-        xmlns:vlc="clr-namespace:LibVLCSharp.Avalonia;assembly=LibVLCSharp.Avalonia"
+        xmlns:local="clr-namespace:Shotlink.Desktop"
         xmlns:chrome="using:Avalonia.Controls.Chrome"
         x:Class="Shotlink.Desktop.Views.VideoPlayerWindow"
         x:DataType="vm:VideoPlayerViewModel"
@@ -79,11 +79,11 @@
 
                     <!-- Video surface + empty state -->
                     <Grid Grid.Row="1" Margin="0">
-                        <!-- VideoView fills the grid cell; it owns its native host background. -->
-                        <!-- IsHitTestVisible="False" lets pointer presses over the title region
-                             reach the window's drag handler instead of being captured by the LibVLC
-                             native surface, which otherwise swallows them. -->
-                        <vlc:VideoView x:Name="VideoView" IsHitTestVisible="False"/>
+                        <!-- EmbeddedVideoView embeds the LibVLC render window as a child of the
+                             Avalonia surface (no floating "vlc (Direct3D11 output)" window).
+                             IsHitTestVisible="False" lets pointer presses over the title region
+                             reach the window's drag handler rather than the native video surface. -->
+                        <local:EmbeddedVideoView x:Name="VideoView" IsHitTestVisible="False"/>
                         <Border VerticalAlignment="Center"
                                 HorizontalAlignment="Center">
                             <TextBlock x:Name="EmptyStateText"
@@ -181,6 +181,7 @@
                                          Width="40" Height="40"
                                          Background="Transparent"
                                          BorderThickness="0"
+                                         IsEnabled="{Binding CanMute}"
                                          AutomationProperties.Name="Mute"
                                          Command="{Binding ToggleMuteCommand}">
                                     <Button.Content><TextBlock Text="{Binding MuteGlyph}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource OnGlassTextBrush}"/></Button.Content>

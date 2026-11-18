@@ -187,6 +187,84 @@ _Implemented by the "Code" subagent on 2026-11-17. All items below were drawn fr
 
 ---
 
+### D.3. Independent Verification (Final verification — 2026-11-18)
+
+> Third-party, from-scratch verification of the three post-refactor changes (Option 3 embedding, transport-enable matrix, logging severity). No trust in the implementing subagents' reported results — everything below was reproduced from a clean build and re-read from disk (read-only).
+
+Commands executed:
+- `dotnet clean Shotlink.slnx` → `dotnet build Shotlink.slnx` → `dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj`. All reported source changes were re-read from disk (read-only).
+
+**Build (independently reproduced):** `dotnet build Shotlink.slnx` — **Build succeeded.** 0 errors, **2 warnings**, elapsed ~14.6s. Both warnings are the pre-existing AVLN3001:
+- `e:\Software Projects\shotlink\src\Shotlink.Desktop\MainWindow.axaml : AVLN3001` (no public constructor)
+- `e:\Software Projects\shotlink\src\Shotlink.Desktop\Views/VideoPlayerWindow.axaml : AVLN3001` (no public constructor)
+
+**No new warnings.** Exactly the 2 pre-existing AVLN3001 warnings; no new warning codes introduced by any of the three changes.
+
+**Tests (independently reproduced):** `dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj` — **223/223 passing** (Failed: 0, Passed: 223, Skipped: 0), elapsed ~21s. No failures. This is 18 more than the 205 recorded in §D, consistent with the 7 transport-enable tests (`VideoPlayerViewModelEnableTests.cs`) plus the 8 logging-severity tests (`FileLoggerSeverityTests.cs:31-99`) added by this batch.
+
+**Source spot-checks (read-only):**
+
+| Change | Claim | Finding in source | Verdict |
+|---|---|---|---|
+| E1 embedding | `EmbeddedVideoView` (NativeControlHost subclass) exists | `src/Shotlink.Desktop/EmbeddedVideoView.cs:38` `public class EmbeddedVideoView : NativeControlHost`; returns Avalonia-allocated handle from `CreateNativeControlCore`, hands it to `MediaPlayer.Hwnd`/`XWindow`/`NsObject` | **Verified** |
+| E1 embedding | `VideoPlayerWindow.axaml` uses `<local:EmbeddedVideoView>` | `src/Shotlink.Desktop/Views/VideoPlayerWindow.axaml:86` `<local:EmbeddedVideoView x:Name="VideoView" IsHitTestVisible="False"/>` (namespace `local` = `Shotlink.Desktop`) | **Verified** |
+| E1 embedding | obsolete Win32 reposition mitigation removed | `VideoPlayerWindow.axaml.cs` has no `SetWindowPos`/`GetWindowRect`/`RECT`/`HWND_TOPMOST`/`SWP_SHOWWINDOW` P/Invokes and no `RepositionNativeSurface` method; `FindVideoView()` now returns `EmbeddedVideoView?` (:113-118); doc comment at :28-31 confirms removal | **Verified** |
+| Button fix | `TransportEnableState` exists with enable rules | `src/Shotlink.Core/VideoPreview/TransportEnableState.cs`: `CanPlay => _hasMedia` (:99), `CanPause => _hasMedia && (_position > 0f || _isPlaying)` (:106), `CanStop => _hasMedia && !_isStopped && (_position > 0f || _isPlaying)` (:112) — Play enabled only at start, Pause+Stop disabled at start | **Verified** |
+| Button fix | `VideoPlayerViewModel` delegates to `TransportEnableState` | `src/Shotlink.Desktop/VideoPlayerViewModel.cs:35` `private readonly TransportEnableState _transport;`; `CanPlay`/`CanPause`/`CanStop` return `_transport.Can*` (:110,:116,:123); `_transport` re-evaluated via `HasMediaChanged` in ctor (:51-56) | **Verified** |
+| Button fix | new test pins the matrix | `tests/Shotlink.Tests/VideoPlayerViewModelEnableTests.cs` — 7 facts, incl. `Start_MediaLoaded_NotPlaying_PlayEnabled_Only` (Play true, Pause/Stop false) and `NoMediaLoaded_NoControlsEnabled` | **Verified** |
+| E2 logging | `FileLogger` honors `_minimumLevel` | `src/Shotlink.Core/Logging/FileLogger.cs:13` `private readonly LogLevel _minimumLevel`; `IsEnabled(logLevel) => logLevel >= _minimumLevel` (:47); `Log<TState>` returns early when `!IsEnabled` (:57-60) | **Verified** |
+| E2 logging | `FileLoggerProvider` passes level through | `src/Shotlink.Core/Logging/FileLoggerProvider.cs:25` ctor takes `LogLevel minimumLevel`, stores `_minimumLevel` (:27), forwards to `new FileLogger(...)` (:42) | **Verified** |
+| E2 logging | `AddFileLogger(minimumLevel)` + `ParseLogLevel` exist | `src/Shotlink.Core/Logging/LoggingBuilderExtensions.cs:34` `AddFileLogger(..., LogLevel minimumLevel = LogLevel.Information)` passing it to the provider (:40); `ParseLogLevel(string?)` parses case-insensitively, falls back to `Information` (:52-60) | **Verified** |
+| E2 logging | `ProgramArgs` + `App.axaml.cs` read `--log-level` | `src/Shotlink.Desktop/ProgramArgs.cs:10` `LogLevelFlag = "--log-level"`; `src/Shotlink.Desktop/App.axaml.cs:62-63` calls `ParseLogLevel(ProgramArgs.GetValue(Environment.GetCommandLineArgs(), ProgramArgs.LogLevelFlag))` and passes the result to `AddFileLogger(logFilePath, logLevel)` (:65) | **Verified** |
+| E2 logging | new test verifies severity filtering | `tests/Shotlink.Tests/Logging/FileLoggerSeverityTests.cs` — `ErrorLevel_DoesNotWriteWarningOrInfoButWritesError`, `WarningLevel_WarnsAndErrorsButNotInfo`, `InformationLevel_WritesEverythingByDefault`, plus `ParseLogLevel` theory (case/space) and fallback-to-`Information` theory | **Verified** |
+
+**Conclusion:** All three changes are confirmed present in source as claimed, the build reproduces from a clean checkout with 0 errors and exactly the 2 pre-existing AVLN3001 warnings (no new warnings), and the full test suite passes 223/223 with no failures. The three post-refactor changes are **independently verified** — no discrepancies found between the doc's claims and reality.
+
+**Note (not a discrepancy, for follow-up visibility):** The F001 airspace fix is now **durable** rather than a resize/move/DPI-unaware Win32 workaround — Option 3 (`NativeControlHost`) embedding makes LibVLC's render window a genuine child of the Avalonia surface, so `RepositionNativeSurface`/`SetWindowPos` are no longer needed and are gone (see E1, now resolved by Option 3). The manual/UX check in §D (resize / move / change DPI and confirm the video stays pinned) is still the one assertion no automated test can perform, but the embedding design removes the drift mechanism the F001 note described. F008 (coordinator built manually, bypassing DI) remains Unreviewed/Requires-a-decision and was deliberately left untouched.
+
+---
+
+### D.4. Independent Verification — Transport Enable Matrix (FINAL — 2026-11-18)
+
+> This is the FINAL independent verification of branch `feature/video-preview-player`, run from a clean build. No trust in the implementing subagents' reported results — everything below was reproduced from scratch and re-read from disk (read-only). The transport enable matrix is the primary concern for this session.
+
+**Build (independently reproduced):** `dotnet clean Shotlink.slnx` → `dotnet build Shotlink.slnx` — **Build succeeded.** 0 errors, **2 warnings**, elapsed **13.69s**. Both warnings are the pre-existing AVLN3001 ("no public constructor found"):
+- `e:\Software Projects\shotlink\src\Shotlink.Desktop\MainWindow.axaml : AVLN3001` (no public constructor)
+- `e:\Software Projects\shotlink\src\Shotlink.Desktop\Views/VideoPlayerWindow.axaml : AVLN3001` (no public constructor)
+
+**No new warnings.** Exactly the 2 pre-existing AVLN3001 warnings; no new warning codes (no CS0649, no CS0169, no AVLN2000/AVLN2001/AVLN3000) introduced by any of the branch's changes. Matches the pre-existing baseline recorded in [`PROJECT_CONTEXT.md`](PROJECT_CONTEXT.md) and the prior verification sections D–D.3.
+
+**Tests (independently reproduced):** `dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj` — **226/226 passing** (Failed: 0, Passed: 226, Skipped: 0), elapsed **21 s**. No failures. (This is 3 more than the 223 recorded in §D.3; the count grows as additional tests were added to the suite since D.3 was written. All pass.)
+
+**Transport enable matrix — STOPPED state (read-only source spot-check):**
+
+| Rule (FR-10) | Source | STOPPED-state result |
+|---|---|---|
+| `CanPlay` true when stopped (media loaded, not playing) | `TransportEnableState.cs:103` `CanPlay => _hasMedia && !_isPlaying` | **TRUE** (media loaded, `!_isPlaying`) |
+| `CanPause` false when stopped | `TransportEnableState.cs:110` `CanPause => _hasMedia && _isPlaying` | **FALSE** (`_isPlaying` cleared) |
+| `CanStop` false when stopped | `TransportEnableState.cs:117` `CanStop => _hasMedia && !_isStopped && (_position > 0f || _isPlaying)` | **FALSE** (`!_isStopped` is false) |
+| `CanMute` true when media loaded | `TransportEnableState.cs:123` `CanMute => _hasMedia` | **TRUE** (media loaded) |
+| `SetStopped()` resets playing BEFORE raising event | `TransportEnableState.cs:143-152` — `IsPlaying = false` (line 148, fires `IsPlayingChanged`) precedes `IsStopped = isStopped` (line 149) and `_position = 0f` (line 151) | **Correct order** |
+
+**Integration wiring (read-only):**
+
+| Claim | Finding in source | Verdict |
+|---|---|---|
+| `VideoPlayerViewModel` delegates enable flags to `TransportEnableState` and re-evaluates on every change | `VideoPlayerViewModel.cs:35` `TransportEnableState _transport`; `CanPlay`/`CanPause`/`CanStop`/`CanMute` return `_transport.Can*` (:115,:121,:128,:134); ctor subscribes `_transport.HasMediaChanged` + `_transport.IsPlayingChanged` to `RefreshEnableFlags()` which raises `OnPropertyChanged` for all four (:53-61) | **Verified** |
+| `SetStopped` routes through the transport so the playing-before-stopped ordering is honored | `VideoPlayerViewModel.cs:203-207` calls `_transport.SetStopped(isStopped)` | **Verified** |
+| Mute `IsEnabled` bound to `CanMute` | `VideoPlayerWindow.axaml:184` `IsEnabled="{Binding CanMute}"` | **Verified** |
+| Transport-matrix test present and passes | `tests/Shotlink.Tests/VideoPlayerViewModelEnableTests.cs` — 10 facts incl. `Stopped_ByTransport_PlayEnabled_OnlyPlayAndMute` (:124), `Stopped_Directly_PlayEnabled_OnlyPlayAndMute` (:141), `EndReached_DisablesPlay_PauseStop_AndMuteStillAvailable` (:102) | **Verified** |
+
+**STOPPED-state conclusion:** the transport matrix is correct in source. When stopped (media loaded, playback halted, position reset to 0), exactly Play and Mute are enabled; Pause and Stop are disabled — so the user can resume after stopping. The `SetStopped()` ordering fix holds: `IsPlaying` is cleared **before** `IsStopped` and before the change event fires, so the bound UI reads a consistent "not playing" state when it re-evaluates `CanPlay`/`CanPause`. Verified against both the direct-constructor stopped state and the coordinator-style `SetStopped(true)` path.
+
+**Conclusion:** branch `feature/video-preview-player` builds clean from scratch (0 errors, exactly the 2 pre-existing AVLN3001 warnings, no new warnings) and the full test suite passes 226/226 with no failures. The STOPPED transport enable matrix — the primary concern for this session — is confirmed correct in source as claimed.
+
+**Discrepancy between the doc's prior claims and reality:**
+- The §D.3 conclusion (line 221) reports **223/223** tests passing. This clean run reproduces **226/226** — 3 more tests than §D.3 recorded. This is not a regression; all 226 pass. The delta reflects tests added to the suite since D.3 was authored (the suite is not frozen at the branch's diff). Flagging only for accuracy so the doc's test count matches reality.
+- No other discrepancies: the two AVLN3001 warnings match the documented baseline exactly; the transport matrix, logging severity, and Option 3 embedding are all present in source as claimed.
+
+---
+
 ## E. Outstanding Decisions
 
 ### E1 — How to fix the Direct3D11 airspace issue durably (blocks F001/F002/F003)

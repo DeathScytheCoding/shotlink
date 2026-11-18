@@ -57,8 +57,12 @@ public partial class App : Application
         // Log output goes to the Debug provider and to a timestamped file inside a
         // logs folder next to the executable (one file per application run).
         var logFilePath = Shotlink.Core.Logging.LoggingBuilderExtensions.DefaultLogFilePath();
+        // Read an optional --log-level <error|warning|info> flag so the verbosity is configurable
+        // at startup. Unknown/missing values fall back to the default 'info' level.
+        var logLevel = Shotlink.Core.Logging.LoggingBuilderExtensions.ParseLogLevel(
+            ProgramArgs.GetValue(Environment.GetCommandLineArgs(), ProgramArgs.LogLevelFlag));
         var services = new ServiceCollection();
-        services.AddLogging(builder => builder.AddDebug().AddFileLogger(logFilePath));
+        services.AddLogging(builder => builder.AddDebug().AddFileLogger(logFilePath, logLevel));
         services.AddShotlinkCore();
 
         // Register the Desktop project dialog service after the core services so the Core view
