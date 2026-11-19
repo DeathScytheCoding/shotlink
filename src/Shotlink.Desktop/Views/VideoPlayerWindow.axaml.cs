@@ -1,10 +1,8 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Chrome;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -238,21 +236,12 @@ public partial class VideoPlayerWindow : Window, IPlayerSurface
         var element = source as Visual;
         while (element is not null)
         {
-            if (element is Button button
-                && button.GetValue(WindowDecorationProperties.ElementRoleProperty) is WindowDecorationsElementRole role
-                && _captionRoles.Contains(role))
+            if (element is Button button && button.Classes.Contains("Caption"))
                 return true;
             element = element.GetVisualParent();
         }
         return false;
     }
-
-    private static readonly HashSet<WindowDecorationsElementRole> _captionRoles = new()
-    {
-        WindowDecorationsElementRole.MinimizeButton,
-        WindowDecorationsElementRole.MaximizeButton,
-        WindowDecorationsElementRole.CloseButton,
-    };
 
     private void SetDesignTimeViewModel()
     {

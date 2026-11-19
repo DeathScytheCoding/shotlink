@@ -2,7 +2,6 @@ using Avalonia;
 using Avalonia.Animation;
 using Avalonia.VisualTree;
 using Avalonia.Controls;
-using Avalonia.Controls.Chrome;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
@@ -17,7 +16,6 @@ using Shotlink.Core.Projects.Export;
 using Shotlink.Core.ViewModels;
 using Shotlink.Desktop.Views.Dialogs;
 using System;
-using System.Collections.Generic;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System.ComponentModel;
@@ -33,7 +31,6 @@ public partial class MainWindow : Window
 
     private readonly DispatcherTimer _statusAutoClearTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private DateTime? _lastStatusShownAt;
-
     public MainWindow(ILogger<MainWindow> logger)
     {
         InitializeComponent();
@@ -123,7 +120,7 @@ public partial class MainWindow : Window
     private void OnThemeDarkClicked(object? sender, RoutedEventArgs e) => App.SetThemeVariant(ThemeVariant.Dark);
 
     private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
-{
+    {
         // Swap the maximize/restore glyph whenever the window state flips. The button's base content
         // is a Segoe MDL2 Assets icon font; this only swaps the glyph code point so the icon stays
         // centered in the title bar.
@@ -465,20 +462,10 @@ public partial class MainWindow : Window
         return false;
     }
 
-    // The caption buttons expose their native role through this attached property, so a press on the
-    // minimize/maximize/restore/close buttons is easy to recognize even when the source is the glyph
-    // TextBlock nested inside a caption button.
-    private static readonly HashSet<WindowDecorationsElementRole> CaptionButtonRoles = new()
-    {
-        WindowDecorationsElementRole.MinimizeButton,
-        WindowDecorationsElementRole.MaximizeButton,
-        WindowDecorationsElementRole.CloseButton,
-    };
-
     // True when the pressed element is part of the custom title-bar chrome that must never start a
     // window drag: a caption button (minimize/maximize/restore/close) or a menu item. The pressed
     // element's source may be the glyph TextBlock inside a caption button, so walk the visual tree
-    // and bail out when we reach a Button carrying a caption-element role or any nested MenuItem.
+    // and bail out when we reach a Button carrying the Caption class or any nested MenuItem.
     private static bool IsInsideCaptionChrome(object? source)
     {
         // Walk the visual tree from the pressed element up to the window. Start from Visual
@@ -490,9 +477,7 @@ public partial class MainWindow : Window
             if (element is MenuItem)
                 return true;
 
-            if (element is Button button &&
-                button.GetValue(WindowDecorationProperties.ElementRoleProperty) is WindowDecorationsElementRole role &&
-                CaptionButtonRoles.Contains(role))
+            if (element is Button button && button.Classes.Contains("Caption"))
                 return true;
 
             element = element.GetVisualParent();
