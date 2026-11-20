@@ -48,6 +48,11 @@ public sealed class VideoPlayerCoordinator : IDisposable
     private FileEntry? _lastSelectedFile;
     private string? _lastProjectRoot;
     private bool _disposed;
+    // Monotonic per-selection marker. Each selection change increments it; an in-flight
+    // resolution that does not still carry the latest value is stale and is discarded before its
+    // result is applied (Issue 1). Also read under _gate so Open()/OnPageChanged() observe a
+    // consistent value with the assignment in OnSelectedClipChangedAsync.
+    private int _requestSequence;
     // Tracks the fire-and-forget dispose of the shared MediaPlayer so Dispose() can complete any
     // in-flight dispose (from Close) before re-disposing, avoiding a double-dispose race.
     private Task? _disposeTask;
@@ -138,9 +143,9 @@ public sealed class VideoPlayerCoordinator : IDisposable
             // Reflect the player's current volume/mute on the slider and mute glyph.
             vm.SyncVolume();
 
-            // If a clip was already selected before the window opened, resume it (FR-3).
-            if (_lastSelectedFile is not null)
-                _ = PlayClipAsync(_lastSelectedFile, _lastProjectRoot);
+            // If a clip was already selected before the window opened, resume it (FR-3). The replay
+            // is gated to the Link page (Issue 3): opening on Shot/Transfer must not start a clip.
+            _ = ReplaySelectionAsync();
         }
     }
 
@@ -211,11 +216,17 @@ public sealed class VideoPlayerCoordinator : IDisposable
     public async void OnSelectedClipChangedAsync(FileEntry? file, string? projectRoot)
     {
         // Assign the resume value under the same lock Open() reads it on, so a clip selection racing
-        // an open/close cannot leave the resume fields inconsistent with the locked read.
+        // an open/close cannot leave the resume fields inconsistent with the locked read. Also
+        // bump the sequence here so the resolution below is validated against the newest selection
+        // (Issue 1): an earlier selection whose resolution finishes late now carries an older
+        // sequence and is discarded before its result is applied.
+        int mySequence;
         lock (_gate)
         {
             _lastSelectedFile = file;
             _lastProjectRoot = projectRoot;
+            _requestSequence++;
+            mySequence = _requestSequence;
         }
 
         try
@@ -236,15 +247,12 @@ public sealed class VideoPlayerCoordinator : IDisposable
             }
 
             var result = await Task.Run(() => _resolver.Resolve(file, projectRoot));
-            if (result is null || !result.Exists)
+
+            // Discard a stale resolution: if a newer selection arrived while this one was resolving,
+            // its result must not overwrite the new clip (Issue 1).
+            if (mySequence != _requestSequence)
             {
-                _logger.LogWarning("Clip {FileId} unavailable or missing: {Path}", file.Id, result?.ResolvedPath ?? "<none>");
-                _ui.Post(() =>
-                {
-                    _vm?.ClipLabel = "This clip could not be found.";
-                    _vm?.HasMedia = false;
-                });
-                SetMedia(null);
+                _logger.LogInformation("Discarding stale clip {FileId} resolution (Issue 1).", file.Id);
                 return;
             }
 
@@ -273,10 +281,76 @@ public sealed class VideoPlayerCoordinator : IDisposable
         lock (_gate)
         {
             if (page == AppPage.Link)
+            {
+                // Returning to Link: re-resolve the retained selection so the player resumes the
+                // clip instead of staying idle (Issue 2). The window may or may not be open — the
+                // replay handles both cases, and it is sequence-guarded so a newer selection wins.
+                _ = ReplaySelectionAsync();
                 return;
+            }
 
             _logger.LogInformation("Stopping playback because the active page is {Page} (FR-6/FR-7).", page);
             StopAndClear();
+        }
+    }
+
+    /// <summary>
+    /// Replays the retained selection on the Link page (Issues 2 and 3). Guards, under the gate, on
+    /// a retained clip and the Link page before resolving and playing it. UI updates are posted to
+    /// <c>_vm?</c>, so a replay with no open window (e.g. queued before the window opened) is a safe
+    /// no-op; <see cref="Open"/> also drives the replay once the window exists. The sequence check
+    /// (Issue 1) discards the replay when a newer selection has since arrived, so a stale
+    /// continuation never overwrites the current clip.
+    /// </summary>
+    private async Task ReplaySelectionAsync()
+    {
+        FileEntry? replayFile;
+        string? replayRoot;
+        int mySequence;
+        bool onLinkPage;
+        lock (_gate)
+        {
+            replayFile = _lastSelectedFile;
+            replayRoot = _lastProjectRoot;
+            mySequence = _requestSequence;
+            onLinkPage = _player.ActivePage is AppPage.Link;
+        }
+
+        // No retained selection, or the active page is not Link: this page never initiates playback
+        // (Issue 3), so there is nothing to resume.
+        if (replayFile is null || !onLinkPage)
+            return;
+
+        try
+        {
+            var result = await Task.Run(() => _resolver.Resolve(replayFile, replayRoot));
+
+            // Discard a stale replay: a newer selection arrived after the replay was queued
+            // (Issue 1).
+            if (mySequence != _requestSequence)
+                return;
+
+            if (result is null || !result.Exists)
+            {
+                _ui.Post(() =>
+                {
+                    _vm?.ClipLabel = "This clip could not be found.";
+                    _vm?.HasMedia = false;
+                });
+                SetMedia(null);
+                return;
+            }
+
+            await PlayClipAsync(replayFile, replayRoot, result);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to replay selection.");
+            _ui.Post(() =>
+            {
+                _vm?.ClipLabel = "This clip could not be loaded.";
+                _vm?.HasMedia = false;
+            });
         }
     }
 
