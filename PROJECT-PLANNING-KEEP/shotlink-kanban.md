@@ -1,0 +1,72 @@
+# Shotlink Project Kanban
+
+> Keep this planning folder. It contains the project roadmap and release planning records.
+>
+> This board tracks the backlog in [shotlink-roadmap.md](shotlink-roadmap.md). Move an item by cutting its row from one status table and pasting it into another. Update the roadmap when scope or acceptance criteria change.
+
+## Ready
+
+| ID | Backlog item | Detail |
+|---|---|---|
+| V1-01 | Search shots by name and notes | Case-insensitive; preserve stored shot order; clearing restores all shots. |
+| V1-02 | Search linked clips by filename | Identify the matching shot and clip. |
+| V1-03 | Filter shots with no linked clips | Show count and allow clearing the filter. |
+| V1-04 | Filter shots with missing media | Identify unavailable linked clips. |
+| V1-05 | Show per-shot linked clip count | Update after link/unlink and project reload. |
+| V1-06 | Preserve and edit shot order | Reorder shots; persist order and use it in exports. |
+| V1-07 | Open a linked clip's containing folder | Use resolved path; report unavailable clips clearly. |
+| V1-08 | Optional preferred-take marking | Decide scope; must remain optional and persist. |
+| V1-09 | Optional per-clip note | Confirm need; persist and include in project/manifest. |
+| V1-10 | Add “Relink Missing Media” action | Relink without replacing clip identity or shot links. |
+| V1-11 | Preview relink matches | Show matches, unmatched, ambiguous; require choice for ambiguity. |
+| V1-12 | Refresh metadata after relink | Update path, availability, size, metadata; preserve associations. |
+| V1-13 | Explain project file versus source media | Clarify `.shotlink` stores organization data and paths; media stays external. |
+| V1-14 | Document a safe manual project backup | Explain backing up project file and media separately. |
+| V1-15 | Publish the JSON manifest schema | Document version, fields, paths, missing status, ordering; add example. |
+| V1-16 | Explain Copy to Folders behavior | Document layout, collision naming, missing/copy error reporting. |
+| V1-17 | Document FFprobe setup and fallback | Explain bundling status, PATH/`FFPROBE_PATH`, metadata fallback. |
+| V1-18 | Correct README product and export claims | Organizer-first, Windows-only v1, supported exports; remove EDL/cross-platform claims. |
+| V1-19 | Distinguish the two export workflows | Explain manifest vs media copy; neither creates a native timeline. |
+| V1-23 | Define Windows v1 distribution | Choose installer/portable, publish config, identity/version, upgrade behavior. |
+| V1-24 | Smoke-test first run and upgrade | Fresh install, create project, restart, upgrade while preserving user data. |
+| V1-25 | Set release version from one source | Avoid stale hardcoded version values. |
+| FUT-01 | Add Linux build and support | Future target after packaging, playback, dialogs, migrations validated. |
+| FUT-02 | Add AAF export | Select target NLE/version and validate representative imports. |
+| FUT-03 | Revisit DaVinci Resolve DRB export | Resume with repeatable import validation for a named Resolve version. |
+| FUT-04 | Add other NLE interchange formats | Select based on demand and validate named editor versions. |
+| FUT-05 | Add keyboard shortcuts | Search, navigation, linking/unlinking, shot movement; respect text input. |
+| FUT-06 | Add safe batch clip operations | Multi-select and batch operations with preview/recovery. |
+| FUT-07 | Add proxy generation | Define codec, destination, relinking, and storage controls first. |
+| FUT-08 | Add timeline editing | Reassess only if product direction expands. |
+| FUT-09 | Add cloud collaboration and permissions | Define sync, conflicts, accounts, and permissions first. |
+| FUT-10 | Add automatic updates | Decide distribution channel and signing/update strategy. |
+
+## In progress
+
+| ID | Backlog item | Detail |
+|---|---|---|
+| — | Nothing currently tracked | Move an item here when implementation begins. |
+
+## Blocked / needs decision
+
+| ID | Backlog item | Blocker or decision |
+|---|---|---|
+| — | Nothing currently tracked | Record the specific blocker or decision needed. |
+
+## Verify
+
+| ID | Backlog item | Verification needed |
+|---|---|---|
+| SH-13 | Validate video preview player | Real playback, seek, volume, lifecycle, representative Windows footage. |
+| SH-14 | Validate Transfer page clip details | Compare duration, resolution, codec, and size with source/FFprobe. |
+| SH-15 | Validate project save/reopen and portability | Close/reopen and relocate project/media scenarios. |
+| V1-20 | Run end-to-end editor workflow acceptance | Record Windows environment and outcomes across full workflow and exports. |
+| V1-21 | Verify video player on real media | Include unsupported/missing media behavior and known limitations. |
+| V1-22 | Verify Transfer page metadata | Check representative files and missing metadata presentation. |
+
+## Done
+
+| ID | Backlog item | Evidence / notes |
+|---|---|---|
+| SH-01–SH-12 | Implemented organizer, project, media, and export features | See shipped feature inventory in the roadmap for exact scope. |
+| SH-16–SH-21 | Implemented visual design, migrations, and logging | See shipped feature inventory in the roadmap. |
