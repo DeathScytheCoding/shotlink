@@ -1,0 +1,209 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:Shotlink.Desktop"
+        xmlns:local="clr-namespace:Shotlink.Desktop"
+        xmlns:helpers="clr-namespace:Shotlink.Desktop.Helpers"
+        x:Class="Shotlink.Desktop.Views.VideoPlayerWindow"
+        x:DataType="vm:VideoPlayerViewModel"
+        Title="Video Player"
+        Width="720"
+        Height="500"
+        MinWidth="360"
+        MinHeight="240"
+        CanResize="True"
+        WindowDecorations="BorderOnly"
+        ExtendClientAreaToDecorationsHint="True"
+        TransparencyLevelHint="AcrylicBlur"
+        Background="Transparent"
+        WindowStartupLocation="CenterOwner">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="40"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+                    <!-- Title bar -->
+                    <ExperimentalAcrylicBorder x:Name="TitleBar" Grid.Row="0" CornerRadius="0">
+                        <ExperimentalAcrylicBorder.Material>
+                            <DynamicResource ResourceKey="GlassSurfaceStrong"/>
+                        </ExperimentalAcrylicBorder.Material>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="1"
+                                       Text="Video Player"
+                                       FontSize="13"
+                                       VerticalAlignment="Center"
+                                       HorizontalAlignment="Center"
+                                       Foreground="{DynamicResource OnGlassTextBrush}"/>
+                            <StackPanel Grid.Column="2"
+                                        Orientation="Horizontal"
+                                        HorizontalAlignment="Right">
+                                <Button x:Name="MinimizeButton"
+                                        Classes="Caption"
+                                        Width="44" Height="40"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        Cursor="{helpers:HandCursor}"
+                                        AutomationProperties.Name="Minimize"
+                                        Click="OnCaptionButtonClicked">
+                                    <Button.Content><TextBlock Text="−" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource OnGlassTextBrush}"/></Button.Content>
+                                </Button>
+                                <Button x:Name="MaximizeButton"
+                                        Classes="Caption"
+                                        Width="44" Height="40"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        Cursor="{helpers:HandCursor}"
+                                        AutomationProperties.Name="Maximize"
+                                        Click="OnCaptionButtonClicked">
+                                    <Button.Content><TextBlock Text="□" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource OnGlassTextBrush}"/></Button.Content>
+                                </Button>
+                                <Button x:Name="CloseButton"
+                                        Classes="Caption"
+                                        Width="44" Height="40"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        Cursor="{helpers:HandCursor}"
+                                        AutomationProperties.Name="Close"
+                                        Click="OnCaptionButtonClicked">
+                                    <!-- Red hover per the Windows close convention, matching the
+                                         main window's close caption button. -->
+                                    <Button.Resources>
+                                        <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#E81123"/>
+                                        <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#E81123"/>
+                                        <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#C1101E"/>
+                                        <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#C1101E"/>
+                                    </Button.Resources>
+                                    <Button.Content><TextBlock Text="✕" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource OnGlassTextBrush}"/></Button.Content>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </ExperimentalAcrylicBorder>
+
+                    <!-- Video surface + empty state -->
+                    <Grid Grid.Row="1" Margin="0">
+                        <!-- EmbeddedVideoView embeds the LibVLC render window as a child of the
+                             Avalonia surface (no floating "vlc (Direct3D11 output)" window).
+                             IsHitTestVisible="False" lets pointer presses over the title region
+                             reach the window's drag handler rather than the native video surface. -->
+                        <local:EmbeddedVideoView x:Name="VideoView" IsHitTestVisible="False"/>
+                        <Border VerticalAlignment="Center"
+                                HorizontalAlignment="Center">
+                            <TextBlock x:Name="EmptyStateText"
+                                       Text="No clip selected&#10;Select a clip on the Link page"
+                                       TextAlignment="Center"
+                                       TextWrapping="Wrap"
+                                       FontSize="14"
+                                       Opacity="0.6"
+                                       Foreground="{DynamicResource OnGlassTextBrush}"
+                                       IsVisible="{Binding !HasMedia}"/>
+                        </Border>
+                    </Grid>
+
+                    <!-- Control bar -->
+                    <Border Grid.Row="2"
+                            Padding="12,8"
+                            Background="{DynamicResource GlassBackgroundBrush}"
+                            BorderBrush="{DynamicResource GlassRimBrush}"
+                            BorderThickness="0,1,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Transport -->
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="0,0,6,0">
+                                <Button x:Name="PlayButton"
+                                        Classes="Caption"
+                                        Width="40" Height="40"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        IsEnabled="{Binding CanPlay}"
+                                        AutomationProperties.Name="Play"
+                                        Command="{Binding PlayCommand}">
+                                    <Button.Content><TextBlock Text="▶" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource OnGlassTextBrush}"/></Button.Content>
+                                </Button>
+                                <Button x:Name="PauseButton"
+                                        Classes="Caption"
+                                        Width="40" Height="40"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        IsEnabled="{Binding CanPause}"
+                                        AutomationProperties.Name="Pause"
+                                        Command="{Binding PauseCommand}">
+                                    <Button.Content><TextBlock Text="⏸" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource OnGlassTextBrush}"/></Button.Content>
+                                </Button>
+                                <Button x:Name="StopButton"
+                                        Classes="Caption"
+                                        Width="40" Height="40"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        IsEnabled="{Binding CanStop}"
+                                        AutomationProperties.Name="Stop"
+                                        Command="{Binding StopCommand}">
+                                    <Button.Content><TextBlock Text="⏹" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource OnGlassTextBrush}"/></Button.Content>
+                                </Button>
+                            </StackPanel>
+
+                            <!-- Clip name + scrubber -->
+                            <TextBlock Grid.Column="1"
+                                           x:Name="ClipNameText"
+                                           Text="{Binding ClipLabel}"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,8,0"
+                                           MaxWidth="130"
+                                           TextTrimming="CharacterEllipsis"/>
+                            <Slider Grid.Column="2"
+                                        x:Name="Scrubber"
+                                        MinWidth="70"
+                                        HorizontalAlignment="Stretch"
+                                        Height="40"
+                                        VerticalAlignment="Center"
+                                        Margin="0,0,8,0"
+                                        Value="{Binding PlaybackPosition}"
+                                        Minimum="0"
+                                        Maximum="1"
+                                        AutomationProperties.Name="Seek"/>
+
+                            <!-- Time label -->
+                            <TextBlock Grid.Column="3"
+                                       x:Name="TimeLabel"
+                                       Text="00:00 / 00:00"
+                                       VerticalAlignment="Center"
+                                       Margin="6,0"
+                                       Foreground="{DynamicResource OnGlassTextBrush}"/>
+
+                            <!-- Volume -->
+                            <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="MuteButton"
+                                         Classes="Caption"
+                                         Width="40" Height="40"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         IsEnabled="{Binding CanMute}"
+                                         AutomationProperties.Name="Mute"
+                                         Command="{Binding ToggleMuteCommand}">
+                                    <Button.Content><TextBlock Text="{Binding MuteGlyph}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource OnGlassTextBrush}"/></Button.Content>
+                                </Button>
+                                <Slider x:Name="VolumeSlider"
+                                        Width="70"
+                                        Height="40"
+                                        VerticalAlignment="Center"
+                                        Value="{Binding Volume}"
+                                        Minimum="0"
+                                        Maximum="1"
+                                        AutomationProperties.Name="Volume"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+    </Grid>
+</Window>

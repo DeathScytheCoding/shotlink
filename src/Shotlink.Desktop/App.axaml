@@ -21,8 +21,13 @@
         <!-- Hand cursor on every clickable button (Add Video Files, Add Shot, Export, the
              per-clip unlink button, etc.). Buttons are interactive controls, so the hand
              reinforces that they can be pressed; the Chrome caption buttons (close/min/max) are
-             not Avalonia Buttons and are left with the default arrow. -->
+             styled separately below. -->
         <Style Selector="Button">
+            <Setter Property="Cursor" Value="{helpers:HandCursor}"/>
+        </Style>
+
+        <!-- Caption buttons use a hand cursor across the full button bounds. -->
+        <Style Selector="Button.Caption">
             <Setter Property="Cursor" Value="{helpers:HandCursor}"/>
         </Style>
 
@@ -35,6 +40,13 @@
             <Setter Property="Background" Value="{DynamicResource ButtonPressedBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource ButtonPressedBrush}"/>
             <Setter Property="Foreground" Value="White"/>
+        </Style>
+
+        <!-- Disabled buttons: dim the whole control (icon + background) instead of letting the
+             Fluent theme paint a solid fill, so disabled controls read as greyed out while their
+             normal transparent background is preserved. -->
+        <Style Selector="Button:disabled">
+            <Setter Property="Opacity" Value="0.4"/>
         </Style>
 
         <!-- Per-clip unlink buttons (Shot page, Link page). Transparent background so nothing

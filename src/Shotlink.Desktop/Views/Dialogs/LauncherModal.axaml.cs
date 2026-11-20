@@ -21,6 +21,9 @@ public partial class LauncherModal : Window, INotifyPropertyChanged
 {
     private readonly IRecentProjectStore? _recentStore;
     private bool _completingWithProject;
+    // Records whether the launcher has already requested application shutdown, so a re-entrant
+    // Closing raised by Shutdown()'s force-close of the launcher does not call Shutdown() again.
+    private bool _shutdownRequested;
 
     /// <summary>
     /// Gets the handler that opens the New Project dialog and returns the destination path, or
@@ -76,8 +79,25 @@ public partial class LauncherModal : Window, INotifyPropertyChanged
         InitializeComponent();
         Closing += (_, e) =>
         {
-            if (!_completingWithProject && Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+            // The launcher can be force-closed by Avalonia's Shutdown() (CloseCore runs with
+            // ignoreCancel = true, so e.Cancel is ignored). When that happens the launcher's own
+            // Closing fires again; if we still call Shutdown() we recurse forever and stack overflow.
+            // Two guards:
+            //   * _completingWithProject is true only when the launcher is closing normally because
+            //     the user picked a project — no shutdown is needed in that case.
+            //   * _shutdownRequested is set the first time we shut down, so every re-entrant Closing
+            //     that follows is a no-op and shutdown fires exactly once.
+            if (_completingWithProject)
+                return;
+
+            if (_shutdownRequested)
+                return;
+
+            if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+            {
+                _shutdownRequested = true;
                 desktop.Shutdown();
+            }
         };
         DataContext = this;
         _recentStore = recentStore;

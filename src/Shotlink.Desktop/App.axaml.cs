@@ -57,8 +57,12 @@ public partial class App : Application
         // Log output goes to the Debug provider and to a timestamped file inside a
         // logs folder next to the executable (one file per application run).
         var logFilePath = Shotlink.Core.Logging.LoggingBuilderExtensions.DefaultLogFilePath();
+        // Read an optional --log-level <error|warning|info> flag so the verbosity is configurable
+        // at startup. Unknown/missing values fall back to the default 'info' level.
+        var logLevel = Shotlink.Core.Logging.LoggingBuilderExtensions.ParseLogLevel(
+            ProgramArgs.GetValue(Environment.GetCommandLineArgs(), ProgramArgs.LogLevelFlag));
         var services = new ServiceCollection();
-        services.AddLogging(builder => builder.AddDebug().AddFileLogger(logFilePath));
+        services.AddLogging(builder => builder.AddDebug().AddFileLogger(logFilePath, logLevel));
         services.AddShotlinkCore();
 
         // Register the Desktop project dialog service after the core services so the Core view
@@ -136,10 +140,31 @@ public partial class App : Application
             vm.CopyToFoldersHandler = () => mainWindow.RunCopyToFoldersAsync(
                 Services.GetRequiredService<Shotlink.Core.Projects.ClipFolderExporter>(), vm);
 
+            // Wire the Core Toggle Player command to the Desktop video player coordinator. The Core
+            // command cannot reference Avalonia, so the Desktop layer supplies the coordinator (which
+            // owns the shared LibVLC engine) and hands it the IActivePlayer glue (the view model) so it
+            // observes clip/page changes. Constructed here — never via DI — because its IActivePlayer
+            // dependency must be this exact view model instance, and DI cannot bind an interface to a
+            // manually-constructed singleton without creating a second MainWindowViewModel.
+            var playerCoordinator = new VideoPlayerCoordinator(
+                vm,
+                new VideoMediaResolver(Services.GetRequiredService<PathResolver>()),
+                Services.GetRequiredService<ILogger<VideoPlayerCoordinator>>());
+            vm.TogglePlayerHandler = () => playerCoordinator.Toggle();
+
             desktop.MainWindow = mainWindow;
-            // Dispose the view model (and its shot rows) when the window closes so the
-            // per-shot parent-event subscriptions are released instead of leaking.
-            mainWindow.Closed += (_, _) => vm.Dispose();
+            // Dispose the view model (and its shot rows) and the player coordinator (and its native
+            // LibVLC engine) when the window closes so nothing leaks across shutdown.
+            mainWindow.Closed += (_, _) =>
+            {
+                playerCoordinator.Close();
+                vm.Dispose();
+                // Dispose() completes Close()'s fire-and-forget dispose before re-disposing, avoiding
+                // a double-dispose race on the shared player. Await the resulting task so the process
+                // does not tear down while it is still in flight.
+                playerCoordinator.Dispose();
+                playerCoordinator.DisposeTask.Wait();
+            };
             mainWindow.Show();
             // Start only after the framework initialization callback has returned. Blocking
             // here with GetResult deadlocks Avalonia's UI dispatcher while ShowDialog waits

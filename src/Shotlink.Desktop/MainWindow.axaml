@@ -6,7 +6,6 @@
         xmlns:entities="using:Shotlink.Core.Entities"
         xmlns:projects="using:Shotlink.Core.Projects"
         xmlns:helpers="using:Shotlink.Desktop.Helpers"
-        xmlns:chrome="using:Avalonia.Controls.Chrome"
         xmlns:controls="using:Avalonia.Controls"
         xmlns:desktopcontrols="clr-namespace:Shotlink.Desktop.Controls"
         xmlns:views="using:Shotlink.Desktop.Views"
@@ -180,6 +179,10 @@
                                   IsChecked="{Binding ShowShots}"
                                   Command="{Binding ToggleShowShotsCommand}"/>
                         <MenuItem Header="_Reset Layout" Command="{Binding ResetLayoutCommand}"/>
+                        <MenuItem Header="_Player"
+                                  ToggleType="CheckBox"
+                                  IsChecked="{Binding IsPlayerOpen}"
+                                  Command="{Binding TogglePlayerCommand}"/>
                         <Separator/>
                         <!-- Frosted-Prism theme switch (Phase 11). Desktop-only: the tokens are
                              keyed by ThemeVariant in App.axaml, so these flip every glass surface at
@@ -223,8 +226,8 @@
                             Width="44" Height="40"
                             Background="Transparent"
                             BorderThickness="0"
+                            Cursor="{helpers:HandCursor}"
                             Foreground="{DynamicResource OnGlassTextBrush}"
-                            chrome:WindowDecorationProperties.ElementRole="MinimizeButton"
                             Click="OnCaptionButtonClicked">
                         <!-- Caption buttons sit on a frosted title bar, so a transparent hover
                              overlay is nearly invisible. Use a subtly frosted white that stays
@@ -242,8 +245,8 @@
                             Width="44" Height="40"
                             Background="Transparent"
                             BorderThickness="0"
+                            Cursor="{helpers:HandCursor}"
                             Foreground="{DynamicResource OnGlassTextBrush}"
-                            chrome:WindowDecorationProperties.ElementRole="MaximizeButton"
                             Click="OnCaptionButtonClicked">
                         <Button.Resources>
                             <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#33FFFFFF"/>
@@ -257,8 +260,8 @@
                             Width="44" Height="40"
                             Background="Transparent"
                             BorderThickness="0"
+                            Cursor="{helpers:HandCursor}"
                             Foreground="{DynamicResource OnGlassTextBrush}"
-                            chrome:WindowDecorationProperties.ElementRole="CloseButton"
                             Click="OnCaptionButtonClicked">
                         <Button.Resources>
                             <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#E81123"/>

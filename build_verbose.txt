@@ -1,0 +1,75 @@
+Build started 11/13/2026 20:27:19.
+     1>Project "e:\Software Projects\shotlink\src\Shotlink.Desktop\Shotlink.Desktop.csproj" on node 1 (Restore target(s)).
+     1>_GetAllRestoreProjectPathItems:
+         Determining projects to restore...
+     1>Project "e:\Software Projects\shotlink\src\Shotlink.Desktop\Shotlink.Desktop.csproj" (1) is building "e:\Software Projects\shotlink\src\Shotlink.Core\Shotlink.Core.csproj" (2:4) on node 1 (_GenerateProjectRestoreGraph target(s)).
+     2>AddPrunePackageReferences:
+         Loading prune package data from PrunePackageData folder
+         Failed to load prune package data from PrunePackageData folder, loading from targeting packs instead
+         Looking for targeting packs in C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref
+         Pack directories found: C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.15
+         Found package overrides file C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.15\data\PackageOverrides.txt
+     2>Done Building Project "e:\Software Projects\shotlink\src\Shotlink.Core\Shotlink.Core.csproj" (_GenerateProjectRestoreGraph target(s)).
+     1>Restore:
+         X.509 certificate chain validation will use the default trust store selected by .NET for code signing.
+         X.509 certificate chain validation will use the default trust store selected by .NET for timestamping.
+         Assets file has not changed. Skipping assets file writing. Path: e:\Software Projects\shotlink\src\Shotlink.Core\obj\project.assets.json
+         Assets file has not changed. Skipping assets file writing. Path: e:\Software Projects\shotlink\src\Shotlink.Desktop\obj\project.assets.json
+         Restored e:\Software Projects\shotlink\src\Shotlink.Core\Shotlink.Core.csproj (in 52 ms).
+         Restored e:\Software Projects\shotlink\src\Shotlink.Desktop\Shotlink.Desktop.csproj (in 52 ms).
+         
+         NuGet Config files used:
+             C:\Users\popcheese\AppData\Roaming\NuGet\NuGet.Config
+             C:\Program Files (x86)\NuGet\Config\Microsoft.VisualStudio.FallbackLocation.config
+             C:\Program Files (x86)\NuGet\Config\Microsoft.VisualStudio.Offline.config
+         
+         Feeds used:
+             https://api.nuget.org/v3/index.json
+             C:\Program Files (x86)\Microsoft SDKs\NuGetPackages\
+         All projects are up-to-date for restore.
+     1>Done Building Project "e:\Software Projects\shotlink\src\Shotlink.Desktop\Shotlink.Desktop.csproj" (Restore target(s)).
+   1:7>Project "e:\Software Projects\shotlink\src\Shotlink.Desktop\Shotlink.Desktop.csproj" on node 1 (default targets).
+   1:7>Project "e:\Software Projects\shotlink\src\Shotlink.Desktop\Shotlink.Desktop.csproj" (1:7) is building "e:\Software Projects\shotlink\src\Shotlink.Core\Shotlink.Core.csproj" (2:6) on node 1 (default targets).
+     2>GenerateTargetFrameworkMonikerAttribute:
+       Skipping target "GenerateTargetFrameworkMonikerAttribute" because all output files are up-to-date with respect to the input files.
+       CoreGenerateAssemblyInfo:
+       Skipping target "CoreGenerateAssemblyInfo" because all output files are up-to-date with respect to the input files.
+       _GenerateSourceLinkFile:
+         Source Link file 'obj\Debug\net10.0\Shotlink.Core.sourcelink.json' is up-to-date.
+       CoreCompile:
+       Skipping target "CoreCompile" because all output files are up-to-date with respect to the input files.
+       GenerateBuildDependencyFile:
+       Skipping target "GenerateBuildDependencyFile" because all output files are up-to-date with respect to the input files.
+       GenerateBuildRuntimeConfigurationFiles:
+       Skipping target "GenerateBuildRuntimeConfigurationFiles" because all output files are up-to-date with respect to the input files.
+       CopyFilesToOutputDirectory:
+         Shotlink.Core -> e:\Software Projects\shotlink\src\Shotlink.Core\bin\Debug\net10.0\Shotlink.Core.dll
+     2>Done Building Project "e:\Software Projects\shotlink\src\Shotlink.Core\Shotlink.Core.csproj" (default targets).
+     1>GenerateAvaloniaResources:
+       Skipping target "GenerateAvaloniaResources" because all output files are up-to-date with respect to the input files.
+       GenerateTargetFrameworkMonikerAttribute:
+       Skipping target "GenerateTargetFrameworkMonikerAttribute" because all output files are up-to-date with respect to the input files.
+       CoreGenerateAssemblyInfo:
+       Skipping target "CoreGenerateAssemblyInfo" because all output files are up-to-date with respect to the input files.
+       _GenerateSourceLinkFile:
+         Source Link file 'obj\Debug\net10.0-windows\Shotlink.Desktop.sourcelink.json' is up-to-date.
+       CoreCompile:
+       Skipping target "CoreCompile" because all output files are up-to-date with respect to the input files.
+       _CreateAppHost:
+       Skipping target "_CreateAppHost" because all output files are up-to-date with respect to the input files.
+       _CopyOutOfDateSourceItemsToOutputDirectory:
+       Skipping target "_CopyOutOfDateSourceItemsToOutputDirectory" because all output files are up-to-date with respect to the input files.
+       AvaloniaDeleteRefAssemblyBeforeOutputCopy:
+         Deleting file "e:\Software Projects\shotlink\src\Shotlink.Desktop\obj\Debug\net10.0-windows\ref\Shotlink.Desktop.dll".
+       GenerateBuildDependencyFile:
+       Skipping target "GenerateBuildDependencyFile" because all output files are up-to-date with respect to the input files.
+       CopyFilesToOutputDirectory:
+         Copying reference assembly from "obj\Debug\net10.0-windows\refint\Shotlink.Desktop.dll" to "e:\Software Projects\shotlink\src\Shotlink.Desktop\obj\Debug\net10.0-windows\ref\Shotlink.Desktop.dll".
+         Shotlink.Desktop -> e:\Software Projects\shotlink\src\Shotlink.Desktop\bin\Debug\net10.0-windows\Shotlink.Desktop.dll
+     1>Done Building Project "e:\Software Projects\shotlink\src\Shotlink.Desktop\Shotlink.Desktop.csproj" (default targets).
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:01.56
