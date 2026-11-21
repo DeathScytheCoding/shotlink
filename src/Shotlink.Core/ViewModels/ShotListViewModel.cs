@@ -89,6 +89,89 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
     public bool HasShotsAndNoMatches => HasShots && FilteredShots.Count == 0;
 
     /// <summary>
+    /// Statuses currently selected in the shot-list status filter. Empty means "show all
+    /// statuses". Written two-way by the dropdown checkboxes (see <see cref="ShowMissing"/>);
+    /// ANDs with <see cref="SearchQuery"/> when composing <see cref="FilteredShots"/>.
+    /// </summary>
+    // Selected statuses for the dropdown. A plain field (not [ObservableProperty]) because the
+    // Show{Missing,Incomplete,Complete} accessors add/remove from it and the handler below mutates
+    // it directly.
+    private readonly ObservableCollection<ShotStatus> _shotStatusFilters = new();
+
+    /// <summary>
+    /// True when the Missing status is selected in the filter. Bound two-way from the dropdown;
+    /// writing to it adds or removes <see cref="ShotStatus.Missing"/> from <see cref="ShotStatusFilters"/>.
+    /// </summary>
+    public bool ShowMissing
+    {
+        get => _shotStatusFilters.Contains(ShotStatus.Missing);
+        set
+        {
+            if (value == _shotStatusFilters.Contains(ShotStatus.Missing))
+                return;
+            if (value)
+                _shotStatusFilters.Add(ShotStatus.Missing);
+            else
+                _shotStatusFilters.Remove(ShotStatus.Missing);
+        }
+    }
+
+    /// <summary>
+    /// True when the Incomplete status is selected in the filter. Bound two-way from the dropdown;
+    /// writing to it adds or removes <see cref="ShotStatus.Incomplete"/> from <see cref="ShotStatusFilters"/>.
+    /// </summary>
+    public bool ShowIncomplete
+    {
+        get => _shotStatusFilters.Contains(ShotStatus.Incomplete);
+        set
+        {
+            if (value == _shotStatusFilters.Contains(ShotStatus.Incomplete))
+                return;
+            if (value)
+                _shotStatusFilters.Add(ShotStatus.Incomplete);
+            else
+                _shotStatusFilters.Remove(ShotStatus.Incomplete);
+        }
+    }
+
+    /// <summary>
+    /// True when the Complete status is selected in the filter. Bound two-way from the dropdown;
+    /// writing to it adds or removes <see cref="ShotStatus.Complete"/> from <see cref="ShotStatusFilters"/>.
+    /// </summary>
+    public bool ShowComplete
+    {
+        get => _shotStatusFilters.Contains(ShotStatus.Complete);
+        set
+        {
+            if (value == _shotStatusFilters.Contains(ShotStatus.Complete))
+                return;
+            if (value)
+                _shotStatusFilters.Add(ShotStatus.Complete);
+            else
+                _shotStatusFilters.Remove(ShotStatus.Complete);
+        }
+    }
+
+    /// <summary>
+    /// Number of shots with zero linked clips (Missing). Drives the dropdown's "missing" count.
+    /// Derived from <see cref="Shots"/>; notifications are raised when the shots collection changes.
+    /// </summary>
+    public int MissingShotCount => Shots.Count(s => s.ClipCount == 0);
+
+    /// <summary>
+    /// Number of shots that are Incomplete (a minimum is set and fewer than that many clips are
+    /// linked). Drives the dropdown's "incomplete" count. Derived from <see cref="Shots"/>.
+    /// </summary>
+    public int IncompleteShotCount => Shots.Count(s => s.ClipCount > 0 &&
+        s.MinimumClipsWanted is int min && s.ClipCount < min);
+
+    /// <summary>
+    /// Number of shots that are Complete. Drives the dropdown's "complete" count. Derived from
+    /// <see cref="Shots"/> using <see cref="ShotStatusCalculator"/> so it matches ShotStatus semantics.
+    /// </summary>
+    public int CompleteShotCount => Shots.Count(s => ShotStatusCalculator.Calculate(s.ClipCount, s.MinimumClipsWanted) == ShotStatus.Complete);
+
+    /// <summary>
     /// Gets or sets the currently selected shot.
     /// Bound two-way to the shot list selection; used as the target when linking a clip.
     /// </summary>
@@ -137,7 +220,26 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
         _projectService = projectService;
         ProductionDbOptions = dbOptions;
         DbOptions = dbOptions;
+
+        // Re-apply the status filter whenever a checkbox toggles it (add/remove from the
+        // collection). The source-generated On<Prop>Changed does not fire for mutations of an
+        // ObservableCollection it wraps, so subscribe to the collection's own event here.
+        _shotStatusFilters.CollectionChanged += OnShotStatusFiltersChanged;
+
+        // The per-status counts derive from Shots, so refresh them whenever the collection
+        // changes (add/remove during load, or a row's ClipCount changing on link/unlink).
+        Shots.CollectionChanged += OnShotsCollectionChanged;
     }
+
+    private void OnShotsCollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        OnPropertyChanged(nameof(MissingShotCount));
+        OnPropertyChanged(nameof(IncompleteShotCount));
+        OnPropertyChanged(nameof(CompleteShotCount));
+    }
+
+    private void OnShotStatusFiltersChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+        => SearchShots();
 
     /// <summary>
     /// Loads all shots from the database and populates the observable collection.
@@ -291,29 +393,38 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
     }
 
     /// <summary>
-    /// Rebuilds <see cref="FilteredShots"/> from <see cref="Shots"/> using <see cref="SearchQuery"/>.
-    /// Case-insensitive match on Name or Notes; null/empty query keeps every shot. Stored order
-    /// (CreatedAt) is preserved. Called on every SearchQuery change and after every load.
+    /// Rebuilds <see cref="FilteredShots"/> from <see cref="Shots"/> using <see cref="SearchQuery"/>
+    /// and the selected status filter. The status filter runs first and short-circuits (no status
+    /// selected keeps every shot); the two filters AND together. Case-insensitive match on Name or
+    /// Notes; stored order (CreatedAt) is preserved. Called on every SearchQuery change, on every
+    /// status-filter toggle, and after every link/unlink.
     /// </summary>
     [RelayCommand]
     private void SearchShots()
     {
         var query = (SearchQuery ?? string.Empty).Trim();
+        var statusFilters = _shotStatusFilters; // snapshot for consistency during the loop
         FilteredShots.Clear();
-        if (query.Length == 0)
-        {
-            foreach (var shot in Shots)
-                FilteredShots.Add(shot);
-            return;
-        }
 
         foreach (var shot in Shots)
         {
-            if ((shot.Name ?? string.Empty).Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                (shot.Notes ?? string.Empty).Contains(query, StringComparison.OrdinalIgnoreCase))
+            // Status filter: keep the shot only if no status is selected, or its status is selected.
+            bool statusOk = statusFilters.Count == 0
+                || (ShotStatusCalculator.Calculate(shot.ClipCount, shot.MinimumClipsWanted) is ShotStatus st
+                    && statusFilters.Contains(st));
+            if (!statusOk)
+                continue;
+
+            // Search filter: keep the shot only when there is no query, or it matches Name/Notes.
+            if (query.Length > 0)
             {
-                FilteredShots.Add(shot);
+                bool nameMatches = (shot.Name ?? string.Empty).Contains(query, StringComparison.OrdinalIgnoreCase);
+                bool notesMatches = (shot.Notes ?? string.Empty).Contains(query, StringComparison.OrdinalIgnoreCase);
+                if (!nameMatches && !notesMatches)
+                    continue;
             }
+
+            FilteredShots.Add(shot);
         }
     }
 
@@ -380,6 +491,13 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
                 shotVm.ClipCount = newCount;
                 shotVm.Status = shot.Status;
                 shotVm.LinkedClips.Add(new LinkedClip(clipId, fileEntry.FileName));
+
+                // The per-status counts derive from the shots collection; the row's ClipCount
+                // change above doesn't fire Shots.CollectionChanged, so notify explicitly.
+                OnShotsCollectionChanged(null, new System.Collections.Specialized.NotifyCollectionChangedEventArgs(System.Collections.Specialized.NotifyCollectionChangedAction.Reset));
+
+                // Re-run the status/name filter so the shot moves in/out of the visible list.
+                SearchShots();
             }
 
             return (true, $"Linked '{fileEntry.FileName}' to '{shot.Name}'.");
@@ -434,6 +552,13 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
 
                 shotVm.ClipCount = newCount;
                 shotVm.Status = shot.Status;
+
+                // The per-status counts derive from the shots collection; the row's ClipCount
+                // change above doesn't fire Shots.CollectionChanged, so notify explicitly.
+                OnShotsCollectionChanged(null, new System.Collections.Specialized.NotifyCollectionChangedEventArgs(System.Collections.Specialized.NotifyCollectionChangedAction.Reset));
+
+                // Re-run the status/name filter so the shot moves in/out of the visible list.
+                SearchShots();
             }
 
             return (true, "Clip unlinked.");

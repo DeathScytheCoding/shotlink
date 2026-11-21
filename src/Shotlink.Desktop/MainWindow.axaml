@@ -361,11 +361,73 @@
 
                              <!-- Search toolbar row: "Search shots…" TextBox bound two-way to the shared
                                   ShotList view model. Typing rebuilds FilteredShots in place. -->
-                             <TextBox Grid.Row="1"
-                             DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}"
-                             Margin="8,0,8,6"
-                             PlaceholderText="Search shots…"
-                             Text="{Binding SearchQuery, Mode=TwoWay}"/>
+                             <StackPanel Grid.Row="1"
+                             Orientation="Horizontal"
+                             DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}">
+                             <TextBox Margin="8,0,0,6"
+                                     Width="180"
+                                     PlaceholderText="Search shots…"
+                                     Text="{Binding SearchQuery, Mode=TwoWay}"/>
+                             <!-- Status filter dropdown (V1-03). -->
+                             <DropDownButton Margin="8,0,8,6"
+                                             Padding="8,4"
+                                             MinHeight="0"
+                                             ToolTip.Tip="Filter shots by status. Multiple selections AND together.">
+                                 <DropDownButton.Content>
+                                     <TextBlock Text="Filter"
+                                                VerticalAlignment="Center"/>
+                                 </DropDownButton.Content>
+                                 <DropDownButton.Flyout>
+                                     <MenuFlyout>
+                                         <MenuItem ToggleType="CheckBox"
+                                                   IsChecked="{Binding ShowMissing, Mode=TwoWay}">
+                                             <MenuItem.Header>
+                                                 <Border CornerRadius="9"
+                                                         Padding="10,4"
+                                                         VerticalAlignment="Center"
+                                                         Background="#FFDC2626">
+                                                     <TextBlock Text="Missing"
+                                                                Foreground="White"
+                                                                HorizontalAlignment="Center"
+                                                                VerticalAlignment="Center"
+                                                                FontSize="11"/>
+                                                 </Border>
+                                             </MenuItem.Header>
+                                         </MenuItem>
+                                         <MenuItem ToggleType="CheckBox"
+                                                   IsChecked="{Binding ShowIncomplete, Mode=TwoWay}">
+                                             <MenuItem.Header>
+                                                 <Border CornerRadius="9"
+                                                         Padding="10,4"
+                                                         VerticalAlignment="Center"
+                                                         Background="#FFD97706">
+                                                     <TextBlock Text="Incomplete"
+                                                                Foreground="White"
+                                                                HorizontalAlignment="Center"
+                                                                VerticalAlignment="Center"
+                                                                FontSize="11"/>
+                                                 </Border>
+                                             </MenuItem.Header>
+                                         </MenuItem>
+                                         <MenuItem ToggleType="CheckBox"
+                                                   IsChecked="{Binding ShowComplete, Mode=TwoWay}">
+                                             <MenuItem.Header>
+                                                 <Border CornerRadius="9"
+                                                         Padding="10,4"
+                                                         VerticalAlignment="Center"
+                                                         Background="#FF16A34A">
+                                                     <TextBlock Text="Complete"
+                                                                Foreground="White"
+                                                                HorizontalAlignment="Center"
+                                                                VerticalAlignment="Center"
+                                                                FontSize="11"/>
+                                                 </Border>
+                                             </MenuItem.Header>
+                                         </MenuItem>
+                                     </MenuFlyout>
+                                 </DropDownButton.Flyout>
+                             </DropDownButton>
+                             </StackPanel>
 
                              <!-- Shared shot list (bound to the same ShotList view model). -->
                              <views:ShotListPane Grid.Row="2"
@@ -488,11 +550,73 @@
 
                        <!-- Search toolbar row: "Search shots…" TextBox bound two-way to the shared
                             ShotList view model. Typing rebuilds FilteredShots in place. -->
-                       <TextBox Grid.Row="1"
-                                DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}"
-                                Margin="8,0,8,6"
+                       <StackPanel Grid.Row="1"
+                                 Orientation="Horizontal"
+                                 DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}">
+                       <TextBox Margin="8,0,0,6"
+                                Width="180"
                                 PlaceholderText="Search shots…"
                                 Text="{Binding SearchQuery, Mode=TwoWay}"/>
+                       <!-- Status filter dropdown (V1-03). -->
+                       <DropDownButton Margin="8,0,8,6"
+                                       Padding="8,4"
+                                       MinHeight="0"
+                                       ToolTip.Tip="Filter shots by status. Multiple selections AND together.">
+                           <DropDownButton.Content>
+                               <TextBlock Text="Filter"
+                                          VerticalAlignment="Center"/>
+                           </DropDownButton.Content>
+                           <DropDownButton.Flyout>
+                               <MenuFlyout>
+                                   <MenuItem ToggleType="CheckBox"
+                                             IsChecked="{Binding ShowMissing, Mode=TwoWay}">
+                                       <MenuItem.Header>
+                                           <Border CornerRadius="9"
+                                                   Padding="10,4"
+                                                   VerticalAlignment="Center"
+                                                   Background="#FFDC2626">
+                                               <TextBlock Text="Missing"
+                                                          Foreground="White"
+                                                          HorizontalAlignment="Center"
+                                                          VerticalAlignment="Center"
+                                                          FontSize="11"/>
+                                           </Border>
+                                       </MenuItem.Header>
+                                   </MenuItem>
+                                   <MenuItem ToggleType="CheckBox"
+                                             IsChecked="{Binding ShowIncomplete, Mode=TwoWay}">
+                                       <MenuItem.Header>
+                                           <Border CornerRadius="9"
+                                                   Padding="10,4"
+                                                   VerticalAlignment="Center"
+                                                   Background="#FFD97706">
+                                               <TextBlock Text="Incomplete"
+                                                          Foreground="White"
+                                                          HorizontalAlignment="Center"
+                                                          VerticalAlignment="Center"
+                                                          FontSize="11"/>
+                                           </Border>
+                                       </MenuItem.Header>
+                                   </MenuItem>
+                                   <MenuItem ToggleType="CheckBox"
+                                             IsChecked="{Binding ShowComplete, Mode=TwoWay}">
+                                       <MenuItem.Header>
+                                           <Border CornerRadius="9"
+                                                   Padding="10,4"
+                                                   VerticalAlignment="Center"
+                                                   Background="#FF16A34A">
+                                               <TextBlock Text="Complete"
+                                                          Foreground="White"
+                                                          HorizontalAlignment="Center"
+                                                          VerticalAlignment="Center"
+                                                          FontSize="11"/>
+                                           </Border>
+                                       </MenuItem.Header>
+                                   </MenuItem>
+                               </MenuFlyout>
+                           </DropDownButton.Flyout>
+                       </DropDownButton>
+                       </StackPanel>
 
                        <!-- Shared shot list (Part 0). Replaces the inline ListBox copy so all three
                             pages render exactly one item template; the pane carries its own empty
@@ -572,11 +696,73 @@
 
                       <!-- Search toolbar row: "Search shots…" TextBox bound two-way to the shared
                             ShotList view model. Typing rebuilds FilteredShots in place. -->
-                      <TextBox Grid.Row="1"
-                               DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}"
-                               Margin="8,0,8,6"
+                      <StackPanel Grid.Row="1"
+                               Orientation="Horizontal"
+                               DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}">
+                      <TextBox Margin="8,0,0,6"
+                               Width="180"
                                PlaceholderText="Search shots…"
                                Text="{Binding SearchQuery, Mode=TwoWay}"/>
+                      <!-- Status filter dropdown (V1-03). -->
+                      <DropDownButton Margin="8,0,8,6"
+                                      Padding="8,4"
+                                      MinHeight="0"
+                                      ToolTip.Tip="Filter shots by status. Multiple selections AND together.">
+                          <DropDownButton.Content>
+                              <TextBlock Text="Filter"
+                                         VerticalAlignment="Center"/>
+                          </DropDownButton.Content>
+                          <DropDownButton.Flyout>
+                              <MenuFlyout>
+                                  <MenuItem ToggleType="CheckBox"
+                                            IsChecked="{Binding ShowMissing, Mode=TwoWay}">
+                                      <MenuItem.Header>
+                                          <Border CornerRadius="9"
+                                                  Padding="10,4"
+                                                  VerticalAlignment="Center"
+                                                  Background="#FFDC2626">
+                                              <TextBlock Text="Missing"
+                                                         Foreground="White"
+                                                         HorizontalAlignment="Center"
+                                                         VerticalAlignment="Center"
+                                                         FontSize="11"/>
+                                          </Border>
+                                      </MenuItem.Header>
+                                  </MenuItem>
+                                  <MenuItem ToggleType="CheckBox"
+                                            IsChecked="{Binding ShowIncomplete, Mode=TwoWay}">
+                                      <MenuItem.Header>
+                                          <Border CornerRadius="9"
+                                                  Padding="10,4"
+                                                  VerticalAlignment="Center"
+                                                  Background="#FFD97706">
+                                              <TextBlock Text="Incomplete"
+                                                         Foreground="White"
+                                                         HorizontalAlignment="Center"
+                                                         VerticalAlignment="Center"
+                                                         FontSize="11"/>
+                                          </Border>
+                                      </MenuItem.Header>
+                                  </MenuItem>
+                                  <MenuItem ToggleType="CheckBox"
+                                            IsChecked="{Binding ShowComplete, Mode=TwoWay}">
+                                      <MenuItem.Header>
+                                          <Border CornerRadius="9"
+                                                  Padding="10,4"
+                                                  VerticalAlignment="Center"
+                                                  Background="#FF16A34A">
+                                              <TextBlock Text="Complete"
+                                                         Foreground="White"
+                                                         HorizontalAlignment="Center"
+                                                         VerticalAlignment="Center"
+                                                         FontSize="11"/>
+                                          </Border>
+                                      </MenuItem.Header>
+                                  </MenuItem>
+                              </MenuFlyout>
+                          </DropDownButton.Flyout>
+                      </DropDownButton>
+                      </StackPanel>
 
                       <views:ShotListPane Grid.Row="2"
                           DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}"/>

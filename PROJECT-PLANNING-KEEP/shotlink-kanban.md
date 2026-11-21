@@ -9,8 +9,7 @@
 | ID | Backlog item | Detail |
 |---|---|---|
 | V1-02 | Search linked clips by filename | Identify the matching shot and clip. |
-| V1-03 | Filter shots with no linked clips | Show count and allow clearing the filter. |
-| V1-04 | Filter shots with missing media | Identify unavailable linked clips. |
+| V1-04 | Filter shots with missing media | Add a Missing-Media checkbox to the same dropdown; identify unavailable linked clips. No separate control. |
 | V1-05 | Show per-shot linked clip count | Update after link/unlink and project reload. |
 | V1-06 | Preserve and edit shot order | Reorder shots; persist order and use it in exports. |
 | V1-07 | Open a linked clip's containing folder | Use resolved path; report unavailable clips clearly. |
@@ -71,3 +70,4 @@
 | SH-01–SH-12 | Implemented organizer, project, media, and export features | See shipped feature inventory in the roadmap for exact scope. |
 | SH-16–SH-21 | Implemented visual design, migrations, and logging | See shipped feature inventory in the roadmap. |
 | V1-01 | Search shots by name and notes | Implemented and manually verified on Windows. Case-insensitive filter over Name OR Notes, preserves CreatedAt order, clears to restore the full list, "No shots found." state shown when nothing matches. Build clean (0 errors, 2 pre-existing AVLN3001), tests 233/233. |
+| V1-03 | Filter shots by status (multi-select dropdown) | Implemented and manually verified on Windows (2026-11-21). A DropDownButton to the right of the search box offers Missing / Incomplete / Complete checkboxes (any combination active, ANDs with the name/notes search, no selection shows all). UI: button content shows a "Filter" label; each MenuFlyout option is a colored pill header (rounded Border with the status badge color — Missing red, Incomplete amber, Complete green, matching StatusToBadgeBrushConverter RGB values) with white centered status text. Writable ShowMissing/ShowIncomplete/ShowComplete bound two-way to the pill checkboxes. Per-status counts derive from the live Shots collection and notify on collection change + after link/unlink. Applied to all three pages. Build clean (0 errors, 2 pre-existing AVLN3001), tests 240/240. |
