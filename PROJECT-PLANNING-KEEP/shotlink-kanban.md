@@ -8,7 +8,6 @@
 
 | ID | Backlog item | Detail |
 |---|---|---|
-| V1-01 | Search shots by name and notes | Case-insensitive; preserve stored shot order; clearing restores all shots. |
 | V1-02 | Search linked clips by filename | Identify the matching shot and clip. |
 | V1-03 | Filter shots with no linked clips | Show count and allow clearing the filter. |
 | V1-04 | Filter shots with missing media | Identify unavailable linked clips. |
@@ -71,3 +70,4 @@
 |---|---|---|
 | SH-01–SH-12 | Implemented organizer, project, media, and export features | See shipped feature inventory in the roadmap for exact scope. |
 | SH-16–SH-21 | Implemented visual design, migrations, and logging | See shipped feature inventory in the roadmap. |
+| V1-01 | Search shots by name and notes | Implemented and manually verified on Windows. Case-insensitive filter over Name OR Notes, preserves CreatedAt order, clears to restore the full list, "No shots found." state shown when nothing matches. Build clean (0 errors, 2 pre-existing AVLN3001), tests 233/233. |
