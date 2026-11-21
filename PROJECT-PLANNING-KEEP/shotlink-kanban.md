@@ -30,6 +30,7 @@
 | V1-23 | Define Windows v1 distribution | Choose installer/portable, publish config, identity/version, upgrade behavior. |
 | V1-24 | Smoke-test first run and upgrade | Fresh install, create project, restart, upgrade while preserving user data. |
 | V1-25 | Set release version from one source | Avoid stale hardcoded version values. |
+| V1-26 | Surface a visible Delete Shot action | Delete is implemented (Edit menu + Delete key via ShotListViewModel.DeleteShotAsync) but not discoverable; add a visible Delete Shot button in the shot-list toolbar. |
 | FUT-01 | Add Linux build and support | Future target after packaging, playback, dialogs, migrations validated. |
 | FUT-02 | Add AAF export | Select target NLE/version and validate representative imports. |
 | FUT-03 | Revisit DaVinci Resolve DRB export | Resume with repeatable import validation for a named Resolve version. |

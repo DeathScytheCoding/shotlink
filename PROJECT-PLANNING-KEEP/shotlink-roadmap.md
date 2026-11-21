@@ -43,6 +43,7 @@ Version 1.0 supports Windows. Its supported exports are the Shotlink JSON manife
 | V1-07 | Open a linked clip's containing folder | Planned for 1.0 | A clip action opens its resolved file location in Windows Explorer; unavailable clips show a clear status instead of opening a wrong location. |
 | V1-08 | Add optional preferred-take marking | Planned for 1.0, scope decision required | A user can mark one linked clip as preferred for a shot and clear/change the mark. Other clips remain valid and no take labels are required. The marker persists after reopen. |
 | V1-09 | Add optional per-clip note | Planned for 1.0, confirm user need | A user can enter and edit a short note on a linked clip (for example, “clean audio”); the note persists and appears in the project and JSON manifest. |
+| V1-26 | Surface a visible Delete Shot action | Planned for 1.0 | Delete is implemented (Edit menu + Delete key via ShotListViewModel.DeleteShotAsync) but not discoverable; add a visible Delete Shot button in the shot-list toolbar so it is not hidden in the menu. |
 
 ### Media recovery and project safety
 

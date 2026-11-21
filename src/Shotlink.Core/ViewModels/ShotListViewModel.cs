@@ -60,6 +60,35 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
     public ObservableCollection<ShotItemViewModel> Shots { get; } = new();
 
     /// <summary>
+    /// Live text of the shot-list search box. Bound two-way from the UI. When null or empty the
+    /// shot list shows all shots; otherwise <see cref="FilteredShots"/> is a case-insensitive
+    /// filter over <see cref="Shots"/> matching Name or Notes. Stored order (CreatedAt) is
+    /// preserved.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasFilteredShots))]
+    private string _searchQuery = string.Empty;
+
+    /// <summary>
+    /// The shots currently displayed after applying <see cref="SearchQuery"/>. This is the
+    /// collection the UI binds to (not <see cref="Shots"/>), so filtering never mutates the
+    /// loaded collection or its order.
+    /// </summary>
+    public ObservableCollection<ShotItemViewModel> FilteredShots { get; } = new();
+
+    /// <summary>
+    /// True when at least one shot survives the current search filter. Drives the
+    /// "No shots found." empty state. Derived from <see cref="FilteredShots"/>.
+    /// </summary>
+    public bool HasFilteredShots => FilteredShots.Count > 0;
+
+    /// <summary>
+    /// True when shots exist but none match the current search. Drives the "No shots found."
+    /// state.
+    /// </summary>
+    public bool HasShotsAndNoMatches => HasShots && FilteredShots.Count == 0;
+
+    /// <summary>
     /// Gets or sets the currently selected shot.
     /// Bound two-way to the shot list selection; used as the target when linking a clip.
     /// </summary>
@@ -194,6 +223,8 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
                 Shots.Add(new ShotItemViewModel(shot, linkedClips, this));
             }
 
+            SearchShots();
+
             HasShots = shots.Count > 0;
             RaiseStatus(shots.Count > 0
                 ? $"Loaded {shots.Count} shot(s)."
@@ -256,7 +287,37 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
         foreach (var shot in Shots)
             shot.Dispose();
         Shots.Clear();
+        FilteredShots.Clear();
     }
+
+    /// <summary>
+    /// Rebuilds <see cref="FilteredShots"/> from <see cref="Shots"/> using <see cref="SearchQuery"/>.
+    /// Case-insensitive match on Name or Notes; null/empty query keeps every shot. Stored order
+    /// (CreatedAt) is preserved. Called on every SearchQuery change and after every load.
+    /// </summary>
+    [RelayCommand]
+    private void SearchShots()
+    {
+        var query = (SearchQuery ?? string.Empty).Trim();
+        FilteredShots.Clear();
+        if (query.Length == 0)
+        {
+            foreach (var shot in Shots)
+                FilteredShots.Add(shot);
+            return;
+        }
+
+        foreach (var shot in Shots)
+        {
+            if ((shot.Name ?? string.Empty).Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                (shot.Notes ?? string.Empty).Contains(query, StringComparison.OrdinalIgnoreCase))
+            {
+                FilteredShots.Add(shot);
+            }
+        }
+    }
+
+    partial void OnSearchQueryChanged(string? oldValue, string newValue) => SearchShots();
 
     /// <summary>
     /// Links a FileEntry (clip) to a Shot by creating a ShotClip record.

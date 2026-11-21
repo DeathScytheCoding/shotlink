@@ -1,23 +1,23 @@
 <UserControl xmlns="https://github.com/avaloniaui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:vm="using:Shotlink.Core.ViewModels"
-             xmlns:helpers="using:Shotlink.Desktop.Helpers"
-             xmlns:controls="clr-namespace:Shotlink.Desktop.Controls"
-             xmlns:avalonia="using:Avalonia.Controls"
-             x:Class="Shotlink.Desktop.Views.ShotListPane"
-             x:DataType="vm:ShotListViewModel">
+              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+              xmlns:vm="using:Shotlink.Core.ViewModels"
+              xmlns:helpers="using:Shotlink.Desktop.Helpers"
+              xmlns:controls="clr-namespace:Shotlink.Desktop.Controls"
+              xmlns:avalonia="using:Avalonia.Controls"
+              x:Class="Shotlink.Desktop.Views.ShotListPane"
+              x:DataType="vm:ShotListViewModel">
 
     <!-- The single shared shot-list panel. Its DataContext is the MainWindowViewModel.ShotList
          view model, so the Shot and Transfer pages both bind to the SAME Shots collection and
          SelectedShot selection (one live pane, never a copy). The ItemTemplate and the per-clip
          unlink handler mirror the Link page's shot list exactly. The page supplies its own
-         "Shots" header.
+         "Shots" header and its own search toolbar row above this pane.
          Glass: the whole pane is wrapped in a frosted GlassCard so it refracts the window
          backdrop and reads as a glass panel on the Shot page. -->
 
     <!-- Exposes the shared InverseBooleanConverter under the "InverseBoolToVis" key so the
-          empty-state IsVisible binding below can resolve it. This key was previously declared in
-          MainWindow/LauncherModal only, not in this pane's resource scope. -->
+         empty-state IsVisible binding below can resolve it. This key was previously declared in
+         MainWindow/LauncherModal only, not in this pane's resource scope. -->
     <UserControl.Resources>
         <helpers:InverseBooleanConverter x:Key="InverseBoolToVis"/>
         <!-- The shot-list item template paints the ShotStatus badge with this converter. It was
@@ -31,8 +31,8 @@
     <controls:GlassCard>
         <Border BorderThickness="0" CornerRadius="0">
             <Panel>
-                <ListBox ItemsSource="{Binding Shots}"
-                         SelectedItem="{Binding SelectedShot, Mode=TwoWay}">
+                <ListBox ItemsSource="{Binding FilteredShots}"
+                        SelectedItem="{Binding SelectedShot, Mode=TwoWay}">
                     <ListBox.Styles>
                         <Style Selector="ListBoxItem">
                             <Setter Property="Padding" Value="8,6"/>
@@ -62,7 +62,7 @@
                                 <!-- Linked clips with per-clip unlink. Hidden on the transfer and
                                      shot pages via the ShowLinkedClips flag; kept on the link page. -->
                                 <ItemsControl ItemsSource="{Binding LinkedClips}"
-                                              IsVisible="{Binding ShowLinkedClips}">
+                                               IsVisible="{Binding ShowLinkedClips}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="vm:LinkedClip">
                                             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2">
@@ -96,9 +96,16 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
 
-                <!-- Empty state: no shots -->
+                <!-- Empty state: no shots loaded at all -->
                 <TextBlock Text="No shots yet."
                            IsVisible="{Binding HasShots, Converter={StaticResource InverseBoolToVis}}"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Opacity="0.6"/>
+
+                <!-- Empty state: shots loaded but none match the search -->
+                <TextBlock Text="No shots found."
+                           IsVisible="{Binding HasShotsAndNoMatches}"
                            HorizontalAlignment="Center"
                            VerticalAlignment="Center"
                            Opacity="0.6"/>

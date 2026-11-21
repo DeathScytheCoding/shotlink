@@ -17,9 +17,9 @@ namespace Shotlink.Tests;
 /// and the persisted state, so that status derivation via <see cref="ShotStatusCalculator"/> is
 /// verified end-to-end.
 /// </summary>
-public class ShotListViewModelTests
+public partial class ShotListViewModelTests
 {
-    private static (TestDatabase db, ShotListViewModel vm) Create()
+    internal static (TestDatabase db, ShotListViewModel vm) Create()
     {
         var db = new TestDatabase();
         var vm = new ShotListViewModel(db.Options, NullLogger<ShotListViewModel>.Instance);
