@@ -57,6 +57,17 @@ public partial class ShotItemViewModel : BaseViewModel, IDisposable
     /// <summary>
     /// Gets a value indicating whether any non-blank notes text should be displayed for this shot.
     /// </summary>
+    /// <summary>
+    /// File names of linked clips that match the current search query (V1-02), comma-separated, or
+    /// null when there is no query or no clip matches. Shown on the row so the matching clip is identifiable.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMatchedClips))]
+    private string? _matchedClipNames;
+
+    /// <summary>True when <see cref="MatchedClipNames"/> has content.</summary>
+    public bool HasMatchedClips => !string.IsNullOrEmpty(MatchedClipNames);
+
     public bool HasNotes => !string.IsNullOrWhiteSpace(Notes);
 
     /// <summary>

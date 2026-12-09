@@ -420,8 +420,7 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
     /// <summary>
     /// Rebuilds <see cref="FilteredShots"/> from <see cref="Shots"/> using <see cref="SearchQuery"/>
     /// and the selected status filter. The status filter runs first and short-circuits (no status
-    /// selected keeps every shot); the two filters AND together. Case-insensitive match on Name or
-    /// Notes; stored shot order is preserved. Called on every SearchQuery change, on every
+    /// selected keeps every shot); the two filters AND together. Case-insensitive match on Name, Notes or any linked clip file name; stored shot order is preserved. Called on every SearchQuery change, on every
     /// status-filter toggle, and after every link/unlink. Also refreshes each visible row's
     /// move-up/move-down availability.
     /// </summary>
@@ -435,6 +434,8 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
 
         foreach (var shot in Shots)
         {
+            shot.MatchedClipNames = null;
+
             // Status filter: keep the shot only if no status is selected, or its status is selected.
             bool statusOk = statusFilters.Count == 0
                 || (ShotStatusCalculator.Calculate(shot.ClipCount, shot.MinimumClipsWanted) is ShotStatus st
@@ -447,7 +448,14 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
             {
                 bool nameMatches = (shot.Name ?? string.Empty).Contains(query, StringComparison.OrdinalIgnoreCase);
                 bool notesMatches = (shot.Notes ?? string.Empty).Contains(query, StringComparison.OrdinalIgnoreCase);
-                if (!nameMatches && !notesMatches)
+                // V1-02: a shot also matches when any of its linked clip file names matches.
+                var matchedClips = shot.LinkedClips
+                    .Where(c => (c.FileName ?? string.Empty).Contains(query, StringComparison.OrdinalIgnoreCase))
+                    .Select(c => c.FileName)
+                    .ToList();
+                bool clipMatches = matchedClips.Count > 0;
+                shot.MatchedClipNames = clipMatches ? string.Join(", ", matchedClips) : null;
+                if (!nameMatches && !notesMatches && !clipMatches)
                     continue;
             }
 

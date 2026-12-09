@@ -8,9 +8,7 @@
 
 | ID | Backlog item | Detail |
 |---|---|---|
-| V1-02 | Search linked clips by filename | Identify the matching shot and clip. |
 | V1-04 | Filter shots with missing media | Add a Missing-Media checkbox to the same dropdown; identify unavailable linked clips. No separate control. |
-| V1-05 | Show per-shot linked clip count | Update after link/unlink and project reload. |
 | V1-07 | Open a linked clip's containing folder | Use resolved path; report unavailable clips clearly. |
 | V1-08 | Optional preferred-take marking | Decide scope; must remain optional and persist. |
 | V1-09 | Optional per-clip note | Confirm need; persist and include in project/manifest. |
@@ -27,12 +25,6 @@
 | V1-23 | Define Windows v1 distribution | Choose installer/portable, publish config, identity/version, upgrade behavior. |
 | V1-24 | Smoke-test first run and upgrade | Fresh install, create project, restart, upgrade while preserving user data. |
 | V1-25 | Set release version from one source | Avoid stale hardcoded version values. |
-| V1-26 | Surface a visible Delete Shot action | Delete is implemented (Edit menu + Delete key via ShotListViewModel.DeleteShotAsync) but not discoverable; add a visible Delete Shot button in the shot-list toolbar. |
-| V1-27 | Fix new/imported shots hidden until a filter is toggled (bug) | Show all shots by default after import/add/load; filters only narrow. Regression tests. |
-| V1-28 | Fix video player not replaying after end (bug) | Play after end restarts; play after seeking back resumes. |
-| V1-29 | Linked/unlinked indicator on Link-page media files | Gray/red to green dot or icon; updates on link/unlink and reload; not color-only. |
-| V1-30 | Filter media files by linked/unlinked | Multi-select dropdown like the shot filter; ANDs with search. |
-| V1-31 | Remove button for media files on Link page | Confirm; delete linked clips explicitly; never delete disk files. |
 | V1-32 | Media browser tab | Browse folders, preview in player, add to project media; no duplicates by path. |
 | FUT-01 | Add Linux build and support | Future target after packaging, playback, dialogs, migrations validated. |
 | FUT-02 | Add AAF export | Select target NLE/version and validate representative imports. |
@@ -68,6 +60,14 @@
 | V1-20 | Run end-to-end editor workflow acceptance | Record Windows environment and outcomes across full workflow and exports. |
 | V1-21 | Verify video player on real media | Include unsupported/missing media behavior and known limitations. |
 | V1-22 | Verify Transfer page metadata | Check representative files and missing metadata presentation. |
+| V1-02 | Search linked clips by filename | Implemented 2026-12-10: search also matches linked clip file names; the row shows 'Matching clip: <names>'. Manually check on all three pages. |
+| V1-05 | Show per-shot linked clip count | Already present: each shot row shows '{N} clip(s)', updated on link/unlink and reload. Confirm visually. |
+| V1-26 | Surface a visible Delete Shot action | Implemented 2026-12-10: Delete button on Shot page toolbar, Delete Shot on Link page toolbar; Edit menu/Delete key now confirm via ConfirmDialog. Check the dialog and that media files are untouched. |
+| V1-27 | Fix new/imported shots hidden until a filter is toggled (bug) | Fixed 2026-12-10: Shots.CollectionChanged re-runs SearchShots. Repeat: new project, import CSV, add shot; shots show immediately on all pages. |
+| V1-28 | Fix video player not replaying after end (bug) | Fixed 2026-12-10 (untestable without LibVLC): Play and seek after end reload the clip. Play a short clip to the end, press Play; seek back after end. |
+| V1-29 | Linked/unlinked indicator on Link-page media files | Implemented 2026-12-10: green dot + 'Linked' / gray dot + 'Unlinked' on Link-page media rows; updates on link/unlink/reload. |
+| V1-30 | Filter media files by linked/unlinked | Implemented 2026-12-10: media search box + Linked/Unlinked filter dropdown on Link page; ANDs together. |
+| V1-31 | Remove button for media files on Link page | Implemented 2026-12-10: Remove button on Link page, confirms, deletes links explicitly, never deletes disk files. Check shot statuses update. |
 
 ## Done
 

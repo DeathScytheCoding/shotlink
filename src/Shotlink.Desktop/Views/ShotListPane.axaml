@@ -68,6 +68,10 @@
                                            Opacity="0.75"
                                            TextWrapping="Wrap"
                                            IsVisible="{Binding HasNotes}"/>
+                                <TextBlock Text="{Binding MatchedClipNames, StringFormat='Matching clip: {}{0}'}"
+                                           FontSize="11" Opacity="0.85" Foreground="#FFD8B4FE"
+                                           TextWrapping="Wrap"
+                                           IsVisible="{Binding HasMatchedClips}"/>
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <Border CornerRadius="9" Padding="6,2"
                                             Background="{Binding Status, Converter={StaticResource StatusBadge}}"
