@@ -11,7 +11,6 @@
 | V1-02 | Search linked clips by filename | Identify the matching shot and clip. |
 | V1-04 | Filter shots with missing media | Add a Missing-Media checkbox to the same dropdown; identify unavailable linked clips. No separate control. |
 | V1-05 | Show per-shot linked clip count | Update after link/unlink and project reload. |
-| V1-06 | Preserve and edit shot order | Reorder shots; persist order and use it in exports. |
 | V1-07 | Open a linked clip's containing folder | Use resolved path; report unavailable clips clearly. |
 | V1-08 | Optional preferred-take marking | Decide scope; must remain optional and persist. |
 | V1-09 | Optional per-clip note | Confirm need; persist and include in project/manifest. |
@@ -59,6 +58,7 @@
 | SH-13 | Validate video preview player | Real playback, seek, volume, lifecycle, representative Windows footage. |
 | SH-14 | Validate Transfer page clip details | Compare duration, resolution, codec, and size with source/FFprobe. |
 | SH-15 | Validate project save/reopen and portability | Close/reopen and relocate project/media scenarios. |
+| V1-06 | Preserve and edit shot order | Implemented 2026-12-09 (arrows, `Shot.Order` + migration 005, exports). Manually check: arrows enabled/disabled at the ends on all three pages, order survives close/reopen, and both exports follow it. |
 | V1-20 | Run end-to-end editor workflow acceptance | Record Windows environment and outcomes across full workflow and exports. |
 | V1-21 | Verify video player on real media | Include unsupported/missing media behavior and known limitations. |
 | V1-22 | Verify Transfer page metadata | Check representative files and missing metadata presentation. |

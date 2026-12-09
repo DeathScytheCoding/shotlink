@@ -122,9 +122,11 @@ Desktop (if Option A): `ShotItemViewModel.CanMoveUp/CanMoveDown` reflect neighbo
 
 ---
 
-## Open questions for the user
+## Decisions (resolved 2026-12-09)
 
-1. **Arrow rendering approach:** Option A (per-row `CanMoveUp/CanMoveDown` bound in XAML) or Option B (code-behind command calls)? Option A is recommended.
-2. **Migration seed strategy:** For existing databases, seed `Order` from `CreatedAt` order. Confirm this baseline is acceptable (it preserves current visual order on upgrade).
-3. **Keyboard shortcuts:** FUT-05 plans arrow-key/shortcut shot movement. Should V1-06 wire the up/down arrows to also respond to keyboard shortcuts, or leave that for FUT-05?
-4. **Arrow placement:** next to the clip-count/status badge (current plan), or as a dedicated control row above the shot name?
+1. Arrow rendering: option A (per-row `CanMoveUp`/`CanMoveDown`).
+2. Migration seed: yes, seed from `CreatedAt` order (done in SQL inside the migration).
+3. Keyboard shortcuts: deferred to FUT-05.
+4. Arrow placement: right side of the row, up and down side by side.
+
+Status: implemented 2026-12-09; see `PROJECT_CONTEXT.md` session log.
