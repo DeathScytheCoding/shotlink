@@ -28,6 +28,12 @@
 | V1-24 | Smoke-test first run and upgrade | Fresh install, create project, restart, upgrade while preserving user data. |
 | V1-25 | Set release version from one source | Avoid stale hardcoded version values. |
 | V1-26 | Surface a visible Delete Shot action | Delete is implemented (Edit menu + Delete key via ShotListViewModel.DeleteShotAsync) but not discoverable; add a visible Delete Shot button in the shot-list toolbar. |
+| V1-27 | Fix new/imported shots hidden until a filter is toggled (bug) | Show all shots by default after import/add/load; filters only narrow. Regression tests. |
+| V1-28 | Fix video player not replaying after end (bug) | Play after end restarts; play after seeking back resumes. |
+| V1-29 | Linked/unlinked indicator on Link-page media files | Gray/red to green dot or icon; updates on link/unlink and reload; not color-only. |
+| V1-30 | Filter media files by linked/unlinked | Multi-select dropdown like the shot filter; ANDs with search. |
+| V1-31 | Remove button for media files on Link page | Confirm; delete linked clips explicitly; never delete disk files. |
+| V1-32 | Media browser tab | Browse folders, preview in player, add to project media; no duplicates by path. |
 | FUT-01 | Add Linux build and support | Future target after packaging, playback, dialogs, migrations validated. |
 | FUT-02 | Add AAF export | Select target NLE/version and validate representative imports. |
 | FUT-03 | Revisit DaVinci Resolve DRB export | Resume with repeatable import validation for a named Resolve version. |

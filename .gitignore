@@ -434,3 +434,5 @@ FodyWeavers.xsd
 .vscode/
 .roo/
 .dsh/
+# Local session notes
+PROJECT_CONTEXT.md
