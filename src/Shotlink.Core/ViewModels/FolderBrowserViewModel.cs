@@ -257,10 +257,107 @@ public partial class FolderBrowserViewModel : BaseViewModel
     {
         ScannedFiles.Clear();
         foreach (var entry in entries)
+        {
+            entry.IsLinked = _linkedClipIds.Contains(entry.Id);
             ScannedFiles.Add(entry);
+        }
 
         HasFiles = ScannedFiles.Count > 0;
         SelectedFile = null;
+        ApplyFileFilter();
+    }
+
+    private HashSet<Guid> _linkedClipIds = new();
+
+    /// <summary>
+    /// Supplies the ids of media files linked to any shot and updates every row's
+    /// <see cref="FileEntry.IsLinked"/> indicator (V1-29). Re-applies the linked/unlinked filter.
+    /// </summary>
+    public void SetLinkedClipIds(IEnumerable<Guid> linkedIds)
+    {
+        _linkedClipIds = linkedIds.ToHashSet();
+        foreach (var entry in ScannedFiles)
+            entry.IsLinked = _linkedClipIds.Contains(entry.Id);
+        ApplyFileFilter();
+    }
+
+    /// <summary>The media files shown in the list after the search and linked/unlinked filters (V1-30).</summary>
+    public ObservableCollection<FileEntry> FilteredFiles { get; } = new();
+
+    /// <summary>Case-insensitive file-name search over the media list.</summary>
+    [ObservableProperty]
+    private string _mediaSearchQuery = string.Empty;
+
+    partial void OnMediaSearchQueryChanged(string value) => ApplyFileFilter();
+
+    private bool _showLinked;
+    private bool _showUnlinked;
+
+    /// <summary>Filter: include linked media files. With neither option checked, all files show.</summary>
+    public bool ShowLinked
+    {
+        get => _showLinked;
+        set { if (_showLinked == value) return; _showLinked = value; OnPropertyChanged(); ApplyFileFilter(); }
+    }
+
+    /// <summary>Filter: include unlinked media files. With neither option checked, all files show.</summary>
+    public bool ShowUnlinked
+    {
+        get => _showUnlinked;
+        set { if (_showUnlinked == value) return; _showUnlinked = value; OnPropertyChanged(); ApplyFileFilter(); }
+    }
+
+    /// <summary>True when files exist but none match the search/filter.</summary>
+    public bool HasFilesAndNoMatches => HasFiles && FilteredFiles.Count == 0;
+
+    private void ApplyFileFilter()
+    {
+        var query = (MediaSearchQuery ?? string.Empty).Trim();
+        var selected = SelectedFile;
+        FilteredFiles.Clear();
+        foreach (var entry in ScannedFiles)
+        {
+            // Linked/unlinked: nothing or both checked = no restriction.
+            if (ShowLinked != ShowUnlinked && entry.IsLinked != ShowLinked)
+                continue;
+            if (query.Length > 0 && !entry.FileName.Contains(query, StringComparison.OrdinalIgnoreCase))
+                continue;
+            FilteredFiles.Add(entry);
+        }
+
+        if (selected is not null && FilteredFiles.Contains(selected))
+            SelectedFile = selected;
+        OnPropertyChanged(nameof(HasFilesAndNoMatches));
+    }
+
+    /// <summary>
+    /// Removes a media file from the project (V1-31): deletes its shot links explicitly (the
+    /// FileEntry to ShotClip relationship is Restrict), then the FileEntry row. Never touches the
+    /// file on disk. Returns the number of shot links removed, or -1 when the file was not found.
+    /// </summary>
+    public async Task<int> RemoveFileAsync(Guid fileId, DbContextOptions<ProductionContext> databaseOptions)
+    {
+        await using var context = new ProductionContext(databaseOptions);
+        var entry = await context.FileEntries.FirstOrDefaultAsync(f => f.Id == fileId);
+        if (entry is null)
+            return -1;
+
+        var links = await context.ShotClips.Where(sc => sc.ClipId == fileId).ToListAsync();
+        context.ShotClips.RemoveRange(links);
+        context.FileEntries.Remove(entry);
+        await context.SaveChangesAsync();
+
+        var row = ScannedFiles.FirstOrDefault(f => f.Id == fileId);
+        if (row is not null)
+        {
+            if (ReferenceEquals(SelectedFile, row))
+                SelectedFile = null;
+            ScannedFiles.Remove(row);
+        }
+
+        HasFiles = ScannedFiles.Count > 0;
+        ApplyFileFilter();
+        return links.Count;
     }
  
      /// <summary>

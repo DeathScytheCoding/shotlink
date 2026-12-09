@@ -243,6 +243,16 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
             SearchShots();
     }
 
+    /// <summary>
+    /// Raised whenever the set of shot-to-clip links may have changed (load, link, unlink, delete
+    /// shot) so the media list can refresh its linked indicators (V1-29).
+    /// </summary>
+    public event EventHandler? LinksChanged;
+
+    /// <summary>Ids of every media file currently linked to at least one loaded shot.</summary>
+    public HashSet<Guid> GetLinkedClipIds()
+        => Shots.SelectMany(s => s.LinkedClips).Select(c => c.ClipId).ToHashSet();
+
     private void RaiseShotCountsChanged()
     {
         OnPropertyChanged(nameof(MissingShotCount));
@@ -339,6 +349,7 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
             }
 
             SearchShots();
+            LinksChanged?.Invoke(this, EventArgs.Empty);
 
             HasShots = shots.Count > 0;
             RaiseStatus(shots.Count > 0
@@ -374,6 +385,7 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
     {
         DisposeRows();
         HasShots = false;
+        LinksChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>
@@ -618,6 +630,7 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
                 SearchShots();
             }
 
+            LinksChanged?.Invoke(this, EventArgs.Empty);
             return (true, $"Linked '{fileEntry.FileName}' to '{shot.Name}'.");
         }
         catch (Exception ex)
@@ -679,6 +692,7 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
                 SearchShots();
             }
 
+            LinksChanged?.Invoke(this, EventArgs.Empty);
             return (true, "Clip unlinked.");
         }
         catch (Exception ex)
@@ -909,6 +923,7 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
                 Shots.Remove(shotItem);
             }
             HasShots = Shots.Count > 0;
+            LinksChanged?.Invoke(this, EventArgs.Empty);
 
             // Keep a selection when possible so the shot list never ends up empty after a delete.
             if (Shots.Count > 0)

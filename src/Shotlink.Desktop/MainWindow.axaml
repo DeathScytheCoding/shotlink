@@ -488,13 +488,35 @@
                        <!-- LEFT pane: Folder browser / scanned files. The symmetric margin keeps the
                              pane inset from the window edge; the dedicated Link Clip column provides
                              the gap to the seam. -->
-                      <Grid ColumnDefinitions="*" RowDefinitions="Auto,*" Margin="8">
+                      <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto,*" Margin="8">
                          <TextBlock Grid.Row="0" Text="Media Files" FontSize="16" FontWeight="SemiBold" Margin="8,0,8,4"/>
 
+                         <!-- Media search + linked/unlinked filter (V1-30). ANDs together. -->
+                         <StackPanel Grid.Row="1" Orientation="Horizontal"
+                                     DataContext="{Binding DataContext.FolderBrowser, ElementName=RootWindow}">
+                             <TextBox Margin="8,0,0,6" Width="180"
+                                      PlaceholderText="Search media…"
+                                      Text="{Binding MediaSearchQuery, Mode=TwoWay}"/>
+                             <DropDownButton Margin="8,0,8,6" Padding="8,4" MinHeight="0"
+                                             ToolTip.Tip="Filter media by link state. With neither or both checked, all files show.">
+                                 <DropDownButton.Content>
+                                     <TextBlock Text="Filter" VerticalAlignment="Center"/>
+                                 </DropDownButton.Content>
+                                 <DropDownButton.Flyout>
+                                     <MenuFlyout>
+                                         <MenuItem Header="Linked" ToggleType="CheckBox"
+                                                   IsChecked="{Binding ShowLinked, Mode=TwoWay}"/>
+                                         <MenuItem Header="Unlinked" ToggleType="CheckBox"
+                                                   IsChecked="{Binding ShowUnlinked, Mode=TwoWay}"/>
+                                     </MenuFlyout>
+                                 </DropDownButton.Flyout>
+                             </DropDownButton>
+                         </StackPanel>
+
                      <!-- Scanned files list -->
-                         <desktopcontrols:GlassCard Grid.Row="1" Margin="0,4,0,0">
+                         <desktopcontrols:GlassCard Grid.Row="2" Margin="0,4,0,0">
                              <Panel>
-                                 <ListBox ItemsSource="{Binding FolderBrowser.ScannedFiles}"
+                                 <ListBox ItemsSource="{Binding FolderBrowser.FilteredFiles}"
                                           SelectedItem="{Binding FolderBrowser.SelectedFile, Mode=TwoWay}">
                                      <ListBox.Styles>
                                          <Style Selector="ListBoxItem">
@@ -503,8 +525,20 @@
                                      </ListBox.Styles>
                                      <ListBox.ItemTemplate>
                                          <DataTemplate x:DataType="entities:FileEntry">
-                                             <Grid ColumnDefinitions="*,Auto,Auto,Auto">
-                                                 <Grid Grid.Column="0" ColumnDefinitions="*,Auto" Margin="0,0,12,0">
+                                             <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
+                                                 <!-- Linked indicator (V1-29): dot + text so it is not color-only. -->
+                                                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4"
+                                                             Margin="0,0,10,0" VerticalAlignment="Center">
+                                                     <Ellipse Width="10" Height="10" Fill="#FF16A34A"
+                                                              IsVisible="{Binding IsLinked}"/>
+                                                     <Ellipse Width="10" Height="10" Fill="#FF9CA3AF"
+                                                              IsVisible="{Binding !IsLinked}"/>
+                                                     <TextBlock Text="Linked" FontSize="10" Foreground="#FF16A34A"
+                                                                IsVisible="{Binding IsLinked}"/>
+                                                     <TextBlock Text="Unlinked" FontSize="10" Opacity="0.6"
+                                                                IsVisible="{Binding !IsLinked}"/>
+                                                 </StackPanel>
+                                                 <Grid Grid.Column="1" ColumnDefinitions="*,Auto" Margin="0,0,12,0">
                                                      <TextBlock Grid.Column="0"
                                                                 Text="{Binding FileName}"
                                                                 Foreground="{Binding IsUnavailable, Converter={StaticResource FileMissingBrush}}"
@@ -518,15 +552,15 @@
                                                                 VerticalAlignment="Center"
                                                                 IsVisible="{Binding IsUnavailable}"/>
                                                  </Grid>
-                                                 <TextBlock Grid.Column="1"
+                                                 <TextBlock Grid.Column="2"
                                                             Text="{Binding Duration, Converter={StaticResource DurationText}}"
                                                             Opacity="0.75"
                                                             Margin="0,0,12,0"/>
-                                                 <TextBlock Grid.Column="2"
+                                                 <TextBlock Grid.Column="3"
                                                             Text="{Binding ., Converter={StaticResource ResolutionText}}"
                                                             Opacity="0.75"
                                                             Margin="0,0,12,0"/>
-                                                 <TextBlock Grid.Column="3"
+                                                 <TextBlock Grid.Column="4"
                                                             Text="{Binding FileSize, Converter={StaticResource FileSizeText}}"
                                                             Opacity="0.75"/>
                                              </Grid>
@@ -542,6 +576,11 @@
                                             Opacity="0.6"
                                             TextAlignment="Center"
                                             TextWrapping="Wrap"/>
+                                 <TextBlock Text="No media files found."
+                                            IsVisible="{Binding FolderBrowser.HasFilesAndNoMatches}"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            Opacity="0.6"/>
                              </Panel>
                          </desktopcontrols:GlassCard>
 
@@ -661,6 +700,11 @@
                                ToolTip.Tip="Re-read media metadata for files already in this project."
                                Click="OnRefreshMetadataClicked"
                                IsEnabled="{Binding ProjectBar.IsProjectOpen}"/>
+                       <Button Content="Remove"
+                               Padding="12,4"
+                               ToolTip.Tip="Remove the selected media file from the project (the file on disk is not deleted)."
+                               Command="{Binding RemoveSelectedMediaCommand}"
+                               IsEnabled="{Binding FolderBrowser.SelectedFile, Converter={x:Static ObjectConverters.IsNotNull}}"/>
                    </StackPanel>
 
                    <StackPanel Grid.Row="1" Grid.Column="2"

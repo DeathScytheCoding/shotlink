@@ -225,6 +225,7 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
 
         // Funnel child status messages into the single transient bottom-center status bar.
         ShotList.StatusChanged += ShowTransientStatus;
+        ShotList.LinksChanged += (_, _) => FolderBrowser.SetLinkedClipIds(ShotList.GetLinkedClipIds());
         FolderBrowser.StatusChanged += ShowTransientStatus;
 
         // Route child severity signals into the severity host. These do not set a message; they
@@ -565,6 +566,39 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
               return;
 
           await ShotList.DeleteShotAsync(shot.ShotId);
+      }
+
+      /// <summary>
+      /// Removes the selected media file from the project (V1-31) after confirmation. Linked shot
+      /// clips are deleted explicitly; the file on disk is never touched.
+      /// </summary>
+      [RelayCommand]
+      public async Task RemoveSelectedMediaAsync()
+      {
+          var file = FolderBrowser.SelectedFile;
+          var options = _projectService.ActiveProject?.Options;
+          if (file is null || options is null) return;
+
+          if (ConfirmAsync is not null
+              && !await ConfirmAsync("Remove media file",
+                  file.IsLinked
+                      ? $"Remove '{file.FileName}' from the project? It is linked to one or more shots; those links will be removed. The file on disk is not deleted."
+                      : $"Remove '{file.FileName}' from the project? The file on disk is not deleted.",
+                  "Remove"))
+              return;
+
+          var removedLinks = await FolderBrowser.RemoveFileAsync(file.Id, options);
+          if (removedLinks < 0)
+          {
+              ShowTransientStatus("Media file not found.");
+              return;
+          }
+
+          _projectService.MarkDirty();
+          await ShotList.LoadShotsAsync(); // refresh clip counts / statuses
+          ShowTransientStatus(removedLinks > 0
+              ? $"Removed '{file.FileName}' and {removedLinks} shot link(s)."
+              : $"Removed '{file.FileName}'.");
       }
 
       /// <summary>

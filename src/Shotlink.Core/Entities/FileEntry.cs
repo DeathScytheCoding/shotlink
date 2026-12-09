@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
@@ -7,7 +8,7 @@ namespace Shotlink.Core.Entities;
 /// Represents a media file entry discovered or imported into the application.
 /// Stores file-level metadata for video/audio assets.
 /// </summary>
-public class FileEntry
+public class FileEntry : INotifyPropertyChanged
 {
     /// <summary>
     /// Gets or sets the unique identifier for this file entry.
@@ -63,6 +64,27 @@ public class FileEntry
     /// "use the absolute <see cref="FilePath"/>". Populated on Save As and on re-point.
     /// </summary>
     public string? RelativePathHint { get; set; }
+
+    private bool _isLinked;
+
+    /// <inheritdoc/>
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>
+    /// Gets or sets whether this media file is linked to at least one shot. Not persisted; derived
+    /// from the project's shot links and kept current by the folder browser (V1-29).
+    /// </summary>
+    [NotMapped]
+    public bool IsLinked
+    {
+        get => _isLinked;
+        set
+        {
+            if (_isLinked == value) return;
+            _isLinked = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsLinked)));
+        }
+    }
 
     /// <summary>Gets or sets whether the referenced media file is currently unavailable.</summary>
     [NotMapped]
