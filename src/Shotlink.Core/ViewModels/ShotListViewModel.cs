@@ -62,8 +62,8 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
     /// <summary>
     /// Live text of the shot-list search box. Bound two-way from the UI. When null or empty the
     /// shot list shows all shots; otherwise <see cref="FilteredShots"/> is a case-insensitive
-    /// filter over <see cref="Shots"/> matching Name or Notes. Stored order (CreatedAt) is
-    /// preserved.
+    /// filter over <see cref="Shots"/> matching Name or Notes. Stored shot order (<see cref="Shot.Order"/>)
+    /// is preserved.
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasFilteredShots))]
@@ -272,7 +272,8 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
             var shots = await context.Shots
                 .AsNoTracking()
                 .Include(s => s.Clips)
-                .OrderBy(s => s.CreatedAt)
+                .OrderBy(s => s.Order)
+                .ThenBy(s => s.CreatedAt)
                 .ToListAsync();
 
             // Resolve file names for every linked clip in one query.
@@ -396,8 +397,9 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
     /// Rebuilds <see cref="FilteredShots"/> from <see cref="Shots"/> using <see cref="SearchQuery"/>
     /// and the selected status filter. The status filter runs first and short-circuits (no status
     /// selected keeps every shot); the two filters AND together. Case-insensitive match on Name or
-    /// Notes; stored order (CreatedAt) is preserved. Called on every SearchQuery change, on every
-    /// status-filter toggle, and after every link/unlink.
+    /// Notes; stored shot order is preserved. Called on every SearchQuery change, on every
+    /// status-filter toggle, and after every link/unlink. Also refreshes each visible row's
+    /// move-up/move-down availability.
     /// </summary>
     [RelayCommand]
     private void SearchShots()
@@ -426,9 +428,106 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
 
             FilteredShots.Add(shot);
         }
+
+        RefreshMoveState();
     }
 
     partial void OnSearchQueryChanged(string? oldValue, string newValue) => SearchShots();
+
+    /// <summary>
+    /// Sets each visible row's <see cref="ShotItemViewModel.CanMoveUp"/>/<see cref="ShotItemViewModel.CanMoveDown"/>
+    /// from its position in <see cref="FilteredShots"/>: the first visible row cannot move up and
+    /// the last cannot move down. Rows hidden by a filter keep their previous (unused) values.
+    /// </summary>
+    private void RefreshMoveState()
+    {
+        for (var i = 0; i < FilteredShots.Count; i++)
+        {
+            FilteredShots[i].CanMoveUp = i > 0;
+            FilteredShots[i].CanMoveDown = i < FilteredShots.Count - 1;
+        }
+    }
+
+    /// <summary>
+    /// Moves a shot one position up (<paramref name="delta"/> = -1) or down (+1) relative to its
+    /// visible neighbor and persists the new order. With no filter active this swaps adjacent shots;
+    /// with a filter active the shot takes the position of the next visible shot (hidden shots in
+    /// between shift by one). Every shot's <see cref="Shot.Order"/> is rewritten as a gap-free
+    /// 0..N-1 sequence in a single save. Rejected (no change) at the top/bottom of the visible list.
+    /// </summary>
+    /// <param name="shotId">The shot to move.</param>
+    /// <param name="delta">-1 to move up, +1 to move down.</param>
+    /// <returns>A tuple indicating success and a user-facing message.</returns>
+    public async Task<(bool Success, string Message)> MoveShotAsync(Guid shotId, int delta)
+    {
+        if (delta != -1 && delta != 1)
+            return (false, "Invalid move.");
+
+        var visibleIndex = -1;
+        for (var i = 0; i < FilteredShots.Count; i++)
+        {
+            if (FilteredShots[i].ShotId == shotId)
+            {
+                visibleIndex = i;
+                break;
+            }
+        }
+
+        if (visibleIndex < 0)
+            return (false, "Shot not found.");
+
+        var neighborIndex = visibleIndex + delta;
+        if (neighborIndex < 0 || neighborIndex >= FilteredShots.Count)
+            return (false, delta < 0 ? "Shot is already first." : "Shot is already last.");
+
+        var shotVm = FilteredShots[visibleIndex];
+        var neighborVm = FilteredShots[neighborIndex];
+        var from = Shots.IndexOf(shotVm);
+        var to = Shots.IndexOf(neighborVm);
+        if (from < 0 || to < 0)
+            return (false, "Shot not found.");
+
+        try
+        {
+            // New full ordering: the moved shot takes the neighbor's position.
+            var ids = Shots.Select(s => s.ShotId).ToList();
+            ids.RemoveAt(from);
+            ids.Insert(to, shotId);
+
+            await using var context = new ProductionContext(_dbOptions);
+            var entities = await context.Shots.Where(s => ids.Contains(s.Id)).ToDictionaryAsync(s => s.Id);
+            for (var i = 0; i < ids.Count; i++)
+            {
+                if (entities.TryGetValue(ids[i], out var entity))
+                    entity.Order = i;
+            }
+
+            await context.SaveChangesAsync();
+            _projectService?.MarkDirty();
+
+            // Reorder in memory without rebuilding the collections, then keep the selection (the
+            // ListBox may drop it while an item is moved).
+            var selected = SelectedShot;
+            Shots.Move(from, to);
+            FilteredShots.Move(visibleIndex, neighborIndex);
+            RefreshMoveState();
+            SelectedShot = selected;
+
+            return (true, $"Moved '{shotVm.Name}' {(delta < 0 ? "up" : "down")}.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to move shot {ShotId}.", shotId);
+            return (false, $"Error moving shot: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Returns the next shot <see cref="Shot.Order"/> value (max + 1, or 0 when there are none) so
+    /// newly created or imported shots append to the end of the list.
+    /// </summary>
+    private static async Task<int> NextShotOrderAsync(ProductionContext context)
+        => ((await context.Shots.Select(s => (int?)s.Order).MaxAsync()) ?? -1) + 1;
 
     /// <summary>
     /// Links a FileEntry (clip) to a Shot by creating a ShotClip record.
@@ -592,7 +691,8 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
                 Name = name,
                 Notes = notes,
                 Status = ShotStatus.Missing,
-                MinimumClipsWanted = minimumClipsWanted
+                MinimumClipsWanted = minimumClipsWanted,
+                Order = await NextShotOrderAsync(context)
             };
 
             context.Shots.Add(shot);
@@ -659,6 +759,7 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
                 return (true, $"All {rows.Count} shot(s) were duplicates; nothing imported.");
 
             var created = new List<Shot>();
+            var nextOrder = await NextShotOrderAsync(context);
             foreach (var row in toAdd)
             {
                 var minimum = ParseMinimum(row.RawMinimum);
@@ -667,7 +768,8 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
                     Name = row.Name,
                     Notes = string.IsNullOrWhiteSpace(row.Notes) ? null : row.Notes,
                     Status = ShotStatus.Missing,
-                    MinimumClipsWanted = minimum
+                    MinimumClipsWanted = minimum,
+                    Order = nextOrder++
                 };
                 context.Shots.Add(shot);
                 created.Add(shot);

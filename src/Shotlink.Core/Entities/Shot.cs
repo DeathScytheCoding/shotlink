@@ -42,6 +42,14 @@ public class Shot
     public DateTime CreatedAt { get; set; }
 
     /// <summary>
+    /// Gets or sets the user-defined position of this shot in the shot list (ascending, zero-based).
+    /// Edited with the up/down arrows and used by the shot list and every export. Distinct from
+    /// <see cref="ShotClip.Order"/>, which orders clips within a shot. Ties (e.g. rows created
+    /// before this column existed) fall back to <see cref="CreatedAt"/>.
+    /// </summary>
+    public int Order { get; set; }
+
+    /// <summary>
     /// Gets the clips associated with this shot.
     /// </summary>
     public ICollection<ShotClip> Clips { get; set; } = new List<ShotClip>();

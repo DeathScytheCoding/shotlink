@@ -11,7 +11,7 @@ namespace Shotlink.Core.Projects.Export;
 /// reads, each shot's <see cref="ShotClips"/> ordered by <see cref="ShotClip.Order"/> with their
 /// <see cref="FileEntry"/> included, and each media path resolved through <see cref="Projects.PathResolver"/>.
 ///
-/// Shots are emitted in creation order; a shot with zero clips is still emitted with an empty
+/// Shots are emitted in the user's stored shot order; a shot with zero clips is still emitted with an empty
 /// <see cref="ExportableShot.Clips"/> so empty shots stay reportable. Every clip is recorded, and
 /// its missing state is flagged (never skipped) so exporters can surface it.
 /// </summary>
@@ -32,7 +32,7 @@ public static class ExportQuery
     /// Stateless path resolver. Optional so callers/tests can inject a shared instance; a new one is
     /// created when null.
     /// </param>
-    /// <returns>The shots, in creation order, each with its ordered clips.</returns>
+    /// <returns>The shots, in stored shot order, each with its ordered clips.</returns>
     public static async Task<List<ExportableShot>> LoadShotsAsync(
         DbContextOptions<ProductionContext> options,
         string? projectRoot,
@@ -43,10 +43,12 @@ public static class ExportQuery
 
         await using var context = new ProductionContext(options);
 
-        // Emit shots in creation order so bins and their per-shot Order are stable across runs.
+        // Emit shots in the user's stored order (CreatedAt breaks ties) so bins and their per-shot
+        // Order are stable across runs.
         var shots = await context.Shots
             .AsNoTracking()
-            .OrderBy(s => s.CreatedAt)
+            .OrderBy(s => s.Order)
+            .ThenBy(s => s.CreatedAt)
             .ToListAsync(cancellationToken);
 
         var result = new List<ExportableShot>(shots.Count);

@@ -138,6 +138,40 @@ public partial class ShotItemViewModel : BaseViewModel, IDisposable
     }
 
     /// <summary>
+    /// Gets or sets whether this shot can move up (false for the first visible shot). Maintained by
+    /// the parent <see cref="ShotListViewModel"/>; bound to the up arrow's IsEnabled.
+    /// </summary>
+    [ObservableProperty]
+    private bool _canMoveUp;
+
+    /// <summary>
+    /// Gets or sets whether this shot can move down (false for the last visible shot). Maintained by
+    /// the parent <see cref="ShotListViewModel"/>; bound to the down arrow's IsEnabled.
+    /// </summary>
+    [ObservableProperty]
+    private bool _canMoveDown;
+
+    /// <summary>
+    /// Moves this shot one position up. Delegates to the parent, which persists the new order.
+    /// </summary>
+    [RelayCommand]
+    public async Task MoveUpAsync()
+    {
+        if (_parent is not null)
+            await _parent.MoveShotAsync(ShotId, -1);
+    }
+
+    /// <summary>
+    /// Moves this shot one position down. Delegates to the parent, which persists the new order.
+    /// </summary>
+    [RelayCommand]
+    public async Task MoveDownAsync()
+    {
+        if (_parent is not null)
+            await _parent.MoveShotAsync(ShotId, 1);
+    }
+
+    /// <summary>
     /// Unlinks the specified clip from this shot. Delegates to the parent, which owns all
     /// database access and recomputes/persists status via <see cref="ShotStatusCalculator"/>.
     /// </summary>

@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -206,6 +208,36 @@ public sealed class ProjectServiceTests : IDisposable
         await using var probe = new ProductionContext(NewProjectOptions(path));
         var manifest = await probe.ProjectManifests.FirstAsync();
         Assert.Equal(ShotlinkProjectManifest.CurrentFormatVersion, manifest.FormatVersion);
+    }
+
+    [Fact]
+    public async Task OpenAsync_FormatVersion1Project_IsLegacy_AndUpgradePreservesShotOrder()
+    {
+        // A project saved before V1-06: schema at migration 004 (no Shot.Order) and a v1 manifest.
+        // EF stores Guids as uppercase TEXT, so raw-SQL ids must match that casing.
+        var path = Path.Combine(_tempDir, "V1Project.shotlink");
+        await using (var ctx = new ProductionContext(NewProjectOptions(path)))
+        {
+            await ctx.GetService<IMigrator>().MigrateAsync("20261023040226_004_ShotlinkProjectManifest_MediaFolderHint");
+            await ctx.Database.ExecuteSqlRawAsync(
+                $"INSERT INTO \"ProjectManifests\" (\"ProjectId\", \"Name\", \"FormatVersion\", \"CreatedUtc\", \"UpdatedUtc\") VALUES ('{Guid.NewGuid().ToString().ToUpperInvariant()}', 'V1Project', 1, '2026-01-01 00:00:00', '2026-01-01 00:00:00')");
+            await ctx.Database.ExecuteSqlRawAsync(
+                $"INSERT INTO \"Shots\" (\"Id\", \"Name\", \"Status\", \"CreatedAt\") VALUES ('{Guid.NewGuid().ToString().ToUpperInvariant()}', 'Second', 0, '2026-02-01 00:00:00')");
+            await ctx.Database.ExecuteSqlRawAsync(
+                $"INSERT INTO \"Shots\" (\"Id\", \"Name\", \"Status\", \"CreatedAt\") VALUES ('{Guid.NewGuid().ToString().ToUpperInvariant()}', 'First', 0, '2026-01-01 00:00:00')");
+        }
+
+        var svc = CreateProjectService();
+        var opened = await svc.OpenAsync(path);
+        Assert.True(opened.Success);
+        Assert.True(opened.IsLegacyStore); // prompts the upgrade because the format version is 1
+
+        var upgrade = await svc.UpgradeAsync();
+        Assert.True(upgrade.Success, upgrade.Message);
+
+        await using var probe = new ProductionContext(NewProjectOptions(path));
+        Assert.Equal(new[] { "First", "Second" }, await probe.Shots.OrderBy(s => s.Order).Select(s => s.Name).ToListAsync());
+        Assert.Equal(ShotlinkProjectManifest.CurrentFormatVersion, (await probe.ProjectManifests.FirstAsync()).FormatVersion);
     }
 
     [Fact]

@@ -40,7 +40,28 @@
                     </ListBox.Styles>
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:ShotItemViewModel">
-                            <StackPanel Spacing="4">
+                            <Grid ColumnDefinitions="*,Auto">
+                            <!-- Reorder arrows (V1-06): up/down side by side on the right of the row.
+                                 IsEnabled follows CanMoveUp/CanMoveDown so the first visible shot's
+                                 up arrow and the last visible shot's down arrow are disabled. -->
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2"
+                                        VerticalAlignment="Top" Margin="8,0,0,0">
+                                <Button Classes="Unlink" Padding="0" Width="24" Height="24"
+                                        ToolTip.Tip="Move shot up"
+                                        Command="{Binding MoveUpCommand}"
+                                        IsEnabled="{Binding CanMoveUp}">
+                                    <Path Data="M 2,8 L 6,3 L 10,8" Stretch="Uniform" Width="12" Height="12"
+                                          Stroke="White" StrokeThickness="1.5"/>
+                                </Button>
+                                <Button Classes="Unlink" Padding="0" Width="24" Height="24"
+                                        ToolTip.Tip="Move shot down"
+                                        Command="{Binding MoveDownCommand}"
+                                        IsEnabled="{Binding CanMoveDown}">
+                                    <Path Data="M 2,3 L 6,8 L 10,3" Stretch="Uniform" Width="12" Height="12"
+                                          Stroke="White" StrokeThickness="1.5"/>
+                                </Button>
+                            </StackPanel>
+                            <StackPanel Grid.Column="0" Spacing="4">
                                 <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
                                 <TextBlock Text="{Binding Notes}"
                                            FontSize="12"
@@ -92,6 +113,7 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                             </StackPanel>
+                            </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
