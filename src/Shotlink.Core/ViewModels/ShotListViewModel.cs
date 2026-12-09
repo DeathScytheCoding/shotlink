@@ -197,6 +197,7 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
     /// Used to show/hide the empty-state placeholder.
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasShotsAndNoMatches))]
     private bool _hasShots;
 
     /// <summary>
@@ -232,6 +233,17 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
     }
 
     private void OnShotsCollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        RaiseShotCountsChanged();
+
+        // V1-27: every add/remove/clear of Shots re-derives FilteredShots (the list the UI binds to),
+        // so newly created/imported shots are visible without toggling a filter. Moves are handled by
+        // MoveShotAsync, which moves FilteredShots in step.
+        if (e.Action != System.Collections.Specialized.NotifyCollectionChangedAction.Move)
+            SearchShots();
+    }
+
+    private void RaiseShotCountsChanged()
     {
         OnPropertyChanged(nameof(MissingShotCount));
         OnPropertyChanged(nameof(IncompleteShotCount));
@@ -406,6 +418,7 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
     {
         var query = (SearchQuery ?? string.Empty).Trim();
         var statusFilters = _shotStatusFilters; // snapshot for consistency during the loop
+        var selected = SelectedShot;
         FilteredShots.Clear();
 
         foreach (var shot in Shots)
@@ -430,6 +443,12 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
         }
 
         RefreshMoveState();
+
+        // Rebuilding the list makes the ListBox drop its selection; restore it when still visible.
+        if (selected is not null && FilteredShots.Contains(selected))
+            SelectedShot = selected;
+        OnPropertyChanged(nameof(HasFilteredShots));
+        OnPropertyChanged(nameof(HasShotsAndNoMatches));
     }
 
     partial void OnSearchQueryChanged(string? oldValue, string newValue) => SearchShots();
@@ -593,7 +612,7 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
 
                 // The per-status counts derive from the shots collection; the row's ClipCount
                 // change above doesn't fire Shots.CollectionChanged, so notify explicitly.
-                OnShotsCollectionChanged(null, new System.Collections.Specialized.NotifyCollectionChangedEventArgs(System.Collections.Specialized.NotifyCollectionChangedAction.Reset));
+                RaiseShotCountsChanged();
 
                 // Re-run the status/name filter so the shot moves in/out of the visible list.
                 SearchShots();
@@ -654,7 +673,7 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
 
                 // The per-status counts derive from the shots collection; the row's ClipCount
                 // change above doesn't fire Shots.CollectionChanged, so notify explicitly.
-                OnShotsCollectionChanged(null, new System.Collections.Specialized.NotifyCollectionChangedEventArgs(System.Collections.Specialized.NotifyCollectionChangedAction.Reset));
+                RaiseShotCountsChanged();
 
                 // Re-run the status/name filter so the shot moves in/out of the visible list.
                 SearchShots();
