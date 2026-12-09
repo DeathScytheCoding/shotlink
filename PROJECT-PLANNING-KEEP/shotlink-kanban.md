@@ -10,13 +10,6 @@
 |---|---|---|
 | V1-08 | Optional preferred-take marking | Decide scope; must remain optional and persist. |
 | V1-09 | Optional per-clip note | Confirm need; persist and include in project/manifest. |
-| V1-13 | Explain project file versus source media | Clarify `.shotlink` stores organization data and paths; media stays external. |
-| V1-14 | Document a safe manual project backup | Explain backing up project file and media separately. |
-| V1-15 | Publish the JSON manifest schema | Document version, fields, paths, missing status, ordering; add example. |
-| V1-16 | Explain Copy to Folders behavior | Document layout, collision naming, missing/copy error reporting. |
-| V1-17 | Document FFprobe setup and fallback | Explain bundling status, PATH/`FFPROBE_PATH`, metadata fallback. |
-| V1-18 | Correct README product and export claims | Organizer-first, Windows-only v1, supported exports; remove EDL/cross-platform claims. |
-| V1-19 | Distinguish the two export workflows | Explain manifest vs media copy; neither creates a native timeline. |
 | V1-23 | Define Windows v1 distribution | Choose installer/portable, publish config, identity/version, upgrade behavior. |
 | V1-24 | Smoke-test first run and upgrade | Fresh install, create project, restart, upgrade while preserving user data. |
 | V1-25 | Set release version from one source | Avoid stale hardcoded version values. |
@@ -68,6 +61,13 @@
 | V1-10 | Add “Relink Missing Media” action | Implemented 2026-12-10: 'Relink Missing…' button on Link page; pick a folder, matches by file name (recursive); identity and shot links preserved. Try after moving media. |
 | V1-11 | Preview relink matches | Implemented 2026-12-10: RelinkDialog lists matched (preselected), ambiguous (must choose) and not-found files; cancel changes nothing. |
 | V1-12 | Refresh metadata after relink | Implemented 2026-12-10: after relink the path, relative hint, size and mtime update and ffprobe metadata is refreshed. Check duration/resolution fill in (needs ffprobe). |
+| V1-13 | Explain project file versus source media | Documented 2026-12-10 in README ('The project file versus your media'). Proofread. |
+| V1-14 | Document a safe manual project backup | Documented 2026-12-10 in README ('Safe backups'). Proofread. |
+| V1-15 | Publish the JSON manifest schema | Documented 2026-12-10 in docs/manifest-schema.md with example. Compare against a real export. |
+| V1-16 | Explain Copy to Folders behavior | Documented 2026-12-10 in docs/copy-to-folders.md. Proofread. |
+| V1-17 | Document FFprobe setup and fallback | Documented 2026-12-10 in docs/ffprobe.md (not bundled; FFPROBE_PATH then PATH). Confirm intended bundling decision. |
+| V1-18 | Correct README product and export claims | README rewritten 2026-12-10: organizer-first, Windows-only v1, EDL/cross-platform claims removed. |
+| V1-19 | Distinguish the two export workflows | Documented 2026-12-10 in README Exports table (manifest vs media copy; neither is a timeline). |
 
 ## Done
 

@@ -63,18 +63,18 @@ Version 1.0 supports Windows. Its supported exports are the Shotlink JSON manife
 | V1-10 | Add a “Relink Missing Media” action | Implemented (awaiting manual verification) | The user can select a replacement folder or file for unavailable media without deleting/recreating clip records or shot links. |
 | V1-11 | Preview relink matches before applying | Implemented (awaiting manual verification) | The relink flow lists proposed old-to-new paths, unmatched files, and ambiguous matches. Ambiguous matches require an explicit user choice; no silent binding occurs. |
 | V1-12 | Refresh metadata after relink | Implemented (awaiting manual verification) | Successfully relinked files update resolved path, availability, file size, and readable FFprobe metadata while preserving clip identity and associations. |
-| V1-13 | Explain project file versus source media | Planned for 1.0 | Help/About or project guidance states that `.shotlink` stores organization data and media paths, while source video is external unless copied through an export. |
-| V1-14 | Document a safe manual project backup | Planned for 1.0 | User documentation specifies how to save/close and copy the `.shotlink` project and separately back up its source media; it explains that the manifest alone does not package video. |
+| V1-13 | Explain project file versus source media | Implemented (awaiting manual verification) | Help/About or project guidance states that `.shotlink` stores organization data and media paths, while source video is external unless copied through an export. |
+| V1-14 | Document a safe manual project backup | Implemented (awaiting manual verification) | User documentation specifies how to save/close and copy the `.shotlink` project and separately back up its source media; it explains that the manifest alone does not package video. |
 
 ### Export and setup documentation
 
 | ID | Backlog item | Status | Acceptance criteria |
 |---|---|---|---|
-| V1-15 | Publish the JSON manifest schema | Planned for 1.0 | Documentation defines schema version, project/bins/clips fields, path semantics, missing-file semantics, and ordering. Include a small valid example. |
-| V1-16 | Explain Copy to Folders behavior | Planned for 1.0 | Document what is copied, destination folder layout, collision naming, and how missing/unreadable clips are reported. |
-| V1-17 | Document FFprobe setup and fallback | Planned for 1.0 | State whether FFprobe is bundled (currently appears external), explain PATH and `FFPROBE_PATH` setup, and describe which metadata remains blank when unavailable. |
-| V1-18 | Correct README product and export claims | Planned for 1.0 | README describes organizer-first use, Windows-only v1, JSON manifest and Copy to Folders. Remove claims that EDL is currently exported or that v1 is cross-platform. |
-| V1-19 | Add user-facing export distinctions | Planned for 1.0 | Export descriptions make clear that JSON is a general-purpose manifest and Copy to Folders copies media; neither creates a native NLE timeline. |
+| V1-15 | Publish the JSON manifest schema | Implemented (awaiting manual verification) | Documentation defines schema version, project/bins/clips fields, path semantics, missing-file semantics, and ordering. Include a small valid example. |
+| V1-16 | Explain Copy to Folders behavior | Implemented (awaiting manual verification) | Document what is copied, destination folder layout, collision naming, and how missing/unreadable clips are reported. |
+| V1-17 | Document FFprobe setup and fallback | Implemented (awaiting manual verification) | State whether FFprobe is bundled (currently appears external), explain PATH and `FFPROBE_PATH` setup, and describe which metadata remains blank when unavailable. |
+| V1-18 | Correct README product and export claims | Implemented (awaiting manual verification) | README describes organizer-first use, Windows-only v1, JSON manifest and Copy to Folders. Remove claims that EDL is currently exported or that v1 is cross-platform. |
+| V1-19 | Add user-facing export distinctions | Implemented (awaiting manual verification) | Export descriptions make clear that JSON is a general-purpose manifest and Copy to Folders copies media; neither creates a native NLE timeline. |
 
 ### Release qualification and delivery
 

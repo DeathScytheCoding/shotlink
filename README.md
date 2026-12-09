@@ -4,67 +4,69 @@
 
 ### A clearer way to organize the footage behind every shot.
 
-**Shotlink is a desktop video-production workspace for connecting media clips to the shots they belong to.** Keep footage organized, preserve useful technical metadata, and build a dependable foundation for edit-ready workflows.
-
-[![.NET](https://img.shields.io/badge/.NET-desktop-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
-[![Avalonia UI](https://img.shields.io/badge/UI-Avalonia-8B44AC)](https://avaloniaui.net/)
-[![SQLite](https://img.shields.io/badge/data-SQLite-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
-[![FFprobe](https://img.shields.io/badge/media-FFprobe-007808)](https://ffmpeg.org/ffprobe.html)
+**Shotlink is a Windows desktop app that connects your shot list to the real media files that cover it.** See which shots still need footage, find clips in shot order, and hand off an organized record of your coverage.
 
 </div>
 
 ---
 
-## The idea
+## What Shotlink is (and is not)
 
-Video projects quickly accumulate clips, takes, and versions. Finding the right piece of footage—and remembering which shot it belongs to—shouldn’t depend on folder names or memory.
+Shotlink is an **organizer**. It bridges filming and editing: you keep a shot list, add the media files you shot, link clips to shots, and review what is still missing. It is **not** an editor and does not build timelines.
 
-Shotlink brings clips and named shots together in one organized desktop workspace. Scan media folders, inspect clip details, and link footage to the shots in your project. Keep those relationships and their metadata in a local SQLite database, ready to support the production workflow from media intake through edit handoff.
+**Version 1.0 supports Windows only.** (Linux and other platforms are future work.)
 
 ## What you can do
 
-- **Organize footage around shots** — create named shots that reflect the structure of your production.
-- **Bring in media from folders** — scan selected folders to discover video clips and add them to your library.
-- **See useful clip details** — extract technical metadata from media with FFprobe.
-- **Link clips to shots** — use drag and drop to associate footage with the right named shot.
-- **Keep project information together** — store clip metadata, shot records, and their relationships in SQLite through Entity Framework Core.
-- **Prepare for editorial handoff** — export an Edit Decision List (EDL) from the organized shot and clip data.
+- **Build a shot list** – create, edit, delete and reorder shots, or import them from a CSV (name, notes, minimum clips).
+- **Add media** – add video files to a project; Shotlink reads duration, resolution and codec with FFprobe when available.
+- **Link clips to shots** – a shot can have several clips. Shot status (Missing / Incomplete / Complete) follows the minimum clip count.
+- **Find things** – search shots by name, notes or linked clip file name; filter by status or "has missing media"; search and filter media by linked/unlinked.
+- **Recover from moved media** – *Relink Missing…* finds moved files by name, previews matches, and keeps all shot links.
+- **Preview clips** in the built-in video player and open a clip's folder in Explorer.
+- **Hand off** with the two supported exports (see below).
 
-## A simple production workflow
+## The project file versus your media
 
-1. **Create your shot list.** Add named shots to represent the scenes or coverage in your production.
-2. **Scan your footage.** Point Shotlink to media folders and let FFprobe gather clip details.
-3. **Connect clips and shots.** Drag clips onto the shots they belong to and build a structured view of your coverage.
-4. **Keep everything in sync.** Shotlink stores the media information and clip-to-shot relationships in a SQLite database.
-5. **Export for the edit.** Generate an EDL from your organized project to carry shot selections into editorial workflows.
+A Shotlink project is a single **`.shotlink` file** (an SQLite database). It stores your **organization data**: shots, notes, clip links, and the **paths** and metadata of your media. It **does not contain the media itself** – your video files stay where they are. Moving or deleting a media file does not change the project, but the clip will show as missing until you relink it.
 
-## Designed for a focused desktop workflow
+Application state such as the recent-projects list is stored separately in `%APPDATA%\Shotlink\recent-projects.json`, never inside a project.
 
-Shotlink is built as a cross-platform desktop application with **.NET** and **Avalonia UI**. Its data layer uses **SQLite** with **Entity Framework Core**, while **FFprobe** supplies technical information about video files. This combination keeps the workflow responsive and the project catalog portable and locally stored.
+## Safe backups
 
-## Built around your footage
+Back up the two things separately:
 
-| Part of the workflow | How Shotlink helps |
-| --- | --- |
-| Shot organization | Create and manage clear, named shots |
-| Media intake | Scan folders for video clips |
-| Clip information | Extract technical details with FFprobe |
-| Shot linking | Drag and drop clips onto shots |
-| Project data | Store metadata and relationships in SQLite using EF Core |
-| Editorial handoff | Export an EDL for downstream editing |
+1. **The project file.** Close Shotlink (or use *Save*), then copy the `.shotlink` file somewhere safe. It is one file; copying it while the app is saving is not recommended.
+2. **Your media.** Back up your footage with your normal media workflow. Shotlink never copies, moves or deletes source media (except the optional *Copy to Folders* export, which copies).
+
+To restore: put the media back (same paths if possible), open the backed-up `.shotlink`, and use *Relink Missing…* for anything that moved.
+
+## Exports
+
+There are two different export workflows. **Neither creates a native editing timeline** (no EDL, XML or AAF in v1.0).
+
+| Export | What it produces | Use it for |
+| --- | --- | --- |
+| **Shotlink Bin Manifest (.json)** | A human-readable, scriptable record of shots, their clips, paths and metadata. Media is referenced, not copied. | Scripts, spreadsheets, handoff notes. See [the manifest schema](docs/manifest-schema.md). |
+| **Copy to Folders** | A folder tree with one subfolder per shot containing copies of its linked media. | Giving an editor media already sorted by shot. See [Copy to Folders](docs/copy-to-folders.md). |
+
+Both follow the shot order you set in the app.
+
+## FFprobe
+
+Shotlink reads technical metadata with **FFprobe**, which is **not bundled** with v1.0. See [FFprobe setup](docs/ffprobe.md). Without it, files are still added and linked, but duration, resolution and codec are blank.
 
 ## Technology
 
-- **Application:** .NET desktop
-- **User interface:** Avalonia UI
-- **Database:** SQLite
-- **Data access:** Entity Framework Core
-- **Media metadata:** FFprobe
-- **Editorial exchange:** EDL export
+.NET 10, Avalonia UI, SQLite with Entity Framework Core, FFprobe, LibVLC (preview player).
 
-## Project vision
+## Building
 
-Shotlink aims to make the relationship between footage and the planned edit easy to understand and maintain. By organizing media around named shots and preserving clip details alongside those links, it gives production teams a practical bridge between a folder of source footage and a structured editorial workflow.
+```
+dotnet build Shotlink.slnx
+dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj
+dotnet run --project src/Shotlink.Desktop
+```
 
 ---
 

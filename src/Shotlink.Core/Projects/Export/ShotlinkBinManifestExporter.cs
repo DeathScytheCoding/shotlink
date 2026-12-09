@@ -131,8 +131,8 @@ public sealed class ShotlinkBinManifestExporter : IProjectFormatExporter
     }
 
     /// <summary>
-    /// Builds the manifest document from the shots. Bins are emitted in the shot order produced by
-    /// <see cref="ExportQuery"/> (creation order), and each bin's clips are already ordered by link
+    /// Builds the manifest document from the shots. Bins are emitted in the stored shot order (Shot.Order) produced by
+    /// <see cref="ExportQuery"/> , and each bin's clips are already ordered by link
     /// order, so the serialized JSON is stable across runs.
     /// </summary>
     private static string BuildDocument(
