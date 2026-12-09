@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 
@@ -19,7 +20,13 @@ public partial class AboutDialog : Window
 
     private void OnLoaded(object? sender, RoutedEventArgs e)
     {
-        VersionText.Text = "Version 1.0.0";
+        var informational = typeof(AboutDialog).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>()
+            .FirstOrDefault()?.InformationalVersion;
+        // Strip build metadata (the "+commit" suffix) so only the release version is shown.
+        var version = informational?.Split('+')[0] ?? typeof(AboutDialog).Assembly.GetName().Version?.ToString(3) ?? "?";
+        VersionText.Text = $"Version {version}";
     }
 
     private void OnCloseClicked(object? sender, RoutedEventArgs e)

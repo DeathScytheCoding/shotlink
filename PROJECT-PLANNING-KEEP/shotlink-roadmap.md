@@ -85,7 +85,7 @@ Version 1.0 supports Windows. Its supported exports are the Shotlink JSON manife
 | V1-22 | Verify Transfer page metadata | Needs validation | Compare displayed values for several representative files to FFprobe/source properties; confirm missing metadata is presented clearly. |
 | V1-23 | Define Windows v1 distribution | Planned for 1.0 | Choose installer or portable package, publish configuration, app identity/version, and install/update behavior. A clean Windows user can launch the app without a development environment. |
 | V1-24 | Smoke-test first run and upgrade | Planned for 1.0 | Verify fresh install, project creation, app restart, upgrade over a prior build with existing projects, and preservation of user data. |
-| V1-25 | Set release version from one source | Planned for 1.0 | Product version shown in About/build metadata comes from release configuration rather than a stale hardcoded value. |
+| V1-25 | Set release version from one source | Implemented (awaiting manual verification) | Product version shown in About/build metadata comes from release configuration rather than a stale hardcoded value. |
 
 ## Post-1.0 backlog
 
