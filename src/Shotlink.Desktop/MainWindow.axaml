@@ -462,6 +462,11 @@
                                     </MenuFlyout>
                                 </DropDownButton.Flyout>
                             </DropDownButton>
+                            <Button Content="Delete"
+                                    Padding="12,4"
+                                    IsEnabled="{Binding CanEditShot}"
+                                    Command="{Binding DeleteShotCommand}"
+                                    ToolTip.Tip="Delete the selected shot (its media files are not deleted)."/>
                         </StackPanel>
                     </Grid>
                 </TabItem>
@@ -671,6 +676,11 @@
                                Padding="12,4"
                                IsEnabled="{Binding CanEditShot}"
                                Click="OnEditShotClicked"/>
+                       <Button Content="Delete Shot"
+                               Padding="12,4"
+                               IsEnabled="{Binding CanEditShot}"
+                               ToolTip.Tip="Delete the selected shot (its media files are not deleted)."
+                               Command="{Binding DeleteShotCommand}"/>
                    </StackPanel>
                </Grid>
            </TabItem>

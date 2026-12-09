@@ -41,6 +41,28 @@ public class MainWindowViewModelTests
             new PathResolver());
    }
 
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task DeleteShot_AsksForConfirmation_AndOnlyDeletesWhenConfirmed(bool confirm, int remaining)
+    {
+        using var db = new TestDatabase();
+        await using (var context = new ProductionContext(db.Options))
+        {
+            context.Shots.Add(new Shot { Name = "Doomed" });
+            await context.SaveChangesAsync();
+        }
+
+        var vm = CreateViewModel(db.Options);
+        await vm.InitializeAsync();
+        vm.ShotList.SelectedShot = vm.ShotList.Shots[0];
+        vm.ConfirmAsync = (_, _, _) => Task.FromResult(confirm);
+
+        await vm.DeleteShotAsync();
+
+        Assert.Equal(remaining, vm.ShotList.Shots.Count);
+    }
+
     [Fact]
     public async Task InitializeAsync_LoadsShots_IntoShotList()
     {

@@ -544,6 +544,12 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
       }
 
       /// <summary>
+      /// Optional UI hook that asks the user to confirm a destructive action
+      /// (title, message, confirm-button label). Returns true to proceed. Null = no prompt (tests).
+      /// </summary>
+      public Func<string, string, string, Task<bool>>? ConfirmAsync { get; set; }
+
+      /// <summary>
       /// Deletes the currently selected shot. Maps to the Edit menu's "Delete Shot" command.
       /// </summary>
       [RelayCommand]
@@ -551,6 +557,12 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
       {
           var shot = ShotList.SelectedShot;
           if (shot is null) return;
+
+          // V1-26: destructive; ask first when the UI has supplied a confirmation callback.
+          if (ConfirmAsync is not null
+              && !await ConfirmAsync("Delete shot",
+                  $"Delete shot '{shot.Name}' and its clip links? Media files are not deleted.", "Delete"))
+              return;
 
           await ShotList.DeleteShotAsync(shot.ShotId);
       }

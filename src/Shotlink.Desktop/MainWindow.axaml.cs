@@ -136,6 +136,7 @@ public partial class MainWindow : Window
         if (vm?.ProjectBar is null)
             return;
 
+        vm.ConfirmAsync = (title, message, label) => ConfirmDialog.ShowAsync(this, title, message, label);
         vm.ProjectBar.NewProjectHandler = () => dialogService.ShowNewProjectDialogAsync(this);
         vm.ProjectBar.OpenProjectHandler = () => dialogService.ShowOpenProjectDialogAsync(this);
         vm.ProjectBar.SaveAsProjectHandler = () => dialogService.ShowSaveAsDialogAsync(this);
