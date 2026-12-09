@@ -8,8 +8,6 @@
 
 | ID | Backlog item | Detail |
 |---|---|---|
-| V1-04 | Filter shots with missing media | Add a Missing-Media checkbox to the same dropdown; identify unavailable linked clips. No separate control. |
-| V1-07 | Open a linked clip's containing folder | Use resolved path; report unavailable clips clearly. |
 | V1-08 | Optional preferred-take marking | Decide scope; must remain optional and persist. |
 | V1-09 | Optional per-clip note | Confirm need; persist and include in project/manifest. |
 | V1-10 | Add “Relink Missing Media” action | Relink without replacing clip identity or shot links. |
@@ -68,6 +66,8 @@
 | V1-29 | Linked/unlinked indicator on Link-page media files | Implemented 2026-12-10: green dot + 'Linked' / gray dot + 'Unlinked' on Link-page media rows; updates on link/unlink/reload. |
 | V1-30 | Filter media files by linked/unlinked | Implemented 2026-12-10: media search box + Linked/Unlinked filter dropdown on Link page; ANDs together. |
 | V1-31 | Remove button for media files on Link page | Implemented 2026-12-10: Remove button on Link page, confirms, deletes links explicitly, never deletes disk files. Check shot statuses update. |
+| V1-04 | Filter shots with missing media | Implemented 2026-12-10: 'Has missing media' checkbox in the status filter dropdown (all pages); rows show '⚠ Missing media' and '(file missing)' per clip on the Link page. Check with a moved/renamed media file. |
+| V1-07 | Open a linked clip's containing folder | Implemented 2026-12-10: 'Folder' button on each linked clip (Link page) opens Explorer with the file selected; missing files show a status message instead. Check in Explorer. |
 
 ## Done
 

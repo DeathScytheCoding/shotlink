@@ -95,3 +95,67 @@ public partial class ShotListViewModelTests
         Assert.Null(vm.Shots.First(s => s.ShotId == shotId).MatchedClipNames);
     }
 }
+
+public partial class ShotListViewModelTests
+{
+    private static async Task<(Guid okShot, Guid badShot, Guid badClip, Guid okClip)> SeedMissingAsync(TestDatabase db, string existingPath)
+    {
+        await using var context = new ProductionContext(db.Options);
+        var okShot = new Shot { Name = "Ok" };
+        var badShot = new Shot { Name = "Bad" };
+        var okClip = new FileEntry { FileName = "ok.mp4", FilePath = existingPath };
+        var badClip = new FileEntry { FileName = "gone.mp4", FilePath = Path.Combine(Path.GetTempPath(), "definitely-not-here-" + Guid.NewGuid() + ".mp4") };
+        context.AddRange(okShot, badShot, okClip, badClip);
+        await context.SaveChangesAsync();
+        context.ShotClips.Add(new ShotClip { ShotId = okShot.Id, ClipId = okClip.Id });
+        context.ShotClips.Add(new ShotClip { ShotId = badShot.Id, ClipId = badClip.Id });
+        await context.SaveChangesAsync();
+        return (okShot.Id, badShot.Id, badClip.Id, okClip.Id);
+    }
+
+    [Fact]
+    public async Task MissingMediaFilter_ShowsOnlyShotsWithMissingClips()
+    {
+        var disk = Path.GetTempFileName();
+        try
+        {
+            var (db, vm) = Create();
+            var (okShot, badShot, _, _) = await SeedMissingAsync(db, disk);
+            await vm.LoadShotsAsync();
+
+            Assert.Equal(2, vm.FilteredShots.Count);
+            vm.ShowMissingMedia = true;
+            var only = Assert.Single(vm.FilteredShots);
+            Assert.Equal(badShot, only.ShotId);
+            Assert.True(only.HasMissingMedia);
+            Assert.True(only.LinkedClips[0].IsMissing);
+            vm.ShowMissingMedia = false;
+            Assert.Equal(2, vm.FilteredShots.Count);
+        }
+        finally { File.Delete(disk); }
+    }
+
+    [Fact]
+    public async Task OpenClipFolder_RevealsExistingFile_AndReportsMissingOne()
+    {
+        var disk = Path.GetTempFileName();
+        try
+        {
+            var (db, vm) = Create();
+            var (_, _, badClip, okClip) = await SeedMissingAsync(db, disk);
+            string? revealed = null;
+            vm.RevealFile = p => revealed = p;
+            var messages = new List<string>();
+            vm.StatusChanged += m => messages.Add(m);
+
+            Assert.True(await vm.OpenClipFolderAsync(okClip));
+            Assert.Equal(disk, revealed);
+
+            revealed = null;
+            Assert.False(await vm.OpenClipFolderAsync(badClip));
+            Assert.Null(revealed);
+            Assert.Contains(messages, m => m.Contains("missing"));
+        }
+        finally { File.Delete(disk); }
+    }
+}

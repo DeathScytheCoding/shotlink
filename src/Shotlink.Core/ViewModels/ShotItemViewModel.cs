@@ -68,6 +68,9 @@ public partial class ShotItemViewModel : BaseViewModel, IDisposable
     /// <summary>True when <see cref="MatchedClipNames"/> has content.</summary>
     public bool HasMatchedClips => !string.IsNullOrEmpty(MatchedClipNames);
 
+    /// <summary>True when any linked clip's media file is missing on disk (V1-04).</summary>
+    public bool HasMissingMedia => LinkedClips.Any(c => c.IsMissing);
+
     public bool HasNotes => !string.IsNullOrWhiteSpace(Notes);
 
     /// <summary>
@@ -115,6 +118,7 @@ public partial class ShotItemViewModel : BaseViewModel, IDisposable
         _clipCount = shot.Clips?.Count ?? 0;
         _notes = shot.Notes;
 
+        LinkedClips.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasMissingMedia));
         foreach (var clip in linkedClips)
             LinkedClips.Add(clip);
 

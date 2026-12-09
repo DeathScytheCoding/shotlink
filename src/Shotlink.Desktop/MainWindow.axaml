@@ -424,6 +424,9 @@
                                                  </Border>
                                              </MenuItem.Header>
                                          </MenuItem>
+<Separator/>
+<MenuItem Header="Has missing media" ToggleType="CheckBox"
+          IsChecked="{Binding ShowMissingMedia, Mode=TwoWay}"/>
                                      </MenuFlyout>
                                  </DropDownButton.Flyout>
                              </DropDownButton>
@@ -657,6 +660,9 @@
                                            </Border>
                                        </MenuItem.Header>
                                    </MenuItem>
+<Separator/>
+<MenuItem Header="Has missing media" ToggleType="CheckBox"
+          IsChecked="{Binding ShowMissingMedia, Mode=TwoWay}"/>
                                </MenuFlyout>
                            </DropDownButton.Flyout>
                        </DropDownButton>
@@ -813,6 +819,9 @@
                                           </Border>
                                       </MenuItem.Header>
                                   </MenuItem>
+<Separator/>
+<MenuItem Header="Has missing media" ToggleType="CheckBox"
+          IsChecked="{Binding ShowMissingMedia, Mode=TwoWay}"/>
                               </MenuFlyout>
                           </DropDownButton.Flyout>
                       </DropDownButton>

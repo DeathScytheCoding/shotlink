@@ -136,6 +136,17 @@ public partial class MainWindow : Window
         if (vm?.ProjectBar is null)
             return;
 
+        vm.ShotList.RevealFile = path =>
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                vm.ShowTransientStatus($"Could not open Explorer: {ex.Message}", StatusBarSeverity.Error);
+            }
+        };
         vm.ConfirmAsync = (title, message, label) => ConfirmDialog.ShowAsync(this, title, message, label);
         vm.ProjectBar.NewProjectHandler = () => dialogService.ShowNewProjectDialogAsync(this);
         vm.ProjectBar.OpenProjectHandler = () => dialogService.ShowOpenProjectDialogAsync(this);

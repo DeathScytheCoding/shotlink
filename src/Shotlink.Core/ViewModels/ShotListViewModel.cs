@@ -152,6 +152,24 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
         }
     }
 
+    private bool _showMissingMedia;
+
+    /// <summary>
+    /// Filter option (V1-04): when true only shots with at least one linked clip whose media file
+    /// is missing on disk are shown. ANDs with the status filter and search.
+    /// </summary>
+    public bool ShowMissingMedia
+    {
+        get => _showMissingMedia;
+        set
+        {
+            if (_showMissingMedia == value) return;
+            _showMissingMedia = value;
+            OnPropertyChanged();
+            SearchShots();
+        }
+    }
+
     /// <summary>
     /// Number of shots with zero linked clips (Missing). Drives the dropdown's "missing" count.
     /// Derived from <see cref="Shots"/>; notifications are raised when the shots collection changes.
@@ -244,6 +262,49 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
     }
 
     /// <summary>
+    /// UI hook that reveals a file in the OS file manager (selecting it). Null in tests.
+    /// </summary>
+    public Action<string>? RevealFile { get; set; }
+
+    /// <summary>
+    /// Opens the folder containing a linked clip (V1-07). Uses the resolved path (relative hint,
+    /// then absolute). When the file cannot be found nothing is opened and a clear status is shown.
+    /// </summary>
+    /// <returns>True when a location was opened.</returns>
+    public async Task<bool> OpenClipFolderAsync(Guid clipId)
+    {
+        try
+        {
+            await using var context = new ProductionContext(_dbOptions);
+            var entry = await context.FileEntries.AsNoTracking().FirstOrDefaultAsync(f => f.Id == clipId);
+            if (entry is null)
+            {
+                RaiseStatus("Clip not found in this project.", StatusBarSeverity.Warning);
+                return false;
+            }
+
+            var resolution = new PathResolver().Resolve(entry, _projectService?.ActiveProject?.ProjectRoot);
+            if (!resolution.Exists)
+            {
+                RaiseStatus($"'{entry.FileName}' is missing, so its folder cannot be opened. Expected at: {resolution.ResolvedPath}", StatusBarSeverity.Warning);
+                return false;
+            }
+
+            if (RevealFile is null)
+                return false;
+
+            RevealFile(resolution.ResolvedPath);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to open the folder for clip {ClipId}.", clipId);
+            RaiseStatus($"Could not open the clip's folder: {ex.Message}", StatusBarSeverity.Error);
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Raised whenever the set of shot-to-clip links may have changed (load, link, unlink, delete
     /// shot) so the media list can refresh its linked indicators (V1-29).
     /// </summary>
@@ -300,9 +361,12 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
 
             // Resolve file names for every linked clip in one query.
             var clipIds = shots.SelectMany(s => s.Clips).Select(sc => sc.ClipId).Distinct().ToList();
-            var nameLookup = await context.FileEntries
+            var projectRoot = _projectService?.ActiveProject?.ProjectRoot;
+            var entryLookup = (await context.FileEntries
+                .AsNoTracking()
                 .Where(fe => clipIds.Contains(fe.Id))
-                .ToDictionaryAsync(fe => fe.Id, fe => fe.FileName);
+                .ToListAsync())
+                .ToDictionary(fe => fe.Id);
 
             // Self-heal: recompute every shot's status via the calculator and persist any drift.
             // The read above is untracked, so update the displayed shots in place for the VM, and
@@ -342,7 +406,9 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
             foreach (var shot in shots)
             {
                 var linkedClips = shot.Clips
-                    .Select(sc => new LinkedClip(sc.ClipId, nameLookup.GetValueOrDefault(sc.ClipId, string.Empty)))
+                    .Select(sc => entryLookup.TryGetValue(sc.ClipId, out var fe)
+                        ? new LinkedClip(sc.ClipId, fe.FileName, fe.IsMissing(projectRoot))
+                        : new LinkedClip(sc.ClipId, string.Empty))
                     .ToList();
 
                 Shots.Add(new ShotItemViewModel(shot, linkedClips, this));
@@ -441,6 +507,9 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
                 || (ShotStatusCalculator.Calculate(shot.ClipCount, shot.MinimumClipsWanted) is ShotStatus st
                     && statusFilters.Contains(st));
             if (!statusOk)
+                continue;
+
+            if (_showMissingMedia && !shot.HasMissingMedia)
                 continue;
 
             // Search filter: keep the shot only when there is no query, or it matches Name/Notes.
@@ -628,7 +697,7 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
             {
                 shotVm.ClipCount = newCount;
                 shotVm.Status = shot.Status;
-                shotVm.LinkedClips.Add(new LinkedClip(clipId, fileEntry.FileName));
+                shotVm.LinkedClips.Add(new LinkedClip(clipId, fileEntry.FileName, fileEntry.IsMissing(_projectService?.ActiveProject?.ProjectRoot)));
 
                 // The per-status counts derive from the shots collection; the row's ClipCount
                 // change above doesn't fire Shots.CollectionChanged, so notify explicitly.
