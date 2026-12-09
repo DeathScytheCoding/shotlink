@@ -27,6 +27,7 @@ public sealed class PageToIsSelectedConverter : IValueConverter
                 "Shot" => page == AppPage.Shot,
                 "Link" => page == AppPage.Link,
                 "Transfer" => page == AppPage.Transfer,
+                "Media" => page == AppPage.Media,
                 _ => false,
             };
         }
@@ -52,6 +53,7 @@ public sealed class PageToIsSelectedConverter : IValueConverter
                 "Shot" => AppPage.Shot,
                 "Link" => AppPage.Link,
                 "Transfer" => AppPage.Transfer,
+                "Media" => AppPage.Media,
                 _ => BindingOperations.DoNothing,
             };
         }

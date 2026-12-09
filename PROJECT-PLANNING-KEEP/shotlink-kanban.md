@@ -12,7 +12,6 @@
 | V1-09 | Optional per-clip note | Confirm need; persist and include in project/manifest. |
 | V1-23 | Define Windows v1 distribution | Choose installer/portable, publish config, identity/version, upgrade behavior. |
 | V1-24 | Smoke-test first run and upgrade | Fresh install, create project, restart, upgrade while preserving user data. |
-| V1-32 | Media browser tab | Browse folders, preview in player, add to project media; no duplicates by path. |
 | FUT-01 | Add Linux build and support | Future target after packaging, playback, dialogs, migrations validated. |
 | FUT-02 | Add AAF export | Select target NLE/version and validate representative imports. |
 | FUT-03 | Revisit DaVinci Resolve DRB export | Resume with repeatable import validation for a named Resolve version. |
@@ -68,6 +67,7 @@
 | V1-18 | Correct README product and export claims | README rewritten 2026-12-10: organizer-first, Windows-only v1, EDL/cross-platform claims removed. |
 | V1-19 | Distinguish the two export workflows | Documented 2026-12-10 in README Exports table (manifest vs media copy; neither is a timeline). |
 | V1-25 | Set release version from one source | Implemented 2026-12-10: Directory.Build.props <Version>; About dialog reads the assembly version. About also now explains project file vs media (V1-13). Open Help > About. |
+| V1-32 | Media browser tab | Implemented 2026-12-10 (UI untested by me): new Media tab (Browse…, Up, double-click folders, select a video to preview in the player window, Add to Project; files already in the project are badged 'In project'). Check preview switching between Link and Media tabs, and adding the same file twice. |
 
 ## Done
 

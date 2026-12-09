@@ -286,7 +286,7 @@ public sealed class VideoPlayerCoordinator : IDisposable
     {
         lock (_gate)
         {
-            if (page == AppPage.Link)
+            if (page is AppPage.Link or AppPage.Media)
             {
                 // Returning to Link: re-resolve the retained selection so the player resumes the
                 // clip instead of staying idle (Issue 2). The window may or may not be open — the
@@ -319,7 +319,7 @@ public sealed class VideoPlayerCoordinator : IDisposable
             replayFile = _lastSelectedFile;
             replayRoot = _lastProjectRoot;
             mySequence = _requestSequence;
-            onLinkPage = _player.ActivePage is AppPage.Link;
+            onLinkPage = _player.ActivePage is AppPage.Link or AppPage.Media;
         }
 
         // No retained selection, or the active page is not Link: this page never initiates playback

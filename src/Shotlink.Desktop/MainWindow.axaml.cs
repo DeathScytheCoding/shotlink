@@ -381,6 +381,36 @@ public partial class MainWindow : Window
             await vm.RelinkMissingMediaAsync(folders[0].Path.LocalPath);
     }
 
+    // --- Media browser tab (V1-32) ---
+
+    private async void OnMediaBrowseClicked(object? sender, RoutedEventArgs e)
+    {
+        var topLevel = TopLevel.GetTopLevel(this);
+        if (topLevel is null || DataContext is not MainWindowViewModel vm)
+            return;
+
+        var folders = await topLevel.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "Choose a folder to browse",
+            AllowMultiple = false,
+        });
+
+        if (folders.Count > 0)
+            vm.MediaBrowser.NavigateTo(folders[0].Path.LocalPath);
+    }
+
+    private void OnMediaUpClicked(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel vm)
+            vm.MediaBrowser.GoUp();
+    }
+
+    private void OnMediaItemDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel vm)
+            vm.MediaBrowser.OpenSelectedFolder();
+    }
+
     private async void OnAddVideoFilesClicked(object? sender, RoutedEventArgs e)
     {
         var topLevel = TopLevel.GetTopLevel(this);

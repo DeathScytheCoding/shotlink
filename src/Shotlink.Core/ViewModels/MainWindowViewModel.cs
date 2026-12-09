@@ -15,7 +15,7 @@ namespace Shotlink.Core.ViewModels;
 /// The active application page. This enum is UI-agnostic and is consumed by the Desktop layer's
 /// page-navigation <c>TabControl</c>.
 /// </summary>
-public enum AppPage { Shot = 0, Link = 1, Transfer = 2 }
+public enum AppPage { Shot = 0, Link = 1, Transfer = 2, Media = 3 }
 
 /// <summary>
 /// ViewModel for the main application window.
@@ -59,6 +59,9 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
       /// Gets the folder browser panel view model.
       /// </summary>
       public FolderBrowserViewModel FolderBrowser { get; }
+
+      /// <summary>Gets the Media tab's folder browser (V1-32).</summary>
+      public MediaBrowserViewModel MediaBrowser { get; } = new();
 
       /// <summary>
       /// Gets the project bar view model that owns the project lifecycle commands (New/Open/Save/
@@ -226,6 +229,10 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
         // Funnel child status messages into the single transient bottom-center status bar.
         ShotList.StatusChanged += ShowTransientStatus;
         ShotList.LinksChanged += (_, _) => FolderBrowser.SetLinkedClipIds(ShotList.GetLinkedClipIds());
+        MediaBrowser.StatusChanged += ShowTransientStatus;
+        MediaBrowser.StatusSeverityChanged += ShowTransientStatus;
+        MediaBrowser.PropertyChanged += OnMediaBrowserChanged;
+        FolderBrowser.ScannedFiles.CollectionChanged += (_, _) => SyncMediaBrowserProjectPaths();
         FolderBrowser.StatusChanged += ShowTransientStatus;
 
         // Route child severity signals into the severity host. These do not set a message; they
@@ -258,7 +265,16 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
     private void OnSelectedPageChangedForPlayer(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(SelectedPage))
+        {
             PageChanged?.Invoke(SelectedPage);
+
+            // Link and Media both preview through the shared player but have separate selections;
+            // announce the entered page's selection so the player never replays the other page's clip.
+            if (SelectedPage == AppPage.Media)
+                SelectedClipChanged?.Invoke(MediaBrowser.SelectedFile, ProjectRoot);
+            else if (SelectedPage == AppPage.Link)
+                SelectedClipChanged?.Invoke(FolderBrowser.SelectedFile, ProjectRoot);
+        }
     }
 
     /// <summary>
@@ -491,6 +507,30 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
     /// <summary>
     /// Refreshes the Link Clip enabled state when a panel selection property changes.
     /// </summary>
+    private void OnMediaBrowserChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        // Preview the selected file only while the Media tab is showing.
+        if (e.PropertyName == nameof(MediaBrowser.SelectedItem) && SelectedPage == AppPage.Media)
+            SelectedClipChanged?.Invoke(MediaBrowser.SelectedFile, ProjectRoot);
+    }
+
+    private void SyncMediaBrowserProjectPaths()
+        => MediaBrowser.SetProjectPaths(FolderBrowser.ScannedFiles.Select(f => f.FilePath));
+
+    /// <summary>
+    /// Adds the media browser's selected file to the project's media (V1-32). The scanner matches by
+    /// normalized path, so a file already in the project is reported rather than duplicated.
+    /// </summary>
+    [RelayCommand]
+    public async Task AddSelectedBrowserFileAsync()
+    {
+        if (MediaBrowser.SelectedItem is not { IsFile: true } item)
+            return;
+
+        await AddVideoFilesAsync(new[] { item.FullPath });
+        SyncMediaBrowserProjectPaths();
+    }
+
     private void OnPanelSelectionChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(ShotList.SelectedShot) or nameof(FolderBrowser.SelectedFile))
@@ -501,7 +541,7 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
 
         // Notify the Desktop player layer when the Link clip selection changes (FR-3). Runs on the
         // shot list's or folder browser's PropertyChanged, so it fires on both shot and clip changes.
-        if (e.PropertyName == nameof(FolderBrowser.SelectedFile))
+        if (e.PropertyName == nameof(FolderBrowser.SelectedFile) && SelectedPage != AppPage.Media)
             SelectedClipChanged?.Invoke(FolderBrowser.SelectedFile, ProjectRoot);
     }
 

@@ -868,16 +868,69 @@
                                   <MenuItem Header="Export to Shotlink Bin Manifest (.json)"
                                             Click="OnExportShotlinkBinClicked"/>
                                   <Separator/>
-                                  <MenuItem Header="Export to XML" IsEnabled="False"/>
-                                  <MenuItem Header="Export to AAF" IsEnabled="False"/>
-                                  <MenuItem Header="Export to EDL" IsEnabled="False"/>
-                                  <MenuItem Header="Resolve Bins (.drb)" IsEnabled="False"/>
+                                  <MenuItem Header="Export to XML (not in v1.0)" IsEnabled="False"/>
+                                  <MenuItem Header="Export to AAF (not in v1.0)" IsEnabled="False"/>
+                                  <MenuItem Header="Export to EDL (not in v1.0)" IsEnabled="False"/>
+                                  <MenuItem Header="Resolve Bins (.drb) (not in v1.0)" IsEnabled="False"/>
                               </MenuFlyout>
                           </DropDownButton.Flyout>
                       </DropDownButton>
                       <Button x:Name="CopyToFoldersBtn" Content="Copy to Folders" Padding="12,4"
                               ToolTip.Tip="Copy linked clips into folders, one per shot."
                               Command="{Binding CopyToFoldersCommand}"/>
+                  </StackPanel>
+              </Grid>
+          </TabItem>
+          <!-- Media browser tab (V1-32): browse any folder, preview a file in the shared player
+               (View > Player), and add it to the project's media. Files already in the project are
+               badged and cannot be added twice. -->
+          <TabItem x:Name="MediaNavItem"
+                   Header="Media"
+                   IsSelected="{Binding SelectedPage, Converter={StaticResource PageToIsSelectedConverter}, ConverterParameter=Media}">
+              <Grid RowDefinitions="Auto,*,Auto" Margin="8">
+                  <StackPanel Orientation="Horizontal" Spacing="8" Margin="8,0,8,6"
+                              DataContext="{Binding DataContext.MediaBrowser, ElementName=RootWindow}">
+                      <TextBlock Text="Media Browser" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                      <Button Content="Browse…" Padding="12,4" Click="OnMediaBrowseClicked"/>
+                      <Button Content="Up" Padding="12,4" Click="OnMediaUpClicked" IsEnabled="{Binding CanGoUp}"/>
+                      <TextBlock Text="{Binding CurrentFolder}" VerticalAlignment="Center" Opacity="0.75"
+                                 TextTrimming="CharacterEllipsis"/>
+                  </StackPanel>
+
+                  <desktopcontrols:GlassCard Grid.Row="1" Margin="0,4,0,0">
+                      <Panel DataContext="{Binding DataContext.MediaBrowser, ElementName=RootWindow}">
+                          <ListBox x:Name="MediaBrowserList"
+                                   ItemsSource="{Binding Items}"
+                                   SelectedItem="{Binding SelectedItem, Mode=TwoWay}"
+                                   DoubleTapped="OnMediaItemDoubleTapped">
+                              <ListBox.ItemTemplate>
+                                  <DataTemplate x:DataType="vm:MediaBrowserItem">
+                                      <Grid ColumnDefinitions="Auto,*,Auto,Auto" Margin="0,2">
+                                          <TextBlock Grid.Column="0" Text="📁" IsVisible="{Binding IsFolder}" Margin="0,0,8,0"/>
+                                          <TextBlock Grid.Column="0" Text="🎞" IsVisible="{Binding IsFile}" Margin="0,0,8,0"/>
+                                          <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis"
+                                                     FontWeight="SemiBold"/>
+                                          <TextBlock Grid.Column="2" Text="In project" FontSize="11" Foreground="#FF16A34A"
+                                                     Margin="8,0" VerticalAlignment="Center"
+                                                     IsVisible="{Binding InProject}"/>
+                                          <TextBlock Grid.Column="3" Text="{Binding SizeBytes, Converter={StaticResource FileSizeText}}"
+                                                     Opacity="0.75" IsVisible="{Binding IsFile}"/>
+                                      </Grid>
+                                  </DataTemplate>
+                              </ListBox.ItemTemplate>
+                          </ListBox>
+                          <TextBlock Text="Click “Browse…” to choose a folder.&#10;Double-click a folder to open it; select a video to preview it in the player."
+                                     IsVisible="{Binding !HasFolder}"
+                                     HorizontalAlignment="Center" VerticalAlignment="Center"
+                                     Opacity="0.6" TextAlignment="Center"/>
+                      </Panel>
+                  </desktopcontrols:GlassCard>
+
+                  <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="8">
+                      <Button Content="Add to Project" Padding="12,4"
+                              ToolTip.Tip="Add the selected video to this project's media. Files already in the project are not added twice."
+                              Command="{Binding AddSelectedBrowserFileCommand}"
+                              IsEnabled="{Binding MediaBrowser.CanAddSelected}"/>
                   </StackPanel>
               </Grid>
           </TabItem>
