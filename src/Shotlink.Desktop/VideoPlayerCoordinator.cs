@@ -57,6 +57,12 @@ public sealed class VideoPlayerCoordinator : IDisposable
     // in-flight dispose (from Close) before re-disposing, avoiding a double-dispose race.
     private Task? _disposeTask;
 
+    // V1-28: LibVLC ignores Play()/Position once media has reached its end, so we remember the
+    // current media path and reload it when the user plays or seeks after end-of-media.
+    private string? _currentPath;
+    private volatile bool _ended;
+    private float? _pendingSeek;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="VideoPlayerCoordinator"/> class. The
     /// <see cref="LibVLC"/> is constructed here as the single, app-lifetime native engine.
@@ -361,6 +367,12 @@ public sealed class VideoPlayerCoordinator : IDisposable
     {
         lock (_gate)
         {
+            if (_ended && _currentPath is not null)
+            {
+                SetMedia(_currentPath); // restart from the beginning
+                return;
+            }
+
             _mediaPlayer?.Play();
         }
     }
@@ -425,6 +437,14 @@ public sealed class VideoPlayerCoordinator : IDisposable
     {
         lock (_gate)
         {
+            if (_ended && _currentPath is not null)
+            {
+                // Reload, then apply the seek once playback has actually started (OnPlaying).
+                _pendingSeek = Math.Clamp(position, 0f, 1f);
+                SetMedia(_currentPath);
+                return;
+            }
+
             _mediaPlayer?.Position = Math.Clamp(position, 0f, 1f);
         }
     }
@@ -490,6 +510,8 @@ public sealed class VideoPlayerCoordinator : IDisposable
                 return;
 
             _mediaPlayer.Media?.Dispose();
+            _ended = false;
+            _currentPath = path;
             if (path is not null)
             {
                 var media = new LibVLCSharp.Shared.Media(_libVlc, new Uri(path));
@@ -520,6 +542,12 @@ public sealed class VideoPlayerCoordinator : IDisposable
     /// <summary>Raises <see cref="VideoPlayerViewModel.PlayingChanged"/> when playback begins.</summary>
     private void OnPlaying(object? sender, EventArgs e)
     {
+        if (_pendingSeek is float seek && _mediaPlayer is { } mp)
+        {
+            _pendingSeek = null;
+            mp.Position = seek;
+        }
+
         _ui.Post(() => _vm?.SetPlaying(true));
     }
 
@@ -534,6 +562,7 @@ public sealed class VideoPlayerCoordinator : IDisposable
     /// </summary>
     private void OnEndReached(object? sender, EventArgs e)
     {
+        _ended = true;
         _ui.Post(() =>
         {
             _vm?.SetStopped(true);
