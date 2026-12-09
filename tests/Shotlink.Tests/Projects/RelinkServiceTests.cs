@@ -1,0 +1,87 @@
+using Microsoft.EntityFrameworkCore;
+using Shotlink.Core.Entities;
+using Shotlink.Core.Projects;
+using Shotlink.Tests.Helpers;
+using Xunit;
+
+namespace Shotlink.Tests.Projects;
+
+public class RelinkServiceTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "relink-" + Guid.NewGuid());
+    private readonly TestDatabase _db = new();
+
+    public RelinkServiceTests() => Directory.CreateDirectory(_root);
+
+    public void Dispose()
+    {
+        _db.Dispose();
+        if (Directory.Exists(_root)) Directory.Delete(_root, true);
+    }
+
+    private string Touch(string rel, string content = "x")
+    {
+        var p = Path.Combine(_root, rel);
+        Directory.CreateDirectory(Path.GetDirectoryName(p)!);
+        File.WriteAllText(p, content);
+        return p;
+    }
+
+    private async Task<(Guid matched, Guid ambiguous, Guid unmatched, Guid shotId)> SeedAsync()
+    {
+        await using var context = new ProductionContext(_db.Options);
+        var gone = Path.Combine(_root, "old-location");
+        var a = new FileEntry { FileName = "a.mp4", FilePath = Path.Combine(gone, "a.mp4") };
+        var b = new FileEntry { FileName = "b.mp4", FilePath = Path.Combine(gone, "b.mp4") };
+        var c = new FileEntry { FileName = "c.mp4", FilePath = Path.Combine(gone, "c.mp4") };
+        var shot = new Shot { Name = "S" };
+        context.AddRange(a, b, c, shot);
+        await context.SaveChangesAsync();
+        context.ShotClips.Add(new ShotClip { ShotId = shot.Id, ClipId = a.Id });
+        await context.SaveChangesAsync();
+        return (a.Id, b.Id, c.Id, shot.Id);
+    }
+
+    [Fact]
+    public async Task Preview_ClassifiesMatchedAmbiguousUnmatched_WithoutChangingAnything()
+    {
+        var (a, b, c, _) = await SeedAsync();
+        Touch("new/a.mp4"); Touch("new/b.mp4"); Touch("new/sub/b.mp4");
+
+        var proposals = await new RelinkService().PreviewAsync(_db.Options, null, Path.Combine(_root, "new"));
+
+        Assert.Equal(RelinkMatchKind.Matched, proposals.Single(p => p.FileId == a).Kind);
+        Assert.Equal(RelinkMatchKind.Ambiguous, proposals.Single(p => p.FileId == b).Kind);
+        Assert.Equal(RelinkMatchKind.Unmatched, proposals.Single(p => p.FileId == c).Kind);
+
+        await using var verify = new ProductionContext(_db.Options);
+        Assert.Contains("old-location", (await verify.FileEntries.FindAsync(a))!.FilePath);
+    }
+
+    [Fact]
+    public async Task Apply_UpdatesPath_PreservesIdentityAndShotLinks()
+    {
+        var (a, _, _, shotId) = await SeedAsync();
+        var target = Touch("new/a.mp4", "12345");
+
+        var applied = await new RelinkService().ApplyAsync(_db.Options, _root, new Dictionary<Guid, string> { [a] = target });
+
+        Assert.Equal(new[] { a }, applied);
+        await using var verify = new ProductionContext(_db.Options);
+        var entry = await verify.FileEntries.SingleAsync(e => e.Id == a);
+        Assert.Equal(Path.GetFullPath(target), entry.FilePath);
+        Assert.Equal(5, entry.FileSize);
+        Assert.Equal("new/a.mp4", entry.RelativePathHint);
+        Assert.False(entry.IsMissing(_root));
+        Assert.Single(verify.ShotClips.Where(sc => sc.ShotId == shotId && sc.ClipId == a));
+    }
+
+    [Fact]
+    public async Task Apply_SkipsMissingTargets()
+    {
+        var (a, _, _, _) = await SeedAsync();
+        var applied = await new RelinkService().ApplyAsync(_db.Options, null,
+            new Dictionary<Guid, string> { [a] = Path.Combine(_root, "nope.mp4") });
+        Assert.Empty(applied);
+    }
+}

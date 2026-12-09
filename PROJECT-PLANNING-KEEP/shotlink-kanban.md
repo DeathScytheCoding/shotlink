@@ -10,9 +10,6 @@
 |---|---|---|
 | V1-08 | Optional preferred-take marking | Decide scope; must remain optional and persist. |
 | V1-09 | Optional per-clip note | Confirm need; persist and include in project/manifest. |
-| V1-10 | Add “Relink Missing Media” action | Relink without replacing clip identity or shot links. |
-| V1-11 | Preview relink matches | Show matches, unmatched, ambiguous; require choice for ambiguity. |
-| V1-12 | Refresh metadata after relink | Update path, availability, size, metadata; preserve associations. |
 | V1-13 | Explain project file versus source media | Clarify `.shotlink` stores organization data and paths; media stays external. |
 | V1-14 | Document a safe manual project backup | Explain backing up project file and media separately. |
 | V1-15 | Publish the JSON manifest schema | Document version, fields, paths, missing status, ordering; add example. |
@@ -68,6 +65,9 @@
 | V1-31 | Remove button for media files on Link page | Implemented 2026-12-10: Remove button on Link page, confirms, deletes links explicitly, never deletes disk files. Check shot statuses update. |
 | V1-04 | Filter shots with missing media | Implemented 2026-12-10: 'Has missing media' checkbox in the status filter dropdown (all pages); rows show '⚠ Missing media' and '(file missing)' per clip on the Link page. Check with a moved/renamed media file. |
 | V1-07 | Open a linked clip's containing folder | Implemented 2026-12-10: 'Folder' button on each linked clip (Link page) opens Explorer with the file selected; missing files show a status message instead. Check in Explorer. |
+| V1-10 | Add “Relink Missing Media” action | Implemented 2026-12-10: 'Relink Missing…' button on Link page; pick a folder, matches by file name (recursive); identity and shot links preserved. Try after moving media. |
+| V1-11 | Preview relink matches | Implemented 2026-12-10: RelinkDialog lists matched (preselected), ambiguous (must choose) and not-found files; cancel changes nothing. |
+| V1-12 | Refresh metadata after relink | Implemented 2026-12-10: after relink the path, relative hint, size and mtime update and ffprobe metadata is refreshed. Check duration/resolution fill in (needs ffprobe). |
 
 ## Done
 

@@ -19,6 +19,7 @@ using System;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System.ComponentModel;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -147,6 +148,7 @@ public partial class MainWindow : Window
                 vm.ShowTransientStatus($"Could not open Explorer: {ex.Message}", StatusBarSeverity.Error);
             }
         };
+        vm.ShowRelinkPreviewAsync = proposals => new RelinkDialog(proposals).ShowDialog<IReadOnlyDictionary<Guid, string>?>(this);
         vm.ConfirmAsync = (title, message, label) => ConfirmDialog.ShowAsync(this, title, message, label);
         vm.ProjectBar.NewProjectHandler = () => dialogService.ShowNewProjectDialogAsync(this);
         vm.ProjectBar.OpenProjectHandler = () => dialogService.ShowOpenProjectDialogAsync(this);
@@ -362,6 +364,22 @@ public partial class MainWindow : Window
     }
 
     // --- Media file picker (UI-specific: requires the top-level StorageProvider) ---
+
+    private async void OnRelinkMissingMediaClicked(object? sender, RoutedEventArgs e)
+    {
+        var topLevel = TopLevel.GetTopLevel(this);
+        if (topLevel is null || DataContext is not MainWindowViewModel vm)
+            return;
+
+        var folders = await topLevel.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "Choose the folder that now contains the missing media",
+            AllowMultiple = false,
+        });
+
+        if (folders.Count > 0)
+            await vm.RelinkMissingMediaAsync(folders[0].Path.LocalPath);
+    }
 
     private async void OnAddVideoFilesClicked(object? sender, RoutedEventArgs e)
     {

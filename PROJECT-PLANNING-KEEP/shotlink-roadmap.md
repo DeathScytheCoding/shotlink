@@ -60,9 +60,9 @@ Version 1.0 supports Windows. Its supported exports are the Shotlink JSON manife
 
 | ID | Backlog item | Status | Acceptance criteria |
 |---|---|---|---|
-| V1-10 | Add a “Relink Missing Media” action | Planned for 1.0 | The user can select a replacement folder or file for unavailable media without deleting/recreating clip records or shot links. |
-| V1-11 | Preview relink matches before applying | Planned for 1.0 | The relink flow lists proposed old-to-new paths, unmatched files, and ambiguous matches. Ambiguous matches require an explicit user choice; no silent binding occurs. |
-| V1-12 | Refresh metadata after relink | Planned for 1.0 | Successfully relinked files update resolved path, availability, file size, and readable FFprobe metadata while preserving clip identity and associations. |
+| V1-10 | Add a “Relink Missing Media” action | Implemented (awaiting manual verification) | The user can select a replacement folder or file for unavailable media without deleting/recreating clip records or shot links. |
+| V1-11 | Preview relink matches before applying | Implemented (awaiting manual verification) | The relink flow lists proposed old-to-new paths, unmatched files, and ambiguous matches. Ambiguous matches require an explicit user choice; no silent binding occurs. |
+| V1-12 | Refresh metadata after relink | Implemented (awaiting manual verification) | Successfully relinked files update resolved path, availability, file size, and readable FFprobe metadata while preserving clip identity and associations. |
 | V1-13 | Explain project file versus source media | Planned for 1.0 | Help/About or project guidance states that `.shotlink` stores organization data and media paths, while source video is external unless copied through an export. |
 | V1-14 | Document a safe manual project backup | Planned for 1.0 | User documentation specifies how to save/close and copy the `.shotlink` project and separately back up its source media; it explains that the manifest alone does not package video. |
 

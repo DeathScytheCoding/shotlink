@@ -706,6 +706,11 @@
                                ToolTip.Tip="Re-read media metadata for files already in this project."
                                Click="OnRefreshMetadataClicked"
                                IsEnabled="{Binding ProjectBar.IsProjectOpen}"/>
+                       <Button Content="Relink Missing…"
+                               Padding="12,4"
+                               ToolTip.Tip="Pick a folder to search for media files that have moved; preview matches before anything changes."
+                               Click="OnRelinkMissingMediaClicked"
+                               IsEnabled="{Binding ProjectBar.IsProjectOpen}"/>
                        <Button Content="Remove"
                                Padding="12,4"
                                ToolTip.Tip="Remove the selected media file from the project (the file on disk is not deleted)."

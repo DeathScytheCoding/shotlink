@@ -569,6 +569,60 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
       }
 
       /// <summary>
+      /// UI hook that shows the relink preview and returns the user's choices (file id to new path),
+      /// or null if cancelled (V1-11).
+      /// </summary>
+      public Func<IReadOnlyList<Projects.RelinkProposal>, Task<IReadOnlyDictionary<Guid, string>?>>? ShowRelinkPreviewAsync { get; set; }
+
+      /// <summary>
+      /// Relinks missing media found under <paramref name="searchFolder"/> (V1-10): previews matches,
+      /// applies the user's choices in place (identity and shot links preserved), then reloads the
+      /// media list and refreshes metadata for the relinked files (V1-12).
+      /// </summary>
+      public async Task RelinkMissingMediaAsync(string searchFolder)
+      {
+          var project = _projectService.ActiveProject;
+          if (project?.Options is null)
+          {
+              ShowTransientStatus("Open a project before relinking media.");
+              return;
+          }
+
+          try
+          {
+              var service = new Projects.RelinkService(_pathResolver);
+              var proposals = await service.PreviewAsync(project.Options, project.ProjectRoot, searchFolder);
+              if (proposals.Count == 0)
+              {
+                  ShowTransientStatus("No media files are missing.");
+                  return;
+              }
+
+              if (ShowRelinkPreviewAsync is null)
+                  return;
+              var choices = await ShowRelinkPreviewAsync(proposals);
+              if (choices is null || choices.Count == 0)
+              {
+                  ShowTransientStatus("Relink cancelled; nothing changed.");
+                  return;
+              }
+
+              var applied = await service.ApplyAsync(project.Options, project.ProjectRoot, choices);
+              if (applied.Count > 0)
+                  _projectService.MarkDirty();
+
+              await FolderBrowser.LoadProjectFilesAsync(project.Options, project.ProjectRoot);
+              await FolderBrowser.RefreshMetadataAsync(project.ProjectRoot, project.Options);
+              await ShotList.LoadShotsAsync(); // refresh missing-media indicators
+              ShowTransientStatus($"Relinked {applied.Count} of {proposals.Count} missing file(s).");
+          }
+          catch (Exception ex)
+          {
+              ShowTransientStatus($"Relink failed: {ex.Message}", StatusBarSeverity.Error);
+          }
+      }
+
+      /// <summary>
       /// Removes the selected media file from the project (V1-31) after confirmation. Linked shot
       /// clips are deleted explicitly; the file on disk is never touched.
       /// </summary>
