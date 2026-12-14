@@ -19,7 +19,7 @@ public sealed class ProjectService : IProjectService
 
     private IProjectSession? _activeProject;
     private bool _isSwitching;
-    private IProjectSession? _previousProject;
+    private IProjectSession? _pendingUpgrade;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ProjectService"/> class.
@@ -101,6 +101,7 @@ public sealed class ProjectService : IProjectService
     /// <inheritdoc />
     public async Task<IProjectResult> OpenAsync(string path)
     {
+        _pendingUpgrade = null;
         if (string.IsNullOrWhiteSpace(path))
             return IProjectResult.Fail("No project path was provided.");
 
@@ -130,16 +131,18 @@ public sealed class ProjectService : IProjectService
             var projectId = manifest?.ProjectId ?? Guid.NewGuid();
             var session = new ProjectSession(projectId, path, DisplayName(path), options);
 
-            // Remember the previously active project so a cancelled legacy-store open can revert.
-            if (_activeProject is not null && !ReferenceEquals(_activeProject, session))
-                _previousProject = _activeProject;
+            // The shot list queries the current schema as soon as the project is activated.
+            // Keep a legacy project pending until the user accepts and migrations finish.
+            if (isLegacyStore)
+            {
+                _pendingUpgrade = session;
+                return IProjectResult.OkLegacy(session, $"Project '{session.Name}' requires an upgrade.");
+            }
 
             await _recentStore.AddAsync(projectId, session.Name, path);
             SetActive(session);
 
-            return isLegacyStore
-                ? IProjectResult.OkLegacy(session, $"Opened project '{session.Name}'.")
-                : IProjectResult.Ok(session, $"Opened project '{session.Name}'.");
+            return IProjectResult.Ok(session, $"Opened project '{session.Name}'.");
         }
         catch (Exception ex)
         {
@@ -152,23 +155,29 @@ public sealed class ProjectService : IProjectService
     /// <inheritdoc />
     public async Task<IProjectResult> UpgradeAsync()
     {
-        if (_activeProject is null)
+        var pending = _pendingUpgrade;
+        _pendingUpgrade = null;
+        var session = pending ?? _activeProject;
+        if (session is null)
             return IProjectResult.Fail("No project is open.");
 
-        var path = _activeProject.ProjectPath!;
+        var path = session.ProjectPath!;
 
         try
         {
             // StampManifest re-applies pending migrations and rewrites the manifest at the current
-            // format version, making the file self-describing for this app. The project stays open and
-            // its identity (ProjectId/path) is preserved; only the on-disk store is upgraded.
-            _exporter.StampManifest(path, _activeProject.ProjectId, _activeProject.Name);
+            // format version, preserving the session identity and path.
+            _exporter.StampManifest(path, session.ProjectId, session.Name);
 
             // The upgrade rewrites the file; clear the dirty flag so the freshly-migrated store is not
             // reported as having unsaved changes.
-            _activeProject.ClearDirty();
+            session.ClearDirty();
 
-            return IProjectResult.Ok(_activeProject, $"Upgraded project '{_activeProject.Name}' to the current format.");
+            if (pending is not null)
+                await _recentStore.AddAsync(session.ProjectId, session.Name, path);
+            SetActive(session);
+
+            return IProjectResult.Ok(session, $"Upgraded project '{session.Name}' to the current format.");
         }
         catch (Exception ex)
         {
@@ -181,6 +190,7 @@ public sealed class ProjectService : IProjectService
     public async Task CloseAsync()
     {
         _activeProject = null;
+        _pendingUpgrade = null;
         _isSwitching = false;
         // Do NOT touch the recent-projects list: the closed project should remain in history so it
         // can be reopened later. Use ClearRecentAsync() explicitly when clearing is desired.
@@ -323,23 +333,17 @@ public sealed class ProjectService : IProjectService
     internal void SetActive(IProjectSession session)
     {
         _activeProject = session;
+        _pendingUpgrade = null;
         _isSwitching = false;
         ProjectChanged?.Invoke(session);
     }
 
     /// <summary>
-    /// Reverts to the previously active project. Used when the user cancels opening a legacy
-    /// project after the D14 informational warning. A no-op when there is no prior project.
+    /// Discards a pending legacy project and leaves the current project active.
     /// </summary>
     public void RevertToPrevious()
     {
-        if (_previousProject is null)
-            return;
-
-        _activeProject = _previousProject;
-        _isSwitching = false;
-        _previousProject = null;
-        ProjectChanged?.Invoke(_activeProject);
+        _pendingUpgrade = null;
     }
 
     private static DbContextOptions<ProductionContext> BuildOptions(string path)

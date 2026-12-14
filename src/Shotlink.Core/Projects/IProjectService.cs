@@ -31,23 +31,19 @@ public interface IProjectService
     Task<IProjectResult> CreateAsync(string? name, string? directory);
 
     /// <summary>
-    /// Opens an existing project from a <c>.shotlink</c> file path. On failure, the previous
-    /// project (if any) remains active.
+    /// Opens an existing project from a <c>.shotlink</c> file path. A legacy project remains
+    /// pending until upgraded. On failure, the previous project remains active.
     /// </summary>
     Task<IProjectResult> OpenAsync(string path);
 
     /// <summary>
-    /// Upgrades the active project's store in place to the current format version by re-stamping its
-    /// manifest (and applying pending migrations). The project stays open and becomes the active
-    /// session; its <see cref="IProjectSession.ProjectId"/> and path are preserved. Used by the D14
-    /// older-project upgrade flow, where the user confirms the upgrade after being warned that the
-    /// file will no longer be openable in older ShotLink versions.
+    /// Upgrades the pending legacy project, or the active project, in place. After migrations
+    /// and the manifest update succeed, activates the upgraded session with its ID and path intact.
     /// </summary>
     Task<IProjectResult> UpgradeAsync();
 
     /// <summary>
-    /// Reverts to the previously active project after a cancelled legacy-store open (the D14
-    /// warning path). A no-op when there is no prior project.
+    /// Discards a pending legacy project when the user cancels the upgrade.
     /// </summary>
     void RevertToPrevious();
 

@@ -359,21 +359,7 @@ public partial class ProjectBarViewModel : BaseViewModel
         if (string.IsNullOrWhiteSpace(path))
             return;
 
-        IsBusy = true;
-        try
-        {
-            var result = await _projectService.OpenAsync(path);
-            ShowTransientStatus(result.Message ?? string.Empty);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to reload the active project.");
-            ShowTransientStatus($"Error reloading project: {ex.Message}");
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+        await OpenProjectInternal(path);
     }
 
     /// <summary>
@@ -460,12 +446,10 @@ public partial class ProjectBarViewModel : BaseViewModel
         {
             var result = await _projectService.OpenAsync(path);
 
-            // D14: For legacy stores, warn the user before continuing. If they cancel, revert to the
-            // previous project (OpenAsync already switched on success). If they confirm, upgrade the
-            // store in place (the project stays open).
-            if (result.Success && result.IsLegacyStore && ShowLegacyProjectWarning is not null)
+            if (result.Success && result.IsLegacyStore)
             {
-                var proceed = await ShowLegacyProjectWarning(result);
+                var warning = ShowLegacyProjectWarning;
+                var proceed = warning is not null && await warning(result);
                 if (!proceed)
                 {
                     _projectService.RevertToPrevious();
@@ -473,12 +457,7 @@ public partial class ProjectBarViewModel : BaseViewModel
                     return false;
                 }
 
-                if (proceed)
-                {
-                    var upgrade = await _projectService.UpgradeAsync();
-                    ShowTransientStatus(upgrade.Message ?? "Project upgraded.");
-                    return upgrade.Success;
-                }
+                result = await _projectService.UpgradeAsync();
             }
 
             // The project file was moved or deleted: OpenAsync can succeed while the store's media
@@ -490,13 +469,10 @@ public partial class ProjectBarViewModel : BaseViewModel
                 return false;
             }
 
+            if (result.Success)
+                await LoadRecentAsync();
+
             ShowTransientStatus(result.Message ?? string.Empty);
-
-            // Refresh the recent-project submenu so the just-opened project moves to the top.
-            // Called after the project is active (not in a finally) so a failed open does not
-            // silently clobber the existing list; OpenAsync already pushed it to the store.
-            await LoadRecentAsync();
-
             return result.Success;
         }
         catch (Exception ex)

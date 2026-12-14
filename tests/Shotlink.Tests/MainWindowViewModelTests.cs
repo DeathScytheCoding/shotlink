@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -18,10 +20,14 @@ namespace Shotlink.Tests;
 /// </summary>
 public class MainWindowViewModelTests
 {
-    private static MainWindowViewModel CreateViewModel(DbContextOptions<ProductionContext> options)
+    private static MainWindowViewModel CreateViewModel(DbContextOptions<ProductionContext> options,
+        IProjectService? projectService = null)
     {
-        var projectService = Substitute.For<IProjectService>();
-        projectService.ActiveProject.Returns((IProjectSession?)null);
+        if (projectService is null)
+        {
+            projectService = Substitute.For<IProjectService>();
+            projectService.ActiveProject.Returns((IProjectSession?)null);
+        }
 
         // FolderBrowserViewModel resolves the stateless IFileScannerService from this provider. No
         // test exercises a scan, so the mock's behavior is never exercised here.
@@ -40,6 +46,63 @@ public class MainWindowViewModelTests
             NullLogger<TransferPaneViewModel>.Instance,
             new PathResolver());
    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OpenLegacyProject_LoadsShotsAndLinksOnlyAfterAcceptedUpgrade(bool accept)
+    {
+        using var folder = new TempFolder();
+        var resolver = new PathResolver();
+        var recent = new RecentProjectStore(NullLogger<RecentProjectStore>.Instance,
+            Path.Combine(folder.Path, "recent.json"));
+        var service = new ProjectService(recent, NullLogger<ProjectService>.Instance,
+            new ProjectExporter(NullLogger<ProjectExporter>.Instance, resolver), resolver);
+        var legacy = (await service.CreateAsync("Legacy", folder.Path)).Session!;
+        await using (var context = new ProductionContext(legacy.Options))
+        {
+            var shot = new Shot { Name = "Legacy shot" };
+            var file = new FileEntry { FileName = "legacy.mp4", FilePath = Path.Combine(folder.Path, "legacy.mp4") };
+            context.AddRange(shot, file);
+            await context.SaveChangesAsync();
+            context.ShotClips.Add(new ShotClip { ShotId = shot.Id, ClipId = file.Id });
+            await context.SaveChangesAsync();
+            await context.GetService<IMigrator>().MigrateAsync("20261023040226_004_ShotlinkProjectManifest_MediaFolderHint");
+            await context.Database.ExecuteSqlRawAsync("UPDATE ProjectManifests SET FormatVersion = 1");
+        }
+
+        await service.CloseAsync();
+        using var vm = CreateViewModel(legacy.Options, service);
+        var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.ShotList.LinksChanged += (_, _) => loaded.TrySetResult();
+        var prompted = false;
+        vm.ProjectBar.ShowLegacyProjectWarning = _ =>
+        {
+            prompted = true;
+            Assert.Null(service.ActiveProject);
+            Assert.Empty(vm.ShotList.Shots);
+            return Task.FromResult(accept);
+        };
+
+        Assert.Equal(accept, await vm.ProjectBar.OpenProjectFromPathAsync(legacy.ProjectPath!));
+        Assert.True(prompted);
+
+        if (accept)
+        {
+            await loaded.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(legacy.ProjectId, service.ActiveProject!.ProjectId);
+            var shot = Assert.Single(vm.ShotList.FilteredShots);
+            Assert.Equal("Legacy shot", shot.Name);
+            Assert.Equal("legacy.mp4", Assert.Single(shot.LinkedClips).FileName);
+        }
+        else
+        {
+            Assert.Null(service.ActiveProject);
+            Assert.Empty(vm.ShotList.FilteredShots);
+            await using var context = new ProductionContext(legacy.Options);
+            Assert.Equal(1, (await context.ProjectManifests.SingleAsync()).FormatVersion);
+        }
+    }
 
     [Theory]
     [InlineData(false, 1)]

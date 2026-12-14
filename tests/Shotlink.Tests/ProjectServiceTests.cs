@@ -452,14 +452,17 @@ public sealed class ProjectServiceTests : IDisposable
         SeedProject(b);
 
         var svc = CreateProjectService();
-        await svc.OpenAsync(a);
+        Assert.True((await svc.OpenAsync(a)).IsLegacyStore);
+        Assert.True((await svc.UpgradeAsync()).Success);
         await using (var ctxA = new ProductionContext(NewProjectOptions(a)))
         {
             ctxA.Shots.Add(new Shot { Name = "In A" });
             await ctxA.SaveChangesAsync();
         }
 
-        await svc.OpenAsync(b);
+        Assert.True((await svc.OpenAsync(b)).IsLegacyStore);
+        Assert.Equal("A", svc.ActiveProject!.Name);
+        Assert.True((await svc.UpgradeAsync()).Success);
         Assert.Equal("B", svc.ActiveProject!.Name);
 
         await using var ctxB = new ProductionContext(NewProjectOptions(b));
