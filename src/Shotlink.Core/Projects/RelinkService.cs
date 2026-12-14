@@ -12,7 +12,7 @@ public enum RelinkMatchKind
     /// <summary>Exactly one file with the same name was found.</summary>
     Matched,
 
-    /// <summary>More than one file with the same name was found; the user must choose.</summary>
+    /// <summary>Multiple replacements were found, or missing entries compete for a replacement.</summary>
     Ambiguous
 }
 
@@ -25,11 +25,14 @@ public enum RelinkMatchKind
 /// <param name="Candidates">Absolute paths of files with the same name under the search folder.</param>
 public sealed record RelinkProposal(Guid FileId, string FileName, string OldPath, IReadOnlyList<string> Candidates)
 {
-    /// <summary>Match classification derived from the candidate count.</summary>
+    /// <summary>Whether another missing entry is eligible for the same candidates.</summary>
+    public bool SharesCandidates { get; init; }
+
+    /// <summary>Match classification derived from the available candidates and competing entries.</summary>
     public RelinkMatchKind Kind => Candidates.Count switch
     {
         0 => RelinkMatchKind.Unmatched,
-        1 => RelinkMatchKind.Matched,
+        1 when !SharesCandidates => RelinkMatchKind.Matched,
         _ => RelinkMatchKind.Ambiguous
     };
 }
@@ -65,7 +68,13 @@ public sealed class RelinkService
         if (missing.Count == 0)
             return Array.Empty<RelinkProposal>();
 
-        var wanted = missing.Select(m => m.FileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var nameCounts = missing.CountBy(m => m.FileName, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(StringComparer.OrdinalIgnoreCase);
+        var missingIds = missing.Select(m => m.Id).ToHashSet();
+        var occupiedPaths = entries.Where(e => !missingIds.Contains(e.Id))
+            .SelectMany(e => new[] { e.FilePath, _resolver.ResolveToAbsolute(e, projectRoot) })
+            .Select(Path.GetFullPath)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var found = await Task.Run(() =>
         {
             var map = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
@@ -74,11 +83,14 @@ public sealed class RelinkService
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var name = Path.GetFileName(path);
-                if (!wanted.Contains(name))
+                if (!nameCounts.ContainsKey(name))
+                    continue;
+                var fullPath = Path.GetFullPath(path);
+                if (occupiedPaths.Contains(fullPath))
                     continue;
                 if (!map.TryGetValue(name, out var list))
                     map[name] = list = new List<string>();
-                list.Add(Path.GetFullPath(path));
+                list.Add(fullPath);
             }
 
             return map;
@@ -89,14 +101,18 @@ public sealed class RelinkService
                 m.Id,
                 m.FileName,
                 _resolver.ResolveToAbsolute(m, projectRoot),
-                found.TryGetValue(m.FileName, out var c) ? c.Order(StringComparer.OrdinalIgnoreCase).ToList() : new List<string>()))
+                found.TryGetValue(m.FileName, out var candidates) ? candidates.Order(StringComparer.OrdinalIgnoreCase).ToList() : Array.Empty<string>())
+            {
+                SharesCandidates = nameCounts[m.FileName] > 1,
+            })
             .ToList();
     }
 
     /// <summary>
     /// Applies the chosen replacements: updates path, relative hint, size and modified time on the
     /// existing entry (identity and shot links untouched). Choices pointing at a missing file, or at
-    /// a path already used by another media entry, are skipped. Returns the ids actually relinked.
+    /// a path already used by another media entry, are skipped. If multiple entries request the
+    /// same target, all of those choices are skipped. Returns the ids actually relinked.
     /// </summary>
     public async Task<IReadOnlyList<Guid>> ApplyAsync(
         DbContextOptions<ProductionContext> options,
@@ -108,19 +124,22 @@ public sealed class RelinkService
         if (choices.Count == 0)
             return applied;
 
+        var targets = choices.ToDictionary(choice => choice.Key, choice => Path.GetFullPath(choice.Value));
+        var targetCounts = targets.Values.CountBy(path => path, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(StringComparer.OrdinalIgnoreCase);
         await using var context = new ProductionContext(options);
-        var ids = choices.Keys.ToList();
-        var entries = await context.FileEntries.Where(e => ids.Contains(e.Id)).ToListAsync(cancellationToken);
-        var otherPaths = (await context.FileEntries.Where(e => !ids.Contains(e.Id)).Select(e => e.FilePath).ToListAsync(cancellationToken))
-            .Select(p => Path.GetFullPath(p))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var usedNow = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        var entries = await context.FileEntries.ToListAsync(cancellationToken);
+        var selectedEntries = entries.Where(e => targets.ContainsKey(e.Id) && e.IsMissing(projectRoot)).ToList();
+        var pathOwners = entries.SelectMany(e => new[] { e.FilePath, _resolver.ResolveToAbsolute(e, projectRoot) }
+                .Select(path => (e.Id, Path: Path.GetFullPath(path))))
+            .ToLookup(entry => entry.Path, entry => entry.Id, StringComparer.OrdinalIgnoreCase);
 
-        foreach (var entry in entries)
+        foreach (var entry in selectedEntries)
         {
-            var target = Path.GetFullPath(choices[entry.Id]);
+            var target = targets[entry.Id];
             var info = new FileInfo(target);
-            if (!info.Exists || otherPaths.Contains(target) || !usedNow.Add(target))
+            if (targetCounts[target] > 1 || pathOwners[target].Any(id => id != entry.Id) || !info.Exists)
                 continue;
 
             entry.FilePath = target;
@@ -131,6 +150,7 @@ public sealed class RelinkService
         }
 
         await context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return applied;
     }
 }

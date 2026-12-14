@@ -84,4 +84,48 @@ public class RelinkServiceTests : IDisposable
             new Dictionary<Guid, string> { [a] = Path.Combine(_root, "nope.mp4") });
         Assert.Empty(applied);
     }
+
+    [Fact]
+    public async Task SharedReplacement_RequiresAnExplicitUniqueAssignment()
+    {
+        var (a, b, _, _) = await SeedAsync();
+        var competing = new FileEntry
+        {
+            FileName = "A.mp4",
+            FilePath = Path.Combine(_root, "other-location", "A.mp4"),
+        };
+        await using (var seed = new ProductionContext(_db.Options))
+        {
+            seed.FileEntries.Add(competing);
+            await seed.SaveChangesAsync();
+        }
+
+        var target = Path.GetFullPath(Touch("new/a.mp4"));
+        var independent = Touch("new/b.mp4");
+        var service = new RelinkService();
+        var proposals = await service.PreviewAsync(_db.Options, _root, Path.Combine(_root, "new"));
+        foreach (var id in new[] { a, competing.Id })
+        {
+            var proposal = proposals.Single(p => p.FileId == id);
+            Assert.Equal(RelinkMatchKind.Ambiguous, proposal.Kind);
+            Assert.Equal(target, Assert.Single(proposal.Candidates));
+        }
+
+        var applied = await service.ApplyAsync(_db.Options, _root, new Dictionary<Guid, string>
+        {
+            [a] = target,
+            [competing.Id] = Path.Combine(Path.GetDirectoryName(target)!, ".", Path.GetFileName(target)),
+            [b] = independent,
+        });
+        Assert.Equal(new[] { b }, applied);
+
+        var chosen = await service.ApplyAsync(_db.Options, _root, new Dictionary<Guid, string> { [competing.Id] = target });
+        Assert.Equal(new[] { competing.Id }, chosen);
+        var later = await service.PreviewAsync(_db.Options, _root, Path.Combine(_root, "new"));
+        Assert.Equal(RelinkMatchKind.Unmatched, later.Single(p => p.FileId == a).Kind);
+
+        await using var verify = new ProductionContext(_db.Options);
+        Assert.True((await verify.FileEntries.FindAsync(a))!.IsMissing(_root));
+        Assert.Equal(target, (await verify.FileEntries.FindAsync(competing.Id))!.FilePath);
+    }
 }

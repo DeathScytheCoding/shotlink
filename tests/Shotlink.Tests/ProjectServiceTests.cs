@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -7,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Shotlink.Core.Entities;
 using Shotlink.Core.Projects;
+using Shotlink.Core.Projects.Export;
 using Shotlink.Tests.Helpers;
 using Xunit;
 
@@ -182,6 +184,31 @@ public sealed class ProjectServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ReopenAndSaveAs_PreserveManifestProjectIdentity()
+    {
+        var service = CreateProjectService();
+        var created = await service.CreateAsync("Stable", _tempDir);
+        Assert.True(created.Success);
+        var session = created.Session!;
+        var backupPath = Path.Combine(_tempDir, "Backup.shotlink");
+        Assert.True((await service.SaveAsAsync(backupPath)).Success);
+        await service.CloseAsync();
+
+        var reopened = CreateProjectService();
+        foreach (var path in new[] { session.ProjectPath!, backupPath })
+        {
+            var result = await reopened.OpenAsync(path);
+            Assert.True(result.Success);
+            Assert.Equal(session.ProjectId, result.Session!.ProjectId);
+            var manifestPath = Path.ChangeExtension(path, ".json");
+            var exporter = new ShotlinkBinManifestExporter(null, reopened);
+            await exporter.ExportAsync(Array.Empty<ExportableShot>(), manifestPath, default);
+            using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(manifestPath));
+            Assert.Equal(session.ProjectId, manifest.RootElement.GetProperty("project").GetProperty("id").GetGuid());
+        }
+    }
+
+    [Fact]
     public async Task UpgradeAsync_UpgradesLegacyStoreInPlace()
     {
         var path = Path.Combine(_tempDir, "LegacyUpgrade.shotlink");
@@ -216,28 +243,32 @@ public sealed class ProjectServiceTests : IDisposable
         // A project saved before V1-06: schema at migration 004 (no Shot.Order) and a v1 manifest.
         // EF stores Guids as uppercase TEXT, so raw-SQL ids must match that casing.
         var path = Path.Combine(_tempDir, "V1Project.shotlink");
+        var projectId = Guid.NewGuid();
         await using (var ctx = new ProductionContext(NewProjectOptions(path)))
         {
             await ctx.GetService<IMigrator>().MigrateAsync("20261023040226_004_ShotlinkProjectManifest_MediaFolderHint");
-            await ctx.Database.ExecuteSqlRawAsync(
-                $"INSERT INTO \"ProjectManifests\" (\"ProjectId\", \"Name\", \"FormatVersion\", \"CreatedUtc\", \"UpdatedUtc\") VALUES ('{Guid.NewGuid().ToString().ToUpperInvariant()}', 'V1Project', 1, '2026-01-01 00:00:00', '2026-01-01 00:00:00')");
-            await ctx.Database.ExecuteSqlRawAsync(
-                $"INSERT INTO \"Shots\" (\"Id\", \"Name\", \"Status\", \"CreatedAt\") VALUES ('{Guid.NewGuid().ToString().ToUpperInvariant()}', 'Second', 0, '2026-02-01 00:00:00')");
-            await ctx.Database.ExecuteSqlRawAsync(
-                $"INSERT INTO \"Shots\" (\"Id\", \"Name\", \"Status\", \"CreatedAt\") VALUES ('{Guid.NewGuid().ToString().ToUpperInvariant()}', 'First', 0, '2026-01-01 00:00:00')");
+            await ctx.Database.ExecuteSqlInterpolatedAsync(
+                $"INSERT INTO \"ProjectManifests\" (\"ProjectId\", \"Name\", \"FormatVersion\", \"CreatedUtc\", \"UpdatedUtc\") VALUES ({projectId.ToString().ToUpperInvariant()}, 'V1Project', 1, '2026-01-01 00:00:00', '2026-01-01 00:00:00')");
+            await ctx.Database.ExecuteSqlInterpolatedAsync(
+                $"INSERT INTO \"Shots\" (\"Id\", \"Name\", \"Status\", \"CreatedAt\") VALUES ({Guid.NewGuid().ToString().ToUpperInvariant()}, 'Second', 0, '2026-02-01 00:00:00')");
+            await ctx.Database.ExecuteSqlInterpolatedAsync(
+                $"INSERT INTO \"Shots\" (\"Id\", \"Name\", \"Status\", \"CreatedAt\") VALUES ({Guid.NewGuid().ToString().ToUpperInvariant()}, 'First', 0, '2026-01-01 00:00:00')");
         }
 
         var svc = CreateProjectService();
         var opened = await svc.OpenAsync(path);
         Assert.True(opened.Success);
         Assert.True(opened.IsLegacyStore); // prompts the upgrade because the format version is 1
+        Assert.Equal(projectId, opened.Session!.ProjectId);
 
         var upgrade = await svc.UpgradeAsync();
         Assert.True(upgrade.Success, upgrade.Message);
 
         await using var probe = new ProductionContext(NewProjectOptions(path));
         Assert.Equal(new[] { "First", "Second" }, await probe.Shots.OrderBy(s => s.Order).Select(s => s.Name).ToListAsync());
-        Assert.Equal(ShotlinkProjectManifest.CurrentFormatVersion, (await probe.ProjectManifests.FirstAsync()).FormatVersion);
+        var manifest = await probe.ProjectManifests.SingleAsync();
+        Assert.Equal(ShotlinkProjectManifest.CurrentFormatVersion, manifest.FormatVersion);
+        Assert.Equal(projectId, manifest.ProjectId);
     }
 
     [Fact]

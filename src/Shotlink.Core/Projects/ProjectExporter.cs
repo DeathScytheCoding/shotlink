@@ -210,21 +210,21 @@ public sealed class ProjectExporter
     {
         var options = BuildOptions(path);
         using var ctx = new ProductionContext(options);
+        ReadValidatedManifest(ctx);
+    }
 
-        // A legacy store may still have pending migrations, so its manifest table might not exist
-        // yet. Query the catalog directly so we can distinguish "no manifest" (legacy) from "a
-        // manifest declaring a future version" (rejected) without catching the exception we throw.
-        if (!ManifestTableExists(ctx))
-            return;
-
-        var manifest = ctx.ProjectManifests.AsNoTracking().FirstOrDefault();
-        if (manifest is null)
-            return;
-
-        if (manifest.FormatVersion > ShotlinkProjectManifest.CurrentFormatVersion)
+    internal static ShotlinkProjectManifest? ReadValidatedManifest(ProductionContext context)
+    {
+        var manifest = ReadManifest(context);
+        if (manifest is not null && manifest.FormatVersion > ShotlinkProjectManifest.CurrentFormatVersion)
             throw new InvalidDataException(
                 $"This project was saved with format version {manifest.FormatVersion}, but this app supports up to version {ShotlinkProjectManifest.CurrentFormatVersion}.");
+
+        return manifest;
     }
+
+    private static ShotlinkProjectManifest? ReadManifest(ProductionContext context) =>
+        ManifestTableExists(context) ? context.ProjectManifests.AsNoTracking().FirstOrDefault() : null;
 
     /// <summary>
     /// Reports whether the manifest table exists in the store opened by <paramref name="ctx"/>
@@ -270,16 +270,8 @@ public sealed class ProjectExporter
         var options = BuildOptions(path);
         using var ctx = new ProductionContext(options);
 
-        // The manifest table may not exist yet for a store that still has pending migrations; that
-        // is exactly the legacy case, so a missing table is treated as legacy.
-        if (!ManifestTableExists(ctx))
-            return true;
-
-        var manifest = ctx.ProjectManifests.AsNoTracking().FirstOrDefault();
-        if (manifest is null)
-            return true;
-
-        return manifest.FormatVersion < ShotlinkProjectManifest.CurrentFormatVersion;
+        var manifest = ReadManifest(ctx);
+        return manifest is null || manifest.FormatVersion < ShotlinkProjectManifest.CurrentFormatVersion;
     }
 
     /// <summary>
@@ -301,27 +293,25 @@ public sealed class ProjectExporter
         var root = Path.GetDirectoryName(absolute)?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var now = DateTime.UtcNow;
 
-        // Preserve an externally-scanned media folder across the copy so a relinked project stays
-        // portable. When absent, the copy inherits the source manifest's media folder (if any).
-        string? mediaFolder = null;
-        foreach (var existing in ctx.ProjectManifests.ToList())
-            mediaFolder = existing.MediaFolderHint;
-
-        var manifest = new ShotlinkProjectManifest
+        var manifests = ctx.ProjectManifests.ToList();
+        var manifest = manifests.FirstOrDefault(item => item.ProjectId == projectId);
+        if (manifest is null)
         {
-            ProjectId = projectId,
-            Name = name,
-            FormatVersion = ShotlinkProjectManifest.CurrentFormatVersion,
-            CreatedUtc = now,
-            UpdatedUtc = now,
-            SourcePathHint = absolute,
-            RelativeRootHint = root,
-            MediaFolderHint = mediaFolder,
-        };
-        // Replace any existing manifest so the store holds a single row. A repeated Save As must
-        // not accumulate additional manifest rows.
-        ctx.ProjectManifests.RemoveRange(ctx.ProjectManifests.ToList());
-        ctx.ProjectManifests.Add(manifest);
+            manifest = new ShotlinkProjectManifest
+            {
+                ProjectId = projectId,
+                CreatedUtc = now,
+                MediaFolderHint = manifests.LastOrDefault()?.MediaFolderHint,
+            };
+            ctx.ProjectManifests.Add(manifest);
+        }
+
+        ctx.ProjectManifests.RemoveRange(manifests.Where(item => item.ProjectId != projectId));
+        manifest.Name = name;
+        manifest.FormatVersion = ShotlinkProjectManifest.CurrentFormatVersion;
+        manifest.UpdatedUtc = now;
+        manifest.SourcePathHint = absolute;
+        manifest.RelativeRootHint = root;
 
         // Re-point every FileEntry's relative hint to the new project root. The hint is derived
         // from the media's actual current location relative to the new root, so a project moved

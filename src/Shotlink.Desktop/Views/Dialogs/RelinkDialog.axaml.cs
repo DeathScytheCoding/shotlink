@@ -28,8 +28,8 @@ public partial class RelinkDialog : Window
         var matched = proposals.Count(p => p.Kind == RelinkMatchKind.Matched);
         var ambiguous = proposals.Count(p => p.Kind == RelinkMatchKind.Ambiguous);
         var unmatched = proposals.Count(p => p.Kind == RelinkMatchKind.Unmatched);
-        SummaryText.Text = $"{matched} matched, {ambiguous} ambiguous (choose one), {unmatched} not found. " +
-                           "Only files with a selected replacement are relinked; shot links are kept.";
+        SummaryText.Text = $"{matched} matched, {ambiguous} need a choice, {unmatched} not found. " +
+                           "Select one replacement per entry to keep its shot links.";
 
         foreach (var p in proposals)
         {
@@ -43,14 +43,17 @@ public partial class RelinkDialog : Window
                     panel.Children.Add(new TextBlock { Text = "Not found in the chosen folder.", Foreground = Avalonia.Media.Brushes.IndianRed, FontSize = 12 });
                     break;
                 default:
+                    if (p.SharesCandidates)
+                        panel.Children.Add(new TextBlock { Text = "Other missing entries share these replacements.", FontSize = 12 });
                     combo = new ComboBox
                     {
-                        ItemsSource = p.Candidates.ToList(),
+                        ItemsSource = p.Candidates.Prepend("Leave missing").ToList(),
                         HorizontalAlignment = HorizontalAlignment.Stretch,
                         PlaceholderText = "Choose the correct file…",
                     };
                     if (p.Kind == RelinkMatchKind.Matched)
-                        combo.SelectedIndex = 0;
+                        combo.SelectedIndex = 1;
+                    combo.SelectionChanged += (_, _) => UpdateApplyState();
                     panel.Children.Add(combo);
                     break;
             }
@@ -58,9 +61,19 @@ public partial class RelinkDialog : Window
             RowsPanel.Children.Add(panel);
             _rows.Add((p, combo));
         }
+
+        UpdateApplyState();
+    }
+
+    private void UpdateApplyState()
+    {
+        var choices = Collect();
+        var hasConflict = choices.Values.Distinct(StringComparer.OrdinalIgnoreCase).Count() < choices.Count;
+        ConflictText.IsVisible = hasConflict;
+        ApplyButton.IsEnabled = choices.Count > 0 && !hasConflict;
     }
 
     private Dictionary<Guid, string> Collect()
-        => _rows.Where(r => r.Combo?.SelectedItem is string)
+        => _rows.Where(r => r.Combo is { SelectedIndex: > 0 })
                 .ToDictionary(r => r.Proposal.FileId, r => (string)r.Combo!.SelectedItem!);
 }

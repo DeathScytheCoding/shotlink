@@ -18,8 +18,7 @@ public class ShotlinkProjectManifest
     public const int CurrentFormatVersion = 2;
 
     /// <summary>
-    /// Gets or sets the project's unique identifier. Must match the owning <see cref="Shot"/>'s
-    /// <see cref="Shot.Id"/> so the manifest is unambiguously tied to a single project.
+    /// Gets or sets the persistent project identifier used across sessions and exports.
     /// </summary>
     public Guid ProjectId { get; set; }
 

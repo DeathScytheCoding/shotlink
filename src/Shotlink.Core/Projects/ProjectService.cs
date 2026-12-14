@@ -112,9 +112,7 @@ public sealed class ProjectService : IProjectService
         try
         {
             var options = BuildOptions(path);
-            var projectId = Guid.NewGuid();
-
-            var isLegacyStore = false;
+            ShotlinkProjectManifest? manifest;
 
             await using (var open = new ProductionContext(options))
             {
@@ -125,16 +123,11 @@ public sealed class ProjectService : IProjectService
                 // or non-SQLite file throws here, which we surface); pending migrations run on
                 // UpgradeAsync instead.
                 await open.Shots.AsNoTracking().AnyAsync();
+                manifest = ProjectExporter.ReadValidatedManifest(open);
             }
 
-            // D14: detect a store whose manifest declares an older format version (or has no
-            // manifest yet). Flag it so the UI can show the informational warning. This is advisory
-            // only — the project still opens.
-            isLegacyStore = _exporter.DetectLegacyProject(path);
-
-            // Reject files whose manifest format version this app cannot read.
-            _exporter.ValidateFormatVersion(path);
-
+            var isLegacyStore = manifest is null || manifest.FormatVersion < ShotlinkProjectManifest.CurrentFormatVersion;
+            var projectId = manifest?.ProjectId ?? Guid.NewGuid();
             var session = new ProjectSession(projectId, path, DisplayName(path), options);
 
             // Remember the previously active project so a cancelled legacy-store open can revert.
