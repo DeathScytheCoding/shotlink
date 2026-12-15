@@ -1,7 +1,4 @@
 using System;
-using System.IO;
-using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shotlink.Core.Entities;
@@ -39,24 +36,19 @@ public sealed class VideoMediaResolver
     /// when the entry is marked unavailable (FR-5). Otherwise resolves the absolute path and reports
     /// whether it exists so the caller can surface a "missing/invalid" message (FR-5).
     /// </summary>
-    public PathResolution? Resolve(FileEntry? file, string? projectRoot, CancellationToken cancellationToken = default)
+    public PathResolution? Resolve(FileEntry? file, string? projectRoot)
     {
         if (file is null)
             return null; // idle: no clip selected
 
-        if (file.IsUnavailable)
-            return new PathResolution(file.FilePath, false); // unavailable (FR-5)
-
         try
         {
-            var absolute = _pathResolver.ResolveToAbsolute(file, projectRoot);
-            return new PathResolution(absolute, File.Exists(absolute));
+            return _pathResolver.Resolve(file, projectRoot);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to resolve media for file {FileId}.", file.Id);
-            // Fall back to the stored absolute path so the caller can still attempt (and fail gracefully).
-            return new PathResolution(file.FilePath, File.Exists(file.FilePath));
+            return new PathResolution(file.FilePath, false, isAccessBlocked: true);
         }
     }
 }

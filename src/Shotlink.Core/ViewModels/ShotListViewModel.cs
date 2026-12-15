@@ -18,6 +18,7 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
 {
     private ILogger<ShotListViewModel> _logger;
     private IProjectService? _projectService;
+    private readonly PathResolver _pathResolver;
     private DbContextOptions<ProductionContext> _dbOptions = null!;
     private bool _disposed;
 
@@ -46,6 +47,9 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
             _dbOptions = value;
         }
     }
+
+    /// <summary>Root for the same project snapshot as <see cref="DbOptions"/>.</summary>
+    public string? ProjectRoot { get; set; }
 
     /// <summary>
     /// Generation counter for the in-progress load. Incremented at the start of a load and
@@ -233,10 +237,12 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
     public ShotListViewModel(
         DbContextOptions<ProductionContext> dbOptions,
         ILogger<ShotListViewModel> logger,
-        IProjectService? projectService = null)
+        IProjectService? projectService = null,
+        PathResolver? pathResolver = null)
     {
         _logger = logger;
         _projectService = projectService;
+        _pathResolver = pathResolver ?? new PathResolver();
         ProductionDbOptions = dbOptions;
         DbOptions = dbOptions;
 
@@ -275,15 +281,19 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
     {
         try
         {
-            await using var context = new ProductionContext(_dbOptions);
+            var options = _dbOptions;
+            var root = ProjectRoot;
+            await using var context = new ProductionContext(options);
             var entry = await context.FileEntries.AsNoTracking().FirstOrDefaultAsync(f => f.Id == clipId);
+            if (!ReferenceEquals(options, _dbOptions))
+                return false;
             if (entry is null)
             {
                 RaiseStatus("Clip not found in this project.", StatusBarSeverity.Warning);
                 return false;
             }
 
-            var resolution = new PathResolver().Resolve(entry, _projectService?.ActiveProject?.ProjectRoot);
+            var resolution = _pathResolver.Resolve(entry, root);
             if (!resolution.Exists)
             {
                 RaiseStatus($"'{entry.FileName}' is missing, so its folder cannot be opened. Expected at: {resolution.ResolvedPath}", StatusBarSeverity.Warning);
@@ -326,32 +336,23 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
 
     /// <summary>
     /// Loads all shots from the database and populates the observable collection.
-    /// Resolves linked clip file names in a single query and self-heals any status drift
-    /// using the calculator before building view models.
-    /// A second invocation while a load is already running does not launch a concurrent load;
-    /// the load generation counter guards against overlapping loads racing on the collection.
+    /// Resolves linked clip file names in a single query and derives status for display. Each load
+    /// captures its project options and root; only the latest generation may update the collection.
     /// </summary>
     [RelayCommand]
     public async Task LoadShotsAsync()
     {
-        // Re-entry guard: if a load is already in progress, don't start a concurrent one.
-        // Claim the generation here so the reset in `finally` is attributed to the load that
-        // actually ran, preventing a stale load from clearing a fresh load's repopulated state.
-        if (Interlocked.Increment(ref _loadGeneration) != 1)
-        {
-            Interlocked.Decrement(ref _loadGeneration);
-            return;
-        }
-
+        var generation = Interlocked.Increment(ref _loadGeneration);
         IsLoading = true;
 
         try
         {
-            await using var context = new ProductionContext(_dbOptions);
+            var options = _dbOptions;
+            var projectRoot = ProjectRoot;
+            await using var context = new ProductionContext(options);
 
-            // Read-only load: AsNoTracking keeps this a pure projection for the UI. The self-heal
-            // below runs against a separate tracked query (only the drifted shots) so the repair
-            // actually persists.
+            // Read-only load: AsNoTracking keeps this a pure projection for the UI. Status is
+            // derived for display, but reviewing a project must not mutate its stored data.
             var shots = await context.Shots
                 .AsNoTracking()
                 .Include(s => s.Clips)
@@ -361,45 +362,18 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
 
             // Resolve file names for every linked clip in one query.
             var clipIds = shots.SelectMany(s => s.Clips).Select(sc => sc.ClipId).Distinct().ToList();
-            var projectRoot = _projectService?.ActiveProject?.ProjectRoot;
             var entryLookup = (await context.FileEntries
                 .AsNoTracking()
                 .Where(fe => clipIds.Contains(fe.Id))
                 .ToListAsync())
                 .ToDictionary(fe => fe.Id);
 
-            // Self-heal: recompute every shot's status via the calculator and persist any drift.
-            // The read above is untracked, so update the displayed shots in place for the VM, and
-            // repair the stored value through a tracked query limited to the shots that drifted.
-            var driftedIds = new List<Guid>();
+            if (generation != Volatile.Read(ref _loadGeneration))
+                return;
+
+            // Derive status for display without modifying the stored project.
             foreach (var shot in shots)
-            {
-                var computed = ShotStatusCalculator.Calculate(shot.Clips.Count, shot.MinimumClipsWanted);
-                if (computed != shot.Status)
-                {
-                    shot.Status = computed;
-                    driftedIds.Add(shot.Id);
-                }
-            }
-
-            if (driftedIds.Count > 0)
-            {
-                // Reload the drifted shots *tracked* (and with their clips) so the corrected status
-                // persists. The read-only load above is untracked, so this tracked query is what
-                // actually writes the repaired status back to the database.
-                var trackedDrift = await context.Shots
-                    .Include(s => s.Clips)
-                    .Where(s => driftedIds.Contains(s.Id))
-                    .AsTracking()
-                    .ToListAsync();
-
-                foreach (var shot in trackedDrift)
-                {
-                    shot.Status = ShotStatusCalculator.Calculate(shot.Clips.Count, shot.MinimumClipsWanted);
-                }
-
-                await context.SaveChangesAsync();
-            }
+                shot.Status = ShotStatusCalculator.Calculate(shot.Clips.Count, shot.MinimumClipsWanted);
 
             // Rebuild the collection on the caller's context (UI thread when called from UI).
             DisposeRows();
@@ -407,7 +381,7 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
             {
                 var linkedClips = shot.Clips
                     .Select(sc => entryLookup.TryGetValue(sc.ClipId, out var fe)
-                        ? new LinkedClip(sc.ClipId, fe.FileName, fe.IsMissing(projectRoot))
+                        ? CreateLinkedClip(fe, projectRoot)
                         : new LinkedClip(sc.ClipId, string.Empty))
                     .ToList();
 
@@ -424,6 +398,8 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
         }
         catch (Exception ex)
         {
+            if (generation != Volatile.Read(ref _loadGeneration))
+                return;
             _logger.LogError(ex, "Failed to load shots from the database.");
             // Do NOT rethrow: the caller (InitializeAsync / SetProjectSessionAsync) awaits this
             // directly, and a throw would abort a project switch and crash the UI. Log the detail
@@ -432,14 +408,8 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
         }
         finally
         {
-            // Atomically claim the reset. A concurrent LoadShotsAsync uses the same
-            // Interlocked.Exchange, so whichever caller wins owns the reset — this prevents
-            // an earlier canceled load from clearing the collection a fresh load just repopulated.
-            var claimed = Interlocked.Exchange(ref _loadGeneration, 0);
-            if (claimed == 1)
-            {
+            if (generation == Volatile.Read(ref _loadGeneration))
                 IsLoading = false;
-            }
         }
     }
 
@@ -449,7 +419,10 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
     /// </summary>
     public void ClearShots()
     {
+        Interlocked.Increment(ref _loadGeneration);
         DisposeRows();
+        SelectedShot = null;
+        IsLoading = false;
         HasShots = false;
         LinksChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -509,7 +482,7 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
             if (!statusOk)
                 continue;
 
-            if (_showMissingMedia && !shot.HasMissingMedia)
+            if (_showMissingMedia && !shot.HasMissingMedia && !shot.HasBlockedMedia && !shot.HasAmbiguousMedia)
                 continue;
 
             // Search filter: keep the shot only when there is no query, or it matches Name/Notes.
@@ -602,7 +575,8 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
             ids.RemoveAt(from);
             ids.Insert(to, shotId);
 
-            await using var context = new ProductionContext(_dbOptions);
+            var operationOptions = _dbOptions;
+            await using var context = new ProductionContext(operationOptions);
             var entities = await context.Shots.Where(s => ids.Contains(s.Id)).ToDictionaryAsync(s => s.Id);
             for (var i = 0; i < ids.Count; i++)
             {
@@ -611,6 +585,8 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
             }
 
             await context.SaveChangesAsync();
+            if (!ReferenceEquals(operationOptions, _dbOptions))
+                return (true, "Moved the shot in the previous project.");
             _projectService?.MarkDirty();
 
             // Reorder in memory without rebuilding the collections, then keep the selection (the
@@ -647,7 +623,9 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
     /// <returns>A tuple indicating success and a user-facing message.</returns>
     public async Task<(bool Success, string Message)> LinkClipToShotAsync(Guid shotId, Guid clipId)
     {
-        await using var context = new ProductionContext(_dbOptions);
+        var operationOptions = _dbOptions;
+        var projectRoot = ProjectRoot;
+        await using var context = new ProductionContext(operationOptions);
 
         try
         {
@@ -687,6 +665,8 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
             var newCount = existingCount + 1;
             shot.Status = ShotStatusCalculator.Calculate(newCount, shot.MinimumClipsWanted);
             await context.SaveChangesAsync();
+            if (!ReferenceEquals(operationOptions, _dbOptions))
+                return (true, "Linked the clip in the previous project.");
 
             // Mark the active project dirty so the UI can prompt to save.
             _projectService?.MarkDirty();
@@ -697,7 +677,8 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
             {
                 shotVm.ClipCount = newCount;
                 shotVm.Status = shot.Status;
-                shotVm.LinkedClips.Add(new LinkedClip(clipId, fileEntry.FileName, fileEntry.IsMissing(_projectService?.ActiveProject?.ProjectRoot)));
+                shotVm.LinkedClips.Add(CreateLinkedClip(fileEntry,
+                    projectRoot));
 
                 // The per-status counts derive from the shots collection; the row's ClipCount
                 // change above doesn't fire Shots.CollectionChanged, so notify explicitly.
@@ -717,6 +698,12 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
         }
     }
 
+    private LinkedClip CreateLinkedClip(FileEntry entry, string? projectRoot)
+    {
+        var isMissing = entry.IsMissing(projectRoot, _pathResolver);
+        return new LinkedClip(entry.Id, entry.FileName, isMissing, entry.IsAccessBlocked, entry.IsAmbiguous);
+    }
+
     /// <summary>
     /// Unlinks a FileEntry (clip) from a Shot by deleting only the ShotClip row.
     /// The FileEntry is preserved (Restrict relationship). After unlinking, the shot's
@@ -727,7 +714,8 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
     /// <returns>A tuple indicating success and a user-facing message.</returns>
     public async Task<(bool Success, string Message)> UnlinkClipFromShotAsync(Guid shotId, Guid clipId)
     {
-        await using var context = new ProductionContext(_dbOptions);
+        var operationOptions = _dbOptions;
+        await using var context = new ProductionContext(operationOptions);
 
         try
         {
@@ -747,6 +735,8 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
             var newCount = existingCount - 1;
             shot.Status = ShotStatusCalculator.Calculate(newCount, shot.MinimumClipsWanted);
             await context.SaveChangesAsync();
+            if (!ReferenceEquals(operationOptions, _dbOptions))
+                return (true, "Unlinked the clip in the previous project.");
 
             // Mark the active project dirty so the UI can prompt to save.
             _projectService?.MarkDirty();
@@ -789,7 +779,8 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
     /// <returns>A tuple indicating success and a user-facing message.</returns>
     public async Task<(bool Success, string Message)> CreateShotAsync(string name, string? notes, int? minimumClipsWanted)
     {
-        await using var context = new ProductionContext(_dbOptions);
+        var operationOptions = _dbOptions;
+        await using var context = new ProductionContext(operationOptions);
 
         try
         {
@@ -807,6 +798,8 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
 
             context.Shots.Add(shot);
             await context.SaveChangesAsync();
+            if (!ReferenceEquals(operationOptions, _dbOptions))
+                return (true, "Created the shot in the previous project.");
 
             // Mark the active project dirty so the UI can prompt to save.
             _projectService?.MarkDirty();
@@ -833,14 +826,32 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
     /// </summary>
     /// <param name="csvPath">The path to the CSV file to import.</param>
     /// <returns>A tuple indicating success and a user-facing message.</returns>
-    public async Task<(bool Success, string Message)> ImportShotsFromCsvAsync(string csvPath)
+    public async Task<(bool Success, string Message)> ImportShotsFromCsvAsync(string csvPath,
+        CancellationToken cancellationToken = default)
     {
-        await using var context = new ProductionContext(_dbOptions);
+        var operationOptions = _dbOptions;
+        await using var context = new ProductionContext(operationOptions);
 
         try
         {
-            var content = await File.ReadAllTextAsync(csvPath);
-            var (rows, parseError) = CsvShotImporter.Parse(content);
+            var fileInfo = new FileInfo(csvPath);
+            if (!fileInfo.Exists)
+                return (false, "The CSV file could not be found.");
+            if (fileInfo.Length > CsvShotImporter.MaxInputCharacters * 4L)
+                return (false, $"The CSV exceeds the supported limit of {CsvShotImporter.MaxInputCharacters:N0} characters.");
+
+            using var reader = new StreamReader(csvPath);
+            var buffer = new char[8192];
+            var content = new System.Text.StringBuilder();
+            int read;
+            while ((read = await reader.ReadAsync(buffer.AsMemory(), cancellationToken)) > 0)
+            {
+                if (content.Length + read > CsvShotImporter.MaxInputCharacters)
+                    return (false, $"The CSV exceeds the supported limit of {CsvShotImporter.MaxInputCharacters:N0} characters.");
+                content.Append(buffer, 0, read);
+            }
+            var (rows, parseError) = await Task.Run(
+                () => CsvShotImporter.Parse(content.ToString(), cancellationToken: cancellationToken), cancellationToken);
             if (parseError is not null)
                 return (false, parseError);
 
@@ -848,13 +859,14 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
                 return (false, "The CSV file contains no shots to import.");
 
             // Load existing names once to enforce dedupe (already-present + within-file).
-            var existingNames = (await context.Shots.Select(s => s.Name).ToListAsync())
+            var existingNames = (await context.Shots.Select(s => s.Name).ToListAsync(cancellationToken))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             var toAdd = new List<CsvShotRow>();
             var skipped = 0;
             foreach (var row in rows)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (existingNames.Contains(row.Name))
                 {
                     skipped++;
@@ -872,6 +884,7 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
             var nextOrder = await NextShotOrderAsync(context);
             foreach (var row in toAdd)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var minimum = ParseMinimum(row.RawMinimum);
                 var shot = new Shot
                 {
@@ -885,7 +898,12 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
                 created.Add(shot);
             }
 
-            await context.SaveChangesAsync();
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(operationOptions, _dbOptions))
+                return (false, "The project changed before the CSV import completed.");
+            await context.SaveChangesAsync(cancellationToken);
+            if (!ReferenceEquals(operationOptions, _dbOptions))
+                return (true, "Imported shots into the previous project.");
             _projectService?.MarkDirty();
 
             // Append view models in CSV order (after existing shots).
@@ -897,6 +915,10 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
                 ? $"Imported {created.Count} shot(s); skipped {skipped} duplicate(s)."
                 : $"Imported {created.Count} shot(s).";
             return (true, message);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return (false, "CSV import cancelled.");
         }
         catch (Exception ex)
         {
@@ -927,7 +949,8 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
     /// <returns>A tuple indicating success and a user-facing message.</returns>
     public async Task<(bool Success, string Message)> UpdateShotAsync(Guid shotId, string name, string? notes, int? minimumClipsWanted)
     {
-        await using var context = new ProductionContext(_dbOptions);
+        var operationOptions = _dbOptions;
+        await using var context = new ProductionContext(operationOptions);
 
         try
         {
@@ -945,6 +968,8 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
             var count = await context.ShotClips.CountAsync(sc => sc.ShotId == shotId);
             shot.Status = ShotStatusCalculator.Calculate(count, shot.MinimumClipsWanted);
             await context.SaveChangesAsync();
+            if (!ReferenceEquals(operationOptions, _dbOptions))
+                return (true, "Updated the shot in the previous project.");
 
             // Mark the active project dirty so the UI can prompt to save.
             _projectService?.MarkDirty();
@@ -976,7 +1001,8 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
     /// <param name="shotId">The shot's ID.</param>
     public async Task DeleteShotAsync(Guid shotId)
     {
-        await using var context = new ProductionContext(_dbOptions);
+        var operationOptions = _dbOptions;
+        await using var context = new ProductionContext(operationOptions);
 
         try
         {
@@ -989,6 +1015,8 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
 
             context.Shots.Remove(shot);
             await context.SaveChangesAsync();
+            if (!ReferenceEquals(operationOptions, _dbOptions))
+                return;
 
             // Mark the active project dirty so the UI can prompt to save.
             _projectService?.MarkDirty();

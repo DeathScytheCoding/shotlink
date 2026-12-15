@@ -28,6 +28,12 @@
                         Grid.Column="1"/>
             </Grid>
 
+            <TextBlock x:Name="EstimateText" TextWrapping="Wrap" FontSize="12"/>
+            <TextBlock x:Name="LargeCopyWarning"
+                       Text="This is a large transfer. Check the destination has enough free space before continuing."
+                       TextWrapping="Wrap" FontSize="12" IsVisible="False"
+                       Foreground="{DynamicResource SystemControlErrorTextColorPrimaryBrush}"/>
+
             <TextBlock x:Name="ErrorMessage"
                        Foreground="{DynamicResource SystemControlErrorTextColorPrimaryBrush}"
                        IsVisible="False">Title is required</TextBlock>

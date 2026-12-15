@@ -1,7 +1,10 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shotlink.Core.Entities;
 using Shotlink.Core.Projects;
+using Shotlink.Core.Projects.Export;
 using Shotlink.Core.ViewModels;
 using Shotlink.Tests.Helpers;
 using Xunit;
@@ -15,6 +18,50 @@ namespace Shotlink.Tests;
 /// </summary>
 public class TransferPaneViewModelTests
 {
+    private sealed class DelayedExporter : IProjectFormatExporter
+    {
+        public string Name => "Test";
+        public string DefaultExtension => ".json";
+        public bool SupportsSaveDialog => true;
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void Release() => _release.TrySetResult();
+
+        public async Task<ProjectExportResult> ExportAsync(IReadOnlyList<ExportableShot> shots,
+            string destinationPath, CancellationToken cancellationToken, IProgress<int>? progress = null)
+        {
+            Started.TrySetResult();
+            await _release.Task.WaitAsync(cancellationToken);
+            return new ProjectExportResult { DestinationPath = destinationPath, ExportedCount = shots.Count };
+        }
+    }
+
+    [Fact]
+    public async Task OldExportCompletionDoesNotChangeNewProjectExportState()
+    {
+        using var firstDatabase = new TestDatabase();
+        using var secondDatabase = new TestDatabase();
+        var pane = CreatePane(firstDatabase.Options);
+        var first = new DelayedExporter();
+        var second = new DelayedExporter();
+        var oldExport = pane.ExportAsync(first, "old.json", CancellationToken.None);
+        await first.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        pane.DbOptions = secondDatabase.Options;
+        var newExport = pane.ExportAsync(second, "new.json", CancellationToken.None);
+        await second.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        first.Release();
+        await oldExport;
+        Assert.True(pane.IsExportInProgress);
+        Assert.Empty(pane.ExportSummary);
+
+        second.Release();
+        await newExport;
+        Assert.False(pane.IsExportInProgress);
+        Assert.Contains("new.json", pane.ExportSummary);
+        Assert.DoesNotContain("old.json", pane.ExportSummary);
+    }
+
     private static readonly Guid ShotIdA = Guid.NewGuid();
 
     private static ShotItemViewModel CreateShot(Guid shotId)
@@ -57,6 +104,71 @@ public class TransferPaneViewModelTests
         }
 
         context.SaveChanges();
+    }
+
+    [Fact]
+    public async Task TransferClipRechecksApprovalBeforeDragAccess()
+    {
+        using var folder = new TempFolder();
+        var mediaPath = Path.Combine(folder.Path, "clip.mp4");
+        await File.WriteAllTextAsync(mediaPath, "fixture");
+        var resolver = new PathResolver(new MediaPathAccessPolicy());
+        resolver.AccessPolicy.ApproveRoot(folder.Path, folder.Path);
+        var entry = new FileEntry { FileName = "clip.mp4", FilePath = mediaPath };
+        var clip = new TransferClipViewModel(entry, resolver.Resolve(entry, folder.Path), resolver, folder.Path);
+
+        Assert.True(clip.IsSafeForMediaAccess);
+
+        resolver.AccessPolicy.Clear(folder.Path);
+
+        Assert.False(clip.IsSafeForMediaAccess);
+    }
+
+    private sealed class BlockingReaderInterceptor : DbCommandInterceptor
+    {
+        private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task Started => _started.Task;
+        public void Release() => _release.TrySetResult();
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            _started.TrySetResult();
+            await _release.Task.WaitAsync(cancellationToken);
+            return result;
+        }
+    }
+
+    [Fact]
+    public async Task NewProjectLoadWinsWhenPreviousProjectQueryFinishesLate()
+    {
+        using var oldDatabase = new TestDatabase();
+        using var newDatabase = new TestDatabase();
+        var oldShotId = Guid.NewGuid();
+        var newShotId = Guid.NewGuid();
+        SeedShotAndClips(oldDatabase.Options, oldShotId,
+            new SeedClip("old.mp4", null, null, null, null, 3, "old.mp4", 0));
+        SeedShotAndClips(newDatabase.Options, newShotId,
+            new SeedClip("new.mp4", null, null, null, null, 3, "new.mp4", 0));
+
+        var interceptor = new BlockingReaderInterceptor();
+        var oldOptions = new DbContextOptionsBuilder<ProductionContext>(oldDatabase.Options)
+            .AddInterceptors(interceptor).Options;
+        var pane = CreatePane(oldOptions);
+        var oldLoad = Task.Run(() => pane.LoadForSelectedShotAsync(CreateShot(oldShotId), "old-root"));
+        await interceptor.Started;
+
+        pane.DbOptions = newDatabase.Options;
+        var newLoad = pane.LoadForSelectedShotAsync(CreateShot(newShotId), "new-root");
+        await newLoad;
+        interceptor.Release();
+        await oldLoad;
+
+        Assert.Single(pane.Clips);
+        Assert.Equal("new.mp4", pane.Clips[0].FileName);
+        Assert.False(pane.IsLoading);
     }
 
     [Fact]
@@ -151,6 +263,7 @@ public class TransferPaneViewModelTests
         var resolvedPath = Path.GetFullPath(Path.Combine(tempRoot.Path, relativePath));
         Directory.CreateDirectory(Path.GetDirectoryName(resolvedPath)!);
         File.WriteAllText(resolvedPath, "placeholder");
+        new PathResolver().AccessPolicy.ApproveRoot(tempRoot.Path, tempRoot.Path);
 
         var shotId = ShotIdA;
         using (var context = new ProductionContext(options))
@@ -160,7 +273,7 @@ public class TransferPaneViewModelTests
             {
                 Id = Guid.NewGuid(),
                 FileName = "clip.mp4",
-                FilePath = @"C:\elsewhere\clip.mp4",
+                FilePath = Path.Combine(tempRoot.Path, "old-location", "clip.mp4"),
                 RelativePathHint = relativePath.Replace('\\', '/'),
                 LastModifiedUtc = DateTime.UtcNow,
             };

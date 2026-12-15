@@ -69,7 +69,13 @@ public partial class ShotItemViewModel : BaseViewModel, IDisposable
     public bool HasMatchedClips => !string.IsNullOrEmpty(MatchedClipNames);
 
     /// <summary>True when any linked clip's media file is missing on disk (V1-04).</summary>
-    public bool HasMissingMedia => LinkedClips.Any(c => c.IsMissing);
+    public bool HasMissingMedia => LinkedClips.Any(c => c.IsActuallyMissing);
+
+    /// <summary>True when linked media exists at an unapproved location requiring user consent.</summary>
+    public bool HasBlockedMedia => LinkedClips.Any(c => c.IsAccessBlocked);
+
+    /// <summary>True when linked media has multiple approved candidates and needs a user choice.</summary>
+    public bool HasAmbiguousMedia => LinkedClips.Any(c => c.IsAmbiguous);
 
     public bool HasNotes => !string.IsNullOrWhiteSpace(Notes);
 
@@ -118,7 +124,12 @@ public partial class ShotItemViewModel : BaseViewModel, IDisposable
         _clipCount = shot.Clips?.Count ?? 0;
         _notes = shot.Notes;
 
-        LinkedClips.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasMissingMedia));
+        LinkedClips.CollectionChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(HasMissingMedia));
+            OnPropertyChanged(nameof(HasBlockedMedia));
+            OnPropertyChanged(nameof(HasAmbiguousMedia));
+        };
         foreach (var clip in linkedClips)
             LinkedClips.Add(clip);
 

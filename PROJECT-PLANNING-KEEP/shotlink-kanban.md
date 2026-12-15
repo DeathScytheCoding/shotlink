@@ -1,5 +1,7 @@
 # Shotlink Project Kanban
 
+The [1.0 release evidence](../plans/v1-release-evidence.md) tracks verification of the current Windows x64 candidate, `1.0.0-rc.2`. The initial GitHub release will use the portable ZIP, with Microsoft Store MSIX planned afterward. Public distribution, V1-24 and full packaged acceptance remain open.
+
 > Keep this planning folder. It contains the project roadmap and release planning records.
 >
 > This board tracks the backlog in [shotlink-roadmap.md](shotlink-roadmap.md). Move an item by cutting its row from one status table and pasting it into another. Update the roadmap when scope or acceptance criteria change.
@@ -10,7 +12,7 @@
 |---|---|---|
 | V1-08 | Optional preferred-take marking | Decide scope; must remain optional and persist. |
 | V1-09 | Optional per-clip note | Confirm need; persist and include in project/manifest. |
-| V1-23 | Define Windows v1 distribution | Choose installer/portable, publish config, identity/version, upgrade behavior. |
+| V1-23 | Validate Windows v1 distribution | Portable win-x64 ZIP selected for GitHub. Verify distribution, version, publisher and side-by-side upgrades. |
 | V1-24 | Smoke-test first run and upgrade | Fresh install, create project, restart, upgrade while preserving user data. |
 | FUT-01 | Add Linux build and support | Future target after packaging, playback, dialogs, migrations validated. |
 | FUT-02 | Add AAF export | Select target NLE/version and validate representative imports. |
@@ -27,7 +29,15 @@
 
 | ID | Backlog item | Detail |
 |---|---|---|
-| — | Nothing currently tracked | Move an item here when implementation begins. |
+| SL-03 | Keep project sessions consistent across async operations | Shot/transfer loads and FolderBrowser late results use captured sessions/generation checks. Broader write/export cancellation and close/reopen race coverage remains. Evidence: [v1-release-evidence.md](../plans/v1-release-evidence.md). |
+| SL-05 | Distinguish stale metadata and probe outcomes | Automated probe outcomes, stale values and targeted relink refresh verified. Packaged process observation remains under R5. Evidence: [v1-release-evidence.md](../plans/v1-release-evidence.md). |
+| SL-06 | Offer private and full JSON export presets | Sharing/Full choice and schema 2.1 implemented; parsed example verified. Finish UI acceptance. Evidence: [v1-release-evidence.md](../plans/v1-release-evidence.md). |
+| SL-07 | Keep logging failures from blocking startup | Per-user logs and best-effort startup implemented; verify packaged app. Evidence: [v1-release-evidence.md](../plans/v1-release-evidence.md). |
+| SL-09 | Recover safely from project replacement failures | Save As and legacy upgrade validate staged copies; legacy upgrade retains byte-identical pre-upgrade recovery. Finish failure/cancellation/locked-file matrix. Evidence: [v1-release-evidence.md](../plans/v1-release-evidence.md). |
+| R2 | Validate projects before activation and gate media access | Read-only inspection and staged legacy upgrade implemented; injected migration failure preserves original bytes. Approval-aware media resolution, explicit grants, metadata-only root review, decline-to-inspect flow, same-folder grant revocation and blocked/missing/ambiguous UI states are implemented. Recent-project menu performs no filesystem probe. Recording-filesystem proof across all consumers and manual reparse-point coverage remain. Evidence: [v1-release-evidence.md](../plans/v1-release-evidence.md). |
+| R3 | Bound imports, history, project reads and probe processes | CSV/history/project limits are implemented. FFprobe now reports success, unavailable, timeout, invalid output or failure per file; packaged process observation and broader UI cancellation checks remain. Evidence: [v1-release-evidence.md](../plans/v1-release-evidence.md). |
+| R4 | Make exports private, contained and recoverable | Sharing preset and sanitized exclusive writes implemented; deterministic collision-race regression passes. Reparse-point and packaged UX checks remain. Evidence: [v1-release-evidence.md](../plans/v1-release-evidence.md). |
+| R6 | Refresh and lock release dependencies | EF Core 10, current compatible Avalonia/SQLite updates, SDK pin and lock files implemented; finish license/provenance and clean CI review. Evidence: [v1-release-evidence.md](../plans/v1-release-evidence.md). |
 
 ## Blocked / needs decision
 
@@ -39,6 +49,9 @@
 
 | ID | Backlog item | Verification needed |
 |---|---|---|
+| SL-01 | Preserve intended footage across Save As | Automated same-name case verifies close/reopen, JSON path and Copy to Folders bytes. Repeat in the packaged-candidate workflow under V1-20. Evidence: [v1-release-evidence.md](../plans/v1-release-evidence.md). |
+| SL-04 | Preserve first headerless CSV shot | Exact heading recognition, BOM, malformed quoting, input/row/field limits covered. Full suite passes; inspect manual import messaging. Evidence: [v1-release-evidence.md](../plans/v1-release-evidence.md). |
+| SL-08 | Keep stored status unchanged during inspection | Load derives status in memory only and does not persist stale values. Full Release suite passed. Evidence: [v1-release-evidence.md](../plans/v1-release-evidence.md). |
 | SH-13 | Validate video preview player | Real playback, seek, volume, lifecycle, representative Windows footage. |
 | SH-14 | Validate Transfer page clip details | Compare duration, resolution, codec, and size with source/FFprobe. |
 | SH-15 | Validate project save/reopen and portability | Close/reopen and relocate project/media scenarios. |

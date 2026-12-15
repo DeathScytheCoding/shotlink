@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using System.Text.RegularExpressions;
 
 namespace Shotlink.Core.Logging;
 
@@ -7,6 +8,10 @@ namespace Shotlink.Core.Logging;
 /// </summary>
 public sealed class FileLogger : ILogger
 {
+    // Treat the remainder of a path-bearing line as private, including spaces in filenames.
+    private static readonly Regex PrivatePath = new(
+        @"(?i)(?:[a-z]:[\\/]|\\\\|(?<![\w:/])/(?!/))[^\r\n]*",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private readonly string _categoryName;
     private readonly string _logFilePath;
     private readonly object _gate;
@@ -44,7 +49,7 @@ public sealed class FileLogger : ILogger
     }
 
     /// <inheritdoc />
-    public bool IsEnabled(LogLevel logLevel) => logLevel >= _minimumLevel;
+    public bool IsEnabled(LogLevel logLevel) => logLevel != LogLevel.None && logLevel >= _minimumLevel;
 
     /// <inheritdoc />
     public void Log<TState>(
@@ -60,10 +65,17 @@ public sealed class FileLogger : ILogger
         }
 
         // Timestamps are recorded in UTC to stay consistent with the rest of the app's data.
-        var entry = $"{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss.fff} [{logLevel,-12}] {_categoryName}: {formatter(state, exception)}";
+        // Structured values may contain media paths, notes or process output. Keep the message
+        // template for diagnosis without writing those values to the persistent log.
+        var template = state is IEnumerable<KeyValuePair<string, object?>> fields
+            ? fields.FirstOrDefault(field => field.Key == "{OriginalFormat}").Value as string
+            : null;
+        var message = PrivatePath.Replace(template ?? formatter(state, exception), "[redacted]");
+        var entry = $"{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss.fff} [{logLevel,-12}] {_categoryName}: {message}";
         if (exception is not null)
         {
-            entry += Environment.NewLine + exception;
+            // Exception messages and stack traces can contain paths or stderr.
+            entry += $" ({exception.GetType().Name})";
         }
 
         try

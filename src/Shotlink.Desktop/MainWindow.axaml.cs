@@ -18,6 +18,7 @@ using Shotlink.Desktop.Views.Dialogs;
 using System;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using System.ComponentModel;
 using System.Collections.Generic;
 using System.Linq;
@@ -32,9 +33,17 @@ public partial class MainWindow : Window
 
     private readonly DispatcherTimer _statusAutoClearTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private DateTime? _lastStatusShownAt;
+    private CancellationTokenSource? _csvImportCts;
+
+    /// <summary>Public parameterless constructor required by Avalonia's runtime XAML loader.</summary>
+    public MainWindow() : this(NullLogger<MainWindow>.Instance)
+    {
+    }
+
     public MainWindow(ILogger<MainWindow> logger)
     {
         InitializeComponent();
+        Closed += (_, _) => _csvImportCts?.Cancel();
 
         // Build the caption button glyphs as Segoe MDL2 Assets icon fonts. These glyphs are drawn
         // for the title-bar chrome so they stay centered, unlike the raw Unicode used before.
@@ -154,6 +163,10 @@ public partial class MainWindow : Window
         vm.ProjectBar.OpenProjectHandler = () => dialogService.ShowOpenProjectDialogAsync(this);
         vm.ProjectBar.SaveAsProjectHandler = () => dialogService.ShowSaveAsDialogAsync(this);
         vm.ProjectBar.ShowLegacyProjectWarning = OnLegacyProjectWarningAsync;
+        vm.ProjectBar.ReviewMediaRootsAsync = roots =>
+            new Views.Dialogs.MediaRootsApprovalDialog(roots, vm.IsMediaRootApproved)
+                .ShowDialog<IReadOnlyList<string>?>(this);
+        vm.ProjectBar.ApplyMediaRootApprovalsAsync = vm.ApplyMediaRootApprovalsAsync;
         // Open Recent uses the same file picker as Open Project; it is populated via
         // ProjectBar.LoadRecentAsync() so the submenu is enabled when there are recent projects.
         vm.ProjectBar.OpenRecentProjectHandler = () => dialogService.ShowOpenProjectDialogAsync(this);
@@ -213,6 +226,8 @@ public partial class MainWindow : Window
         Shotlink.Core.Projects.ClipFolderExporter exporter, MainWindowViewModel vm)
     {
         var dialog = new Views.Dialogs.CopyToFoldersDialog();
+        var plan = await exporter.GetPlanAsync(vm.TransferPane.DbOptions);
+        dialog.SetPlan(plan);
         await dialog.ShowDialog(this);
         if (dialog.Result is not { } choice)
             return null!;
@@ -233,10 +248,14 @@ public partial class MainWindow : Window
         // marshalled back and displayed while the copy runs.
         progressDialog.Show(this);
 
-        ClipExportResult result;
+        ClipExportResult? result = null;
         try
         {
             result = await exportTask;
+        }
+        catch (ClipExportCanceledException ex)
+        {
+            result = ex.PartialResult;
         }
         catch (OperationCanceledException)
         {
@@ -249,7 +268,7 @@ public partial class MainWindow : Window
             progressDialog.Close();
         }
 
-        return result;
+        return result!;
     }
 
     // --- Project format export (UI-specific: the dropdown menu items live on the Transfer page;
@@ -259,8 +278,10 @@ public partial class MainWindow : Window
     // picker for the folder tree), then runs the Core TransferPaneViewModel.ExportAsync against the
     // active project's store. The Core view model loads the shots and delegates to the selected
     // IProjectFormatExporter. Reports success/failure through the transient status bar.
-    private async Task ExportWithFormatAsync(MainWindowViewModel vm, IProjectFormatExporter exporter)
+    private async Task ExportWithFormatAsync(MainWindowViewModel vm, IProjectFormatExporter exporter,
+        ManifestPrivacyMode? manifestPrivacyMode = null)
     {
+        var projectOptions = vm.TransferPane.DbOptions;
         string? destination = null;
         try
         {
@@ -274,15 +295,6 @@ public partial class MainWindow : Window
                     DefaultExtension = exporter.DefaultExtension.TrimStart('.'),
                     SuggestedFileName = "Export" + exporter.DefaultExtension,
                     ShowOverwritePrompt = true,
-                    FileTypeChoices = exporter is ResolveBinExporter
-                        ? new[]
-                        {
-                            new FilePickerFileType("DaVinci Resolve Bin")
-                            {
-                                Patterns = new[] { "*.drb" },
-                            },
-                        }
-                        : null,
                 };
                 var saved = await topLevel.StorageProvider.SaveFilePickerAsync(picker);
                 if (saved is null)
@@ -313,14 +325,17 @@ public partial class MainWindow : Window
         if (destination is null)
             return;
 
-        // Run the export off the UI thread. The Core view model uses asynchronous EF Core APIs, so
-        // Task.Run keeps the UI responsive. Progress<int> captures the UI SynchronizationContext, so
-        // its reports on the UI thread update the bound status message.
-        var exportTask = Task.Run(() => vm.TransferPane.ExportAsync(exporter, destination, CancellationToken.None));
+        if (!ReferenceEquals(projectOptions, vm.TransferPane.DbOptions))
+        {
+            vm.ShowTransientStatus("The project changed before the export began.", StatusBarSeverity.Warning);
+            return;
+        }
 
         try
         {
-            await exportTask;
+            await vm.TransferPane.ExportAsync(exporter, destination, CancellationToken.None, manifestPrivacyMode);
+            if (!ReferenceEquals(projectOptions, vm.TransferPane.DbOptions))
+                return;
             var summary = vm.TransferPane.ExportSummary;
             if (!string.IsNullOrWhiteSpace(summary))
             {
@@ -346,21 +361,11 @@ public partial class MainWindow : Window
             vm.ShowTransientStatus("Shotlink Bin Manifest export is not available.");
             return;
         }
-        await ExportWithFormatAsync(vm, exporter);
-    }
-
-    // Export a native DaVinci Resolve bin. The save-file base name also becomes the top-level bin name.
-    private async void OnExportResolveBinsClicked(object? sender, RoutedEventArgs e)
-    {
-        if (DataContext is not MainWindowViewModel vm) return;
-        var exporter = vm.TransferPane.AvailableFormats.FirstOrDefault(e => e is ResolveBinExporter);
-        if (exporter is null)
-        {
-            vm.ShowTransientStatus("Resolve Bins export is not available.", StatusBarSeverity.Error);
+        var privacyDialog = new ManifestPrivacyDialog();
+        var privacyMode = await privacyDialog.ShowDialog<ManifestPrivacyMode?>(this);
+        if (privacyMode is null)
             return;
-        }
-
-        await ExportWithFormatAsync(vm, exporter);
+        await ExportWithFormatAsync(vm, exporter, privacyMode);
     }
 
     // --- Media file picker (UI-specific: requires the top-level StorageProvider) ---
@@ -396,7 +401,11 @@ public partial class MainWindow : Window
         });
 
         if (folders.Count > 0)
-            vm.MediaBrowser.NavigateTo(folders[0].Path.LocalPath);
+        {
+            var folder = folders[0].Path.LocalPath;
+            await vm.ApproveMediaRootAsync(folder);
+            vm.MediaBrowser.NavigateTo(folder);
+        }
     }
 
     private void OnMediaUpClicked(object? sender, RoutedEventArgs e)
@@ -584,6 +593,7 @@ public partial class MainWindow : Window
 
     private async void OnImportCsvClicked(object? sender, RoutedEventArgs e)
     {
+        if (_csvImportCts is not null) return;
         if (DataContext is not MainWindowViewModel mainVm) return;
 
         // Guard: a project must be open.
@@ -608,14 +618,29 @@ public partial class MainWindow : Window
 
         if (files.Count == 0) return;
 
-        var path = files[0].Path.LocalPath;
-        var (success, message) = await mainVm.ShotList.ImportShotsFromCsvAsync(path);
-
-        if (success)
-            mainVm.StatusBarMessage = message;
-        else
-            mainVm.ShowTransientStatus(message, StatusBarSeverity.Error);
+        if (_csvImportCts is not null) return;
+        using var cancellation = new CancellationTokenSource();
+        _csvImportCts = cancellation;
+        CancelCsvImportMenuItem.IsEnabled = true;
+        ImportCsvMenuItem.IsEnabled = false;
+        try
+        {
+            var (success, message) = await mainVm.ShotList.ImportShotsFromCsvAsync(
+                files[0].Path.LocalPath, cancellation.Token);
+            if (success || cancellation.IsCancellationRequested)
+                mainVm.StatusBarMessage = message;
+            else
+                mainVm.ShowTransientStatus(message, StatusBarSeverity.Error);
+        }
+        finally
+        {
+            _csvImportCts = null;
+            CancelCsvImportMenuItem.IsEnabled = false;
+            ImportCsvMenuItem.IsEnabled = true;
+        }
     }
+
+    private void OnCancelCsvImportClicked(object? sender, RoutedEventArgs e) => _csvImportCts?.Cancel();
 
     // --- Edit Shot dialog (UI-specific: modal window) ---
 

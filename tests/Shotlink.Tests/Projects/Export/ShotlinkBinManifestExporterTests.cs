@@ -44,6 +44,8 @@ public sealed class ShotlinkBinManifestExporterTests : IDisposable
     {
         var mediaDir = Path.GetFullPath(Path.Combine(_tempDir, "media"));
         Directory.CreateDirectory(mediaDir);
+        MediaPathAccessPolicy.Shared.ApproveRoot(mediaDir, Path.GetDirectoryName(Path.GetFullPath(path)));
+        MediaPathAccessPolicy.Shared.ApproveRoot(mediaDir);
 
         var a01ClipA = Path.Combine(mediaDir, "A_01_clipA.mp4");
         var a01ClipB = Path.Combine(mediaDir, "A_01_clipB.mp4");
@@ -100,9 +102,9 @@ public sealed class ShotlinkBinManifestExporterTests : IDisposable
         var dest = Path.Combine(_tempDir, "out.shotlink-bin.json");
         var exporter = new ShotlinkBinManifestExporter(NullLogger<ShotlinkBinManifestExporter>.Instance);
 
-        var result = await exporter.ExportAsync(
+        var result = await exporter.ExportWithPrivacyAsync(
             await ExportQuery.LoadShotsAsync(options, null, CancellationToken.None),
-            dest, CancellationToken.None);
+            dest, CancellationToken.None, ManifestPrivacyMode.Full, null);
 
         Assert.False(result.IsFolder);
         Assert.Equal(2, result.ExportedCount);
@@ -137,6 +139,155 @@ public sealed class ShotlinkBinManifestExporterTests : IDisposable
         Assert.Equal(10, clip0["bytes"]!.GetValue<long>());
         Assert.Equal(".mp4", Path.GetExtension(clip0["fileName"]!.GetValue<string>()));
         Assert.Equal("A_01_clipA.mp4", clip0["fileName"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task ExportWithPrivacyAsync_MatchesPublishedSchemaExample()
+    {
+        var markdown = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "manifest-schema.md"));
+        var start = markdown.IndexOf("```json", StringComparison.Ordinal) + "```json".Length;
+        var end = markdown.IndexOf("```", start, StringComparison.Ordinal);
+        Assert.True(start >= "```json".Length && end > start);
+        var example = System.Text.Json.Nodes.JsonNode.Parse(markdown[start..end].Trim());
+        var shots = new[]
+        {
+            new ExportableShot
+            {
+                Name = "Shot 01",
+                Clips = new[]
+                {
+                    new ExportableClip
+                    {
+                        ClipId = Guid.Parse("b1d4c8e0-0000-0000-0000-000000000000"),
+                        FileName = "C0001.mov",
+                        ResolvedPath = Path.Combine(_tempDir, "media", "C0001.mov"),
+                        Duration = TimeSpan.FromSeconds(12.5), Width = 3840, Height = 2160,
+                        Codec = "hevc", FileSize = 1048576,
+                    },
+                },
+            },
+        };
+        var output = Path.Combine(_tempDir, "example.json");
+        await new ShotlinkBinManifestExporter(null).ExportWithPrivacyAsync(shots, output,
+            CancellationToken.None, ManifestPrivacyMode.Sharing, _tempDir,
+            projectIdentity: new ManifestProjectIdentity("My Film", "0f8c2d52-0000-0000-0000-000000000000"));
+        var actual = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(output));
+        Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(example, actual));
+    }
+
+    [Fact]
+    public async Task ExportAsync_DefaultsToSharingWithoutPrivateFields()
+    {
+        var projectPath = Path.Combine(_tempDir, "private-project.shotlink");
+        var (options, _, paths) = SeedProject(projectPath);
+        await using (var context = new ProductionContext(options))
+        {
+            foreach (var shot in await context.Shots.ToListAsync())
+                shot.Notes = "private note";
+            await context.SaveChangesAsync();
+        }
+
+        var shots = await ExportQuery.LoadShotsAsync(options, null);
+        var destination = Path.Combine(_tempDir, "default.json");
+        await new ShotlinkBinManifestExporter(null).ExportAsync(shots, destination, CancellationToken.None);
+        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(destination));
+        var root = document.RootElement;
+        Assert.Equal("sharing", root.GetProperty("privacy").GetString());
+        var bin = root.GetProperty("bins")[0];
+        Assert.Null(bin.GetProperty("notes").GetString());
+        Assert.Null(bin.GetProperty("clips")[0].GetProperty("path").GetString());
+        Assert.DoesNotContain(paths[0].Replace('\\', '/'), document.RootElement.GetRawText(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ExportWithPrivacyAsync_SharingRedactsPrivateFieldsAndKeepsMissingSeparate()
+    {
+        var projectPath = Path.Combine(_tempDir, "project", "project.shotlink");
+        Directory.CreateDirectory(Path.GetDirectoryName(projectPath)!);
+        var (options, _, allPaths) = SeedProject(projectPath);
+        await using (var context = new ProductionContext(options))
+        {
+            foreach (var shot in await context.Shots.ToListAsync())
+                shot.Notes = "private production note";
+            await context.SaveChangesAsync();
+        }
+        File.Delete(allPaths[0]);
+
+        var projectRoot = Path.GetDirectoryName(projectPath)!;
+        var shots = await ExportQuery.LoadShotsAsync(options, projectRoot);
+        var exporter = new ShotlinkBinManifestExporter(NullLogger<ShotlinkBinManifestExporter>.Instance);
+        var sharingPath = Path.Combine(_tempDir, "sharing.json");
+        await exporter.ExportWithPrivacyAsync(shots, sharingPath, CancellationToken.None,
+            ManifestPrivacyMode.Sharing, projectRoot);
+
+        using (var sharing = JsonDocument.Parse(await File.ReadAllTextAsync(sharingPath)))
+        {
+            var root = sharing.RootElement;
+            Assert.Equal("sharing", root.GetProperty("privacy").GetString());
+            var firstBin = root.GetProperty("bins")[0];
+            Assert.Null(firstBin.GetProperty("notes").GetString());
+            var firstClip = firstBin.GetProperty("clips")[0];
+            Assert.True(firstClip.GetProperty("pathRedacted").GetBoolean());
+            Assert.Null(firstClip.GetProperty("path").GetString());
+            Assert.True(firstClip.GetProperty("missing").GetBoolean());
+        }
+        var sharingJson = await File.ReadAllTextAsync(sharingPath);
+        Assert.DoesNotContain("private production note", sharingJson, StringComparison.Ordinal);
+        Assert.DoesNotContain(allPaths[0].Replace('\\', '/'), sharingJson, StringComparison.OrdinalIgnoreCase);
+
+        var fullPath = Path.Combine(_tempDir, "full.json");
+        await exporter.ExportWithPrivacyAsync(shots, fullPath, CancellationToken.None,
+            ManifestPrivacyMode.Full, projectRoot);
+        using var full = JsonDocument.Parse(await File.ReadAllTextAsync(fullPath));
+        var fullRoot = full.RootElement;
+        Assert.Equal("full", fullRoot.GetProperty("privacy").GetString());
+        Assert.Equal("private production note", fullRoot.GetProperty("bins")[0].GetProperty("notes").GetString());
+        var fullClip = fullRoot.GetProperty("bins")[0].GetProperty("clips")[0];
+        Assert.False(fullClip.GetProperty("pathRedacted").GetBoolean());
+        Assert.Equal(allPaths[0].Replace('\\', '/'), fullClip.GetProperty("path").GetString());
+        Assert.True(fullClip.GetProperty("missing").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Export_ReportsBlockedAndAmbiguousMediaSeparatelyFromMissing()
+    {
+        var projectPath = Path.Combine(_tempDir, "project.shotlink");
+        var (options, _, paths) = SeedProject(projectPath);
+        var resolver = new PathResolver(new MediaPathAccessPolicy());
+        var blocked = await ExportQuery.LoadShotsAsync(options, _tempDir, pathResolver: resolver);
+        var blockedClip = blocked[0].Clips[0];
+        Assert.True(blockedClip.IsAccessBlocked);
+        Assert.False(blockedClip.IsMissing);
+        Assert.False(blockedClip.IsAmbiguous);
+
+        var hintPath = Path.Combine(_tempDir, "media", "hint.mp4");
+        await File.WriteAllTextAsync(hintPath, "different candidate");
+        await using (var context = new ProductionContext(options))
+        {
+            var entry = await context.FileEntries.SingleAsync(file => file.FilePath == paths[0]);
+            entry.RelativePathHint = "media/hint.mp4";
+            await context.SaveChangesAsync();
+        }
+        resolver.AccessPolicy.ApproveRoot(Path.Combine(_tempDir, "media"), _tempDir);
+        var ambiguous = await ExportQuery.LoadShotsAsync(options, _tempDir, pathResolver: resolver);
+        Assert.True(ambiguous[0].Clips[0].IsAmbiguous);
+        Assert.False(ambiguous[0].Clips[0].IsMissing);
+
+        var exporter = new ShotlinkBinManifestExporter(NullLogger<ShotlinkBinManifestExporter>.Instance);
+        foreach (var (shots, expectedBlocked, expectedAmbiguous) in new[]
+                 { (blocked, true, false), (ambiguous, false, true) })
+        {
+            var output = Path.Combine(_tempDir, $"{Guid.NewGuid():N}.json");
+            await exporter.ExportWithPrivacyAsync(shots, output, CancellationToken.None,
+                ManifestPrivacyMode.Sharing, _tempDir);
+            using var json = JsonDocument.Parse(await File.ReadAllTextAsync(output));
+            var clip = json.RootElement.GetProperty("bins")[0].GetProperty("clips")[0];
+            Assert.False(clip.GetProperty("missing").GetBoolean());
+            Assert.Equal(expectedBlocked, clip.GetProperty("accessBlocked").GetBoolean());
+            Assert.Equal(expectedAmbiguous, clip.GetProperty("ambiguous").GetBoolean());
+            Assert.Null(clip.GetProperty("path").GetString());
+            Assert.True(clip.GetProperty("pathRedacted").GetBoolean());
+        }
     }
 
     [Fact]
@@ -248,6 +399,28 @@ public sealed class ShotlinkBinManifestExporterTests : IDisposable
         var dir = Path.GetDirectoryName(dest)!;
         var temps = Directory.GetFiles(dir, "*.tmp-*");
         Assert.Empty(temps);
+    }
+
+    [Theory]
+    [InlineData(ManifestPrivacyMode.Sharing)]
+    [InlineData(ManifestPrivacyMode.Full)]
+    public async Task ExportCancellationBeforeDocumentBuildPreservesPreviousManifest(ManifestPrivacyMode mode)
+    {
+        var dest = Path.Combine(_tempDir, "cancelled.json");
+        await File.WriteAllTextAsync(dest, "previous");
+        using var cancellation = new CancellationTokenSource();
+        var exporter = new ShotlinkBinManifestExporter(NullLogger<ShotlinkBinManifestExporter>.Instance);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => exporter.ExportWithPrivacyAsync(
+            [], dest, cancellation.Token, mode, _tempDir, new CallbackProgress(_ => cancellation.Cancel())));
+
+        Assert.Equal("previous", await File.ReadAllTextAsync(dest));
+        Assert.Empty(Directory.GetFiles(_tempDir, "*.tmp-*"));
+    }
+
+    private sealed class CallbackProgress(Action<int> report) : IProgress<int>
+    {
+        public void Report(int value) => report(value);
     }
 
     private sealed class RecordingProgress : IProgress<int>

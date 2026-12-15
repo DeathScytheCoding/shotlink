@@ -89,6 +89,26 @@ public class FileEntry : INotifyPropertyChanged
     /// <summary>Gets or sets whether the referenced media file is currently unavailable.</summary>
     [NotMapped]
     public bool IsUnavailable { get; set; }
+
+    /// <summary>Gets or sets whether media is unavailable because its root has not been approved.</summary>
+    [NotMapped]
+    public bool IsAccessBlocked { get; set; }
+
+    /// <summary>Gets or sets whether multiple approved media candidates require a user choice.</summary>
+    [NotMapped]
+    public bool IsAmbiguous { get; set; }
+
+    /// <summary>Gets whether media is missing after excluding paths that await approval.</summary>
+    [NotMapped]
+    public bool IsActuallyMissing => IsUnavailable && !IsAccessBlocked && !IsAmbiguous;
+
+    /// <summary>Indicates that displayed metadata is retained from an earlier probe after a failed refresh.</summary>
+    [NotMapped]
+    public bool IsMetadataStale { get; set; }
+
+    /// <summary>Transient result flag for the most recent metadata scan.</summary>
+    [NotMapped]
+    public bool MetadataMeasuredSuccessfully { get; set; }
  
      /// <summary>
      /// Gets the clips that reference this file entry.
@@ -105,26 +125,15 @@ public class FileEntry : INotifyPropertyChanged
      /// </summary>
      /// <param name="projectRoot">The project directory used as the base for relative hints.</param>
      public bool IsMissing(string? projectRoot)
+        => IsMissing(projectRoot, new Projects.PathResolver());
+
+     internal bool IsMissing(string? projectRoot, Projects.PathResolver resolver)
      {
-         if (!string.IsNullOrWhiteSpace(RelativePathHint))
-         {
-             var relativePath = projectRoot is { } root
-                 ? Path.GetFullPath(Path.Combine(root, RelativePathHint!))
-                 : null;
-
-             // If a relative hint resolves to a location that exists, the media is present.
-             if (relativePath is { } resolved && File.Exists(resolved))
-                 return false;
-
-             // No usable project root (an unsaved session with no project root) or a relative hint
-             // that points to a wrong/missing location (for example the project moved but the media
-             // is still at the stored absolute path). Either way, fall back to the absolute
-             // <see cref="FilePath"/> before concluding the entry is missing, so the media is not
-             // hidden from a metadata refresh.
-             return !File.Exists(FilePath);
-         }
-
-         return !File.Exists(FilePath);
+        var resolution = resolver.Resolve(this, projectRoot);
+        IsAccessBlocked = resolution.IsAccessBlocked;
+        IsAmbiguous = resolution.IsAmbiguous;
+        IsUnavailable = !resolution.Exists;
+        return !resolution.Exists;
      }
 
     /// <summary>

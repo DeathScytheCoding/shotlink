@@ -8,54 +8,64 @@ namespace Shotlink.Tests;
 
 public sealed class DiagTests
 {
-    private static string LogPath =
-        Path.Combine(Path.GetTempPath(), "sl-diag-log.txt");
-
-    private static DbContextOptions<ProductionContext> NewOptions(string path) =>
-        new DbContextOptionsBuilder<ProductionContext>()
-            .UseSqlite($"Data Source={path};Pooling=False").Options;
-
     [Fact]
-    public async Task DiagRealCopyAndStamp()
+    public async Task CopyAndStamp_OverwritesExistingCopyAndPersistsManifest()
     {
-        File.WriteAllText(LogPath, string.Empty);
+        var directory = Path.Combine(Path.GetTempPath(), "sl-diag-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
 
-        var dir = Path.Combine(Path.GetTempPath(), "sl-diag-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        var original = Path.Combine(dir, "Original.shotlink");
-        var copy = Path.Combine(dir, "Copy.shotlink");
+        try
+        {
+            var original = Path.Combine(directory, "Original.shotlink");
+            var copy = Path.Combine(directory, "Copy.shotlink");
+            var mediaDirectory = Path.Combine(directory, "media");
+            Directory.CreateDirectory(mediaDirectory);
+            var mediaPath = Path.Combine(mediaDirectory, "clip.mp4");
+            await File.WriteAllTextAsync(mediaPath, "bytes");
 
-        using var ctx0 = new ProductionContext(NewOptions(original));
-        ctx0.Database.Migrate();
-        ctx0.Shots.Add(new Shot { Name = "Seed" });
-        var mediaDir = Path.Combine(dir, "media");
-        Directory.CreateDirectory(mediaDir);
-        var mediaPath = Path.Combine(mediaDir, "clip.mp4");
-        File.WriteAllText(mediaPath, "bytes");
-        ctx0.FileEntries.Add(new FileEntry { Id = Guid.NewGuid(), FilePath = mediaPath });
-        await ctx0.SaveChangesAsync();
+            var options = new DbContextOptionsBuilder<ProductionContext>()
+                .UseSqlite($"Data Source={original};Pooling=False").Options;
+            await using (var source = new ProductionContext(options))
+            {
+                await source.Database.MigrateAsync();
+                source.Shots.Add(new Shot { Name = "Seed" });
+                source.FileEntries.Add(new FileEntry { Id = Guid.NewGuid(), FilePath = mediaPath });
+                await source.SaveChangesAsync();
+            }
 
-        var logger = new FileLogger();
-        var e = new ProjectExporter(logger, new PathResolver());
+            var logger = new RecordingLogger<ProjectExporter>();
+            var exporter = new ProjectExporter(logger, new PathResolver());
+            var firstId = Guid.NewGuid();
+            Assert.True(exporter.CopyAndStamp(original, copy, firstId, "Copy"));
+            var secondId = Guid.NewGuid();
+            Assert.True(exporter.CopyAndStamp(original, copy, secondId, "Copy2"));
 
-        var r1 = e.CopyAndStamp(original, copy, Guid.NewGuid(), "Copy");
-        File.AppendAllText(LogPath, $"\nDIAG1 return={r1}");
-
-        var r2 = e.CopyAndStamp(original, copy, Guid.NewGuid(), "Copy2");
-        File.AppendAllText(LogPath, $"\nDIAG2 return={r2}");
-
-        using var c2 = new ProductionContext(NewOptions(copy));
-        var n2 = await c2.ProjectManifests.Select(m => m.Name).ToListAsync();
-        File.AppendAllText(LogPath, $"\nDIAG2 rows={n2.Count} names=[{string.Join(",", n2)}]");
+            var copyOptions = new DbContextOptionsBuilder<ProductionContext>()
+                .UseSqlite($"Data Source={copy};Pooling=False").Options;
+            await using var copied = new ProductionContext(copyOptions);
+            var manifest = await copied.ProjectManifests.SingleAsync();
+            Assert.Equal(secondId, manifest.ProjectId);
+            Assert.Equal("Copy2", manifest.Name);
+            Assert.Single(await copied.Shots.ToListAsync());
+            Assert.Single(await copied.FileEntries.ToListAsync());
+            Assert.DoesNotContain(logger.Messages, message => message.StartsWith("Error:", StringComparison.Ordinal));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
     }
 
-    private sealed class FileLogger : ILogger<ProjectExporter>
+    private sealed class RecordingLogger<T> : ILogger<T>
     {
+        public List<string> Messages { get; } = [];
+
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => true;
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, System.Func<TState, Exception?, string> formatter)
-        {
-            File.AppendAllText(LogPath, $"\nLOG {logLevel}: {formatter(state, exception)}");
-        }
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) =>
+            Messages.Add($"{logLevel}: {formatter(state, exception)}");
     }
 }

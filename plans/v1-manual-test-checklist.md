@@ -1,6 +1,39 @@
-# V1 manual test checklist (overnight session, 2026-12-10)
+# V1 manual test checklist
 
-Setup: `dotnet run --project src/Shotlink.Desktop`. Make a test project with ~6 short video clips (at least two with the same filename in different folders), plus a CSV of ~5 shots. Install FFprobe (see `docs/ffprobe.md`) for the metadata checks.
+## Automated evidence before manual acceptance
+
+The Release headless desktop smoke checks pass for initial shot rendering,
+search and navigation across Shot, Link, Transfer and Media, plus delayed,
+synchronous and failed asynchronous shutdown. Run them with
+`dotnet run --project tests/Shotlink.Desktop.SmokeTests -c Release`.
+These checks use an in-memory Avalonia window backend and disposable project
+fixtures. Run the checklist on the current portable candidate. Record
+the ZIP digest with the results and repeat acceptance for the exact approved
+public candidate if its bytes change. See [release evidence](v1-release-evidence.md).
+
+Record the candidate SHA-256 list, Windows version, architecture, account type, tester and date with each run. Keep the project and media fixtures outside the application folder. Use synthetic footage and record source hashes before and after each export.
+
+## V1-20 / V1-21 / V1-22 · Packaged acceptance
+
+- [ ] Run the existing checks below against the exact unpacked candidate. Record pass/fail and evidence for each check. Repeat with a realistically sized synthetic project.
+- [ ] Create shots and links, reorder under a filter, save as beside same named files with different contents, close and reopen. Compare clip IDs, order, JSON paths and copied hashes with the intended source.
+- [ ] Open a received project and decline media locations. Confirm shots remain inspectable and no referenced media is accessed. Approve only selected roots; exercise preview, Explorer, drag, relink and both exports.
+- [ ] Exercise Sharing and Full JSON presets, cancel each dialog, and compare parsed output with the schema. Check missing, blocked, ambiguous and external paths.
+- [ ] Copy to Folders with collisions and a large size estimate. Cancel mid-copy, verify completed files and counts, and confirm source hashes remain unchanged.
+- [ ] Exercise rapid player switching, end/replay, seek, close while playing and reopen. Resize and move the player between displays with different scaling, and verify the video stays within the player. Record missing runtime and unsupported media behavior.
+- [ ] In an isolated standard-user VM, capture process, file, registry and network activity during startup, browsing, probing, playback, relink, export and exit. Investigate unexpected access and record child process lifetimes.
+
+## V1-23 / V1-24 · Distribution and clean profile
+
+- [ ] Verify the candidate checksum list and expected publisher using authenticated release information. Record the exact ZIP hash and supported Windows version.
+- [ ] On a clean standard-user profile without the SDK or FFprobe, extract the ZIP into a folder with spaces and Unicode. Create, close and reopen a project. Confirm organization works without FFprobe.
+- [ ] With VLC absent, open **View → Player** and confirm Shotlink displays the setup message and can still create projects and export. Install VLC 3.x x64, restart Shotlink and check embedded video and speaker audio. Also try an absolute VLC folder override and an invalid override using `SHOTLINK_VLC_DIR`.
+- [ ] Install a trusted external FFprobe, refresh metadata, and verify failure and timeout messages with a controlled executable.
+- [ ] Close the app, back up the project, upgrade a real legacy fixture and reopen it. Verify the retained pre-upgrade copy, links, IDs and order. Exercise failed upgrade recovery in a second session.
+- [ ] Extract the next version alongside the previous one. Verify update, rollback and removal leave projects, media and user history intact. Record any remaining files.
+- [ ] Record untested environments, failures and maintainer acceptance. Do not mark release ready while required evidence is missing.
+
+Launch `Shotlink.Desktop.exe` from the extracted candidate for packaged acceptance. For development checks, use `dotnet run --project src/Shotlink.Desktop`. Make a test project with about six short video clips, including two with the same filename in different folders, and a CSV of about five shots. Install FFprobe for the metadata checks using the [FFprobe guide](../docs/ffprobe.md).
 
 ## V1-27 Shots visible without toggling a filter
 - [ ] New project, Import > CSV: all shots appear immediately on Shot, Link and Transfer pages.
@@ -81,18 +114,19 @@ Setup: `dotnet run --project src/Shotlink.Desktop`. Make a test project with ~6 
 ## V1-13 to V1-19 Docs
 - [ ] README reads correctly: organizer-first, Windows-only, no EDL or cross-platform claims, backup and export sections make sense.
 - [ ] `docs/manifest-schema.md`: export a manifest and compare fields and example to the real file.
-- [ ] `docs/copy-to-folders.md`: run Copy to Folders and compare layout and collision naming (`name.ext - 1.ext`) to the doc.
+- [ ] Run Copy to Folders and compare the resulting layout and collision naming with the [Copy to Folders guide](../docs/copy-to-folders.md).
 - [ ] `docs/ffprobe.md`: confirm the stated lookup order and that FFprobe is not bundled matches your intent.
 - [ ] Transfer page Export menu: placeholder items are labelled "(not in v1.0)".
 
 ## V1-25 Version and About
-- [ ] Help > About shows "Version 1.0.0" and the project-vs-media sentence; the dialog fits on screen.
+- [ ] Help > About shows the tested build's version (for example, `1.0.0-rc.2`) and explains that projects reference external media. Confirm the dialog fits on screen.
 - [ ] Changing `<Version>` in `Directory.Build.props` and rebuilding changes About.
 
 ## Regression sweep
 - [ ] V1-06 reorder arrows still work on all three pages, and exports follow the order.
 - [ ] Status pill filters, search, link/unlink, Save, Save As and reopen all still work.
-- [ ] Check the status bar and the app log (`%APPDATA%/Shotlink`) for unexpected errors during the above.
+- [ ] Check the status bar and the app logs (`%LOCALAPPDATA%\Shotlink\logs`) for unexpected errors during the above.
 
-## Not covered tonight (still open)
-V1-08, V1-09 (need scope decisions), V1-20 to V1-22 (your validation), V1-23, V1-24 (distribution and upgrade test).
+## Scope
+
+V1-08 and V1-09 are deferred pending the maintainer's scope decision. Record the packaged checks above against the exact candidate before release.

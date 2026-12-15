@@ -17,10 +17,11 @@ public static class DatabaseService
     public static string GetDatabasePath()
     {
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        var shotlinkDir = Path.Combine(appData, "Shotlink");
-        Directory.CreateDirectory(shotlinkDir);
-        return Path.Combine(shotlinkDir, DatabaseFileName);
+        return GetDatabasePath(appData);
     }
+
+    // Constructing options at startup must not require a writable profile directory.
+    internal static string GetDatabasePath(string appData) => Path.Combine(appData, "Shotlink", DatabaseFileName);
 
     /// <summary>
     /// Creates a DbContextOptions configured for the SQLite database at the determined path.

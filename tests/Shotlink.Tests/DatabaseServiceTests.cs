@@ -10,6 +10,22 @@ namespace Shotlink.Tests;
 public class DatabaseServiceTests
 {
     [Fact]
+    public void GetDatabasePath_DoesNotCreateOrAccessProfileDirectory()
+    {
+        using var folder = new TempFolder();
+        var blockedProfile = Path.Combine(folder.Path, "profile");
+        File.WriteAllText(blockedProfile, "existing file");
+
+        var path = DatabaseService.GetDatabasePath(blockedProfile);
+
+        Assert.Equal(Path.Combine(blockedProfile, "Shotlink", "shotlink.db"), path);
+        Assert.Equal("existing file", File.ReadAllText(blockedProfile));
+        var missingProfile = Path.Combine(folder.Path, "missing");
+        _ = DatabaseService.GetDatabasePath(missingProfile);
+        Assert.False(Directory.Exists(missingProfile));
+    }
+
+    [Fact]
     public void GetDatabasePath_ReturnsPathUnderApplicationData_Shotlink()
     {
         // Act

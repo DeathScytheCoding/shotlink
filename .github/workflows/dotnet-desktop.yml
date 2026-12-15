@@ -15,25 +15,37 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Set up .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
-          dotnet-version: 10.0.x
-          cache: true
-          cache-dependency-path: |
-            **/*.csproj
-            **/*.props
-            **/*.targets
-            **/packages.lock.json
+          global-json-file: global.json
 
-      - name: Restore solution
-        run: dotnet restore Shotlink.slnx
+      - name: Restore locked projects
+        run: |
+          dotnet restore src/Shotlink.Desktop/Shotlink.Desktop.csproj --locked-mode
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet restore tests/Shotlink.Tests/Shotlink.Tests.csproj --locked-mode
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet restore tests/Shotlink.Desktop.SmokeTests/Shotlink.Desktop.SmokeTests.csproj --locked-mode
+        shell: pwsh
 
       - name: Build solution
         run: dotnet build Shotlink.slnx --configuration Release --no-restore
 
       - name: Run tests
-        run: dotnet test Shotlink.slnx --configuration Release --no-restore --logger "console;verbosity=normal"
+        run: dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj --configuration Release --no-restore --logger "console;verbosity=normal"
+
+      - name: Run headless desktop smoke checks
+        shell: pwsh
+        run: dotnet run --project tests/Shotlink.Desktop.SmokeTests -c Release --no-build --no-restore
+
+      - name: Test release inventory tooling
+        shell: pwsh
+        run: |
+          ./tests/tools/Test-ThirdPartyInventory.ps1
+          ./tests/tools/Test-ReleaseSigning.ps1
 

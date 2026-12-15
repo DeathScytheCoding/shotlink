@@ -37,6 +37,12 @@ public interface IProjectService
     Task<IProjectResult> OpenAsync(string path);
 
     /// <summary>
+    /// Returns media folder paths recorded in the active project, derived from database values only.
+    /// This method must not test whether the folders or files exist.
+    /// </summary>
+    Task<IReadOnlyList<string>> GetStoredMediaRootsAsync(IProjectSession? session = null);
+
+    /// <summary>
     /// Upgrades the pending legacy project, or the active project, in place. After migrations
     /// and the manifest update succeed, activates the upgraded session with its ID and path intact.
     /// </summary>
@@ -62,7 +68,7 @@ public interface IProjectService
     /// Creates an independent copy of the active project at <paramref name="newPath"/> and switches
     /// the active session to the copy. The original project is left unchanged.
     /// </summary>
-    Task<IProjectResult> SaveAsAsync(string newPath);
+    Task<IProjectResult> SaveAsAsync(string newPath, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Creates an independent copy of the active project in a temp directory and switches to it.

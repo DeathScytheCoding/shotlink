@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Shotlink.Core.Entities;
+using Shotlink.Core.Projects;
 using Shotlink.Tests.Helpers;
 using Xunit;
 
@@ -104,7 +105,7 @@ public partial class ShotListViewModelTests
         var okShot = new Shot { Name = "Ok" };
         var badShot = new Shot { Name = "Bad" };
         var okClip = new FileEntry { FileName = "ok.mp4", FilePath = existingPath };
-        var badClip = new FileEntry { FileName = "gone.mp4", FilePath = Path.Combine(Path.GetTempPath(), "definitely-not-here-" + Guid.NewGuid() + ".mp4") };
+        var badClip = new FileEntry { FileName = "gone.mp4", FilePath = Path.Combine(Path.GetDirectoryName(existingPath)!, "definitely-not-here-" + Guid.NewGuid() + ".mp4") };
         context.AddRange(okShot, badShot, okClip, badClip);
         await context.SaveChangesAsync();
         context.ShotClips.Add(new ShotClip { ShotId = okShot.Id, ClipId = okClip.Id });
@@ -116,7 +117,10 @@ public partial class ShotListViewModelTests
     [Fact]
     public async Task MissingMediaFilter_ShowsOnlyShotsWithMissingClips()
     {
-        var disk = Path.GetTempFileName();
+        var mediaRoot = Directory.CreateTempSubdirectory("shotlink-media-");
+        var disk = Path.Combine(mediaRoot.FullName, "existing.mp4");
+        File.WriteAllText(disk, "media");
+        MediaPathAccessPolicy.Shared.ApproveRoot(mediaRoot.FullName);
         try
         {
             var (db, vm) = Create();
@@ -132,13 +136,16 @@ public partial class ShotListViewModelTests
             vm.ShowMissingMedia = false;
             Assert.Equal(2, vm.FilteredShots.Count);
         }
-        finally { File.Delete(disk); }
+        finally { mediaRoot.Delete(recursive: true); }
     }
 
     [Fact]
     public async Task OpenClipFolder_RevealsExistingFile_AndReportsMissingOne()
     {
-        var disk = Path.GetTempFileName();
+        var mediaRoot = Directory.CreateTempSubdirectory("shotlink-media-");
+        var disk = Path.Combine(mediaRoot.FullName, "existing.mp4");
+        File.WriteAllText(disk, "media");
+        MediaPathAccessPolicy.Shared.ApproveRoot(mediaRoot.FullName);
         try
         {
             var (db, vm) = Create();
@@ -156,6 +163,6 @@ public partial class ShotListViewModelTests
             Assert.Null(revealed);
             Assert.Contains(messages, m => m.Contains("missing"));
         }
-        finally { File.Delete(disk); }
+        finally { mediaRoot.Delete(recursive: true); }
     }
 }

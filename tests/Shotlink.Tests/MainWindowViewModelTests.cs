@@ -2,10 +2,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Shotlink.Core.Entities;
 using Shotlink.Core.Projects;
+using Shotlink.Core.Projects.Export;
 using Shotlink.Core.Services;
 using Shotlink.Core.ViewModels;
 using Shotlink.Tests.Helpers;
@@ -20,8 +22,128 @@ namespace Shotlink.Tests;
 /// </summary>
 public class MainWindowViewModelTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TransferAndExports_ResolveMovedProjectOrStaleHint(bool moveProject)
+    {
+        using var folder = new TempFolder();
+        using var initialDatabase = new TestDatabase();
+        var resolver = new PathResolver(new MediaPathAccessPolicy());
+        var recent = new RecentProjectStore(NullLogger<RecentProjectStore>.Instance,
+            Path.Combine(folder.Path, "recent.json"));
+        var service = new ProjectService(recent, NullLogger<ProjectService>.Instance,
+            new ProjectExporter(NullLogger<ProjectExporter>.Instance, resolver), resolver);
+        var oldRoot = Directory.CreateDirectory(Path.Combine(folder.Path, "old")).FullName;
+        var created = await service.CreateAsync("Project", oldRoot);
+        Assert.True(created.Success, created.Message);
+        var session = created.Session!;
+        var media = Directory.CreateDirectory(Path.Combine(oldRoot, "media")).FullName;
+        var original = Path.Combine(media, "clip.mp4");
+        await File.WriteAllTextAsync(original, "original bytes");
+        var shot = new Shot { Name = "Shot" };
+        var entry = new FileEntry
+        {
+            FileName = "clip.mp4", FilePath = original,
+            RelativePathHint = moveProject ? "media/clip.mp4" : "missing/clip.mp4"
+        };
+        await using (var context = new ProductionContext(session.Options))
+        {
+            context.AddRange(shot, entry);
+            context.ShotClips.Add(new ShotClip { ShotId = shot.Id, ClipId = entry.Id, Order = 0 });
+            await context.SaveChangesAsync();
+        }
+        await service.CloseAsync();
+        var root = moveProject ? Path.Combine(folder.Path, "moved") : oldRoot;
+        var projectPath = moveProject ? Path.Combine(root, Path.GetFileName(session.ProjectPath!)) : session.ProjectPath!;
+        if (moveProject)
+            Directory.Move(oldRoot, root);
+        var expected = Path.Combine(root, "media", "clip.mp4");
+
+        using var vm = CreateViewModel(initialDatabase.Options, service, resolver);
+        Assert.True(await vm.ProjectBar.OpenProjectFromPathAsync(projectPath));
+        await vm.SetProjectSessionAsync(service.ActiveProject);
+        await vm.ApproveMediaRootAsync(root);
+        var selected = Assert.Single(vm.ShotList.Shots);
+        await vm.TransferPane.LoadForSelectedShotAsync(selected, root);
+        var clip = Assert.Single(vm.TransferPane.Clips);
+        Assert.False(clip.IsMissing);
+        Assert.Equal(expected, clip.ResolvedFilePath);
+
+        var jsonPath = Path.Combine(folder.Path, "manifest.json");
+        await vm.TransferPane.ExportAsync(new ShotlinkBinManifestExporter(NullLogger<ShotlinkBinManifestExporter>.Instance),
+            jsonPath, CancellationToken.None, ManifestPrivacyMode.Full);
+        using var json = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(jsonPath));
+        var exported = json.RootElement.GetProperty("bins")[0].GetProperty("clips")[0];
+        Assert.Equal(expected.Replace('\\', '/'), exported.GetProperty("path").GetString());
+        var copy = await new ClipFolderExporter(NullLogger<ClipFolderExporter>.Instance, resolver)
+            .ExportAsync(service.ActiveProject!.Options, Path.Combine(folder.Path, "output"), "Delivery");
+        Assert.Equal(1, copy.CopiedCount);
+        Assert.Equal("original bytes", await File.ReadAllTextAsync(
+            Directory.GetFiles(Path.Combine(folder.Path, "output"), "clip.mp4", SearchOption.AllDirectories).Single()));
+        await service.CloseAsync();
+    }
+
+    [Fact]
+    public async Task TransferFollowsProjectSwitchCloseAndReopen()
+    {
+        using var folder = new TempFolder();
+        using var initialDatabase = new TestDatabase();
+        var resolver = new PathResolver(new MediaPathAccessPolicy());
+        var recent = new RecentProjectStore(NullLogger<RecentProjectStore>.Instance,
+            Path.Combine(folder.Path, "recent.json"));
+        var service = new ProjectService(recent, NullLogger<ProjectService>.Instance,
+            new ProjectExporter(NullLogger<ProjectExporter>.Instance, resolver), resolver);
+        var first = (await service.CreateAsync("First", Path.Combine(folder.Path, "first"))).Session!;
+        await using (var context = new ProductionContext(first.Options))
+        {
+            context.Shots.Add(new Shot { Name = "First shot" });
+            await context.SaveChangesAsync();
+        }
+        var second = (await service.CreateAsync("Second", Path.Combine(folder.Path, "second"))).Session!;
+        await using (var context = new ProductionContext(second.Options))
+        {
+            context.Shots.Add(new Shot { Name = "Second shot" });
+            await context.SaveChangesAsync();
+        }
+        await service.CloseAsync();
+        using var vm = CreateViewModel(initialDatabase.Options, service, resolver);
+
+        Assert.True(await vm.ProjectBar.OpenProjectFromPathAsync(first.ProjectPath!));
+        await vm.SetProjectSessionAsync(service.ActiveProject);
+        Assert.Equal("First shot", Assert.Single(vm.ShotList.Shots).Name);
+        Assert.Equal(first.ProjectRoot, vm.TransferPane.ProjectRoot);
+        Assert.True(await vm.ProjectBar.OpenProjectFromPathAsync(second.ProjectPath!));
+        await vm.SetProjectSessionAsync(service.ActiveProject);
+        Assert.Equal("Second shot", Assert.Single(vm.ShotList.Shots).Name);
+        Assert.Equal(second.ProjectRoot, vm.TransferPane.ProjectRoot);
+        await service.CloseAsync();
+        await vm.SetProjectSessionAsync(null);
+        Assert.Empty(vm.ShotList.Shots);
+        Assert.Empty(vm.TransferPane.Clips);
+        Assert.Null(vm.TransferPane.ProjectRoot);
+        Assert.True(await vm.ProjectBar.OpenProjectFromPathAsync(first.ProjectPath!));
+        await vm.SetProjectSessionAsync(service.ActiveProject);
+        Assert.Equal("First shot", Assert.Single(vm.ShotList.Shots).Name);
+        Assert.Equal(first.ProjectRoot, vm.TransferPane.ProjectRoot);
+        await service.CloseAsync();
+    }
+
+    private sealed class CapturingLogger<T>(List<string> messages) : ILogger<T>
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            messages.Add(formatter(state, exception));
+            if (exception is not null)
+                messages.Add(exception.ToString());
+        }
+    }
+
     private static MainWindowViewModel CreateViewModel(DbContextOptions<ProductionContext> options,
-        IProjectService? projectService = null)
+        IProjectService? projectService = null, PathResolver? pathResolver = null)
     {
         if (projectService is null)
         {
@@ -44,8 +166,31 @@ public class MainWindowViewModelTests
             NullLogger<FolderBrowserViewModel>.Instance,
             NullLogger<ProjectBarViewModel>.Instance,
             NullLogger<TransferPaneViewModel>.Instance,
-            new PathResolver());
+            pathResolver ?? new PathResolver());
    }
+
+    [Fact]
+    public async Task SwitchingProjectsInSameFolderRevokesPreviousMediaApprovals()
+    {
+        using var folder = new TempFolder();
+        var resolver = new PathResolver(new MediaPathAccessPolicy());
+        var recent = new RecentProjectStore(NullLogger<RecentProjectStore>.Instance,
+            Path.Combine(folder.Path, "recent.json"));
+        var service = new ProjectService(recent, NullLogger<ProjectService>.Instance,
+            new ProjectExporter(NullLogger<ProjectExporter>.Instance, resolver), resolver);
+
+        var first = await service.CreateAsync("First", folder.Path);
+        Assert.True(first.Success);
+        using var vm = CreateViewModel(first.Session!.Options, service, resolver);
+        var approvedMedia = Path.Combine(folder.Path, "media");
+        resolver.AccessPolicy.ApproveRoot(approvedMedia, first.Session.ProjectRoot);
+        Assert.True(resolver.AccessPolicy.IsApproved(Path.Combine(approvedMedia, "clip.mp4"), folder.Path));
+
+        var second = await service.CreateAsync("Second", folder.Path);
+
+        Assert.True(second.Success);
+        Assert.False(resolver.AccessPolicy.IsApproved(Path.Combine(approvedMedia, "clip.mp4"), folder.Path));
+    }
 
     [Theory]
     [InlineData(true)]
@@ -56,13 +201,16 @@ public class MainWindowViewModelTests
         var resolver = new PathResolver();
         var recent = new RecentProjectStore(NullLogger<RecentProjectStore>.Instance,
             Path.Combine(folder.Path, "recent.json"));
-        var service = new ProjectService(recent, NullLogger<ProjectService>.Instance,
-            new ProjectExporter(NullLogger<ProjectExporter>.Instance, resolver), resolver);
+        var logs = new List<string>();
+        var service = new ProjectService(recent, new CapturingLogger<ProjectService>(logs),
+            new ProjectExporter(new CapturingLogger<ProjectExporter>(logs), resolver), resolver);
         var legacy = (await service.CreateAsync("Legacy", folder.Path)).Session!;
+        var shotId = Guid.NewGuid();
+        var fileId = Guid.NewGuid();
         await using (var context = new ProductionContext(legacy.Options))
         {
-            var shot = new Shot { Name = "Legacy shot" };
-            var file = new FileEntry { FileName = "legacy.mp4", FilePath = Path.Combine(folder.Path, "legacy.mp4") };
+            var shot = new Shot { Id = shotId, Name = "Legacy shot", Notes = "Keep this note" };
+            var file = new FileEntry { Id = fileId, FileName = "legacy.mp4", FilePath = Path.Combine(folder.Path, "legacy.mp4") };
             context.AddRange(shot, file);
             await context.SaveChangesAsync();
             context.ShotClips.Add(new ShotClip { ShotId = shot.Id, ClipId = file.Id });
@@ -84,7 +232,8 @@ public class MainWindowViewModelTests
             return Task.FromResult(accept);
         };
 
-        Assert.Equal(accept, await vm.ProjectBar.OpenProjectFromPathAsync(legacy.ProjectPath!));
+        var openResult = await vm.ProjectBar.OpenProjectFromPathAsync(legacy.ProjectPath!);
+        Assert.True(openResult == accept, string.Join(Environment.NewLine, logs));
         Assert.True(prompted);
 
         if (accept)
@@ -92,8 +241,12 @@ public class MainWindowViewModelTests
             await loaded.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal(legacy.ProjectId, service.ActiveProject!.ProjectId);
             var shot = Assert.Single(vm.ShotList.FilteredShots);
+            Assert.Equal(shotId, shot.ShotId);
             Assert.Equal("Legacy shot", shot.Name);
-            Assert.Equal("legacy.mp4", Assert.Single(shot.LinkedClips).FileName);
+            Assert.Equal("Keep this note", shot.Notes);
+            var clip = Assert.Single(shot.LinkedClips);
+            Assert.Equal(fileId, clip.ClipId);
+            Assert.Equal("legacy.mp4", clip.FileName);
         }
         else
         {

@@ -1,4 +1,5 @@
 using Shotlink.Core.Entities;
+using Shotlink.Core.Projects;
 using Xunit;
 
 namespace Shotlink.Tests;
@@ -42,6 +43,8 @@ public sealed class FileEntryIsMissingTests : IDisposable
     public FileEntryIsMissingTests()
     {
         _tempDir = Directory.CreateTempSubdirectory().FullName;
+        MediaPathAccessPolicy.Shared.ApproveRoot(_tempDir);
+        MediaPathAccessPolicy.Shared.ApproveRoot(_tempDir, _tempDir);
     }
 
     public void Dispose()

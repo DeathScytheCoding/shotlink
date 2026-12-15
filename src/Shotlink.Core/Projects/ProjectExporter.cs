@@ -17,14 +17,27 @@ public sealed class ProjectExporter
 {
     private readonly ILogger<ProjectExporter> _logger;
     private readonly PathResolver _pathResolver;
+    private readonly IProjectFileOperations _fileOperations;
+    private readonly Action<string>? _stageHook;
+    private readonly object _replacementGate = new();
+
+    internal string? RecoveryPath { get; private set; }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ProjectExporter"/> class.
     /// </summary>
     public ProjectExporter(ILogger<ProjectExporter>? logger, PathResolver pathResolver)
+        : this(logger, pathResolver, PhysicalProjectFileOperations.Instance)
+    {
+    }
+
+    internal ProjectExporter(ILogger<ProjectExporter>? logger, PathResolver pathResolver,
+        IProjectFileOperations fileOperations, Action<string>? stageHook = null)
     {
         _logger = logger ?? NullLogger<ProjectExporter>.Instance;
         _pathResolver = pathResolver;
+        _fileOperations = fileOperations;
+        _stageHook = stageHook;
     }
 
     /// <summary>
@@ -37,27 +50,66 @@ public sealed class ProjectExporter
     /// <param name="projectId">The project id to stamp on the copy.</param>
     /// <param name="name">The project name to stamp on the copy.</param>
     /// <returns><c>true</c> when the copy succeeded; otherwise <c>false</c>.</returns>
-    public bool CopyAndStamp(string sourcePath, string newPath, Guid projectId, string name)
+    public bool CopyAndStamp(string sourcePath, string newPath, Guid projectId, string name,
+        CancellationToken cancellationToken = default)
     {
-        var absoluteNew = Path.GetFullPath(newPath);
+        lock (_replacementGate)
+            return CopyAndStampCore(sourcePath, newPath, projectId, name, cancellationToken);
+    }
 
-        // Build the export in a sibling temp file so the previous destination stays intact until
-        // the very end. If the copy or manifest stamping fails, only the temp file is lost; an
-        // existing destination is never left deleted or partially replaced.
-        var tempPath = CreateTempFileInDirectory(absoluteNew);
+    private bool CopyAndStampCore(string sourcePath, string newPath, Guid projectId, string name,
+        CancellationToken cancellationToken)
+    {
+        RecoveryPath = null;
+        var absoluteNew = Path.GetFullPath(newPath);
+        string? tempPath = null;
+        var destinationRoot = Path.GetDirectoryName(absoluteNew);
+        var addedApprovals = new List<string>();
+        var promoted = false;
 
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            var sourceRoot = Path.GetDirectoryName(Path.GetFullPath(sourcePath));
+            var approvedSources = CaptureSourcePaths(sourcePath, sourceRoot);
+            if (destinationRoot is not null)
+            {
+                // Save As carries forward only consented, currently existing media locations into
+                // the new project scope. Unapproved, ambiguous, and missing references stay intact
+                // in the database but do not gain filesystem access as a side effect.
+                foreach (var source in approvedSources.Values.Where(item => item.Exists
+                             && !item.IsAccessBlocked && !item.IsAmbiguous))
+                {
+                    if (_pathResolver.AccessPolicy.IsApproved(source.ResolvedPath, destinationRoot))
+                        continue;
+                    _pathResolver.AccessPolicy.ApproveFile(source.ResolvedPath, destinationRoot);
+                    addedApprovals.Add(source.ResolvedPath);
+                }
+            }
+
+            // Build the export in a sibling temp file so the previous destination stays intact
+            // until the very end. If copying or stamping fails, only this temp file is lost.
+            tempPath = CreateTempFileInDirectory(absoluteNew);
+            _stageHook?.Invoke("snapshot");
+            cancellationToken.ThrowIfCancellationRequested();
             Copy(sourcePath, tempPath);
-            StampManifest(tempPath, projectId, name);
+            StampManifest(tempPath, projectId, name, approvedSources, absoluteNew);
+            _stageHook?.Invoke("validation");
+            cancellationToken.ThrowIfCancellationRequested();
+            ValidateStampedCopy(tempPath, projectId, approvedSources, absoluteNew);
 
             // The full export succeeded; atomically swap the freshly stamped copy onto the
             // destination. The previous destination remains valid until this replace completes.
+            cancellationToken.ThrowIfCancellationRequested();
             if (!ReplaceDestination(tempPath, absoluteNew))
                 return false;
 
-            FixupSourcePathHint(absoluteNew);
+            promoted = true;
             return true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -66,10 +118,14 @@ public sealed class ProjectExporter
         }
         finally
         {
+            if (!promoted && destinationRoot is not null)
+                foreach (var path in addedApprovals)
+                    _pathResolver.AccessPolicy.RevokeFile(path, destinationRoot);
+
             // Remove the temporary copy unless ReplaceDestination moved it onto the destination.
             try
             {
-                if (!string.Equals(tempPath, absoluteNew, StringComparison.OrdinalIgnoreCase) && File.Exists(tempPath))
+            if (tempPath is not null && !string.Equals(tempPath, absoluteNew, StringComparison.OrdinalIgnoreCase) && File.Exists(tempPath))
                     File.Delete(tempPath);
             }
             catch (Exception ex)
@@ -80,15 +136,62 @@ public sealed class ProjectExporter
     }
 
     /// <summary>
-    /// Creates a uniquely named temporary export file beside <paramref name="absoluteNew"/> when
-    /// that directory is writable, falling back to the system temp folder. Creating the temp file
-    /// in the destination's directory keeps the final replace on the same volume.
+    /// Upgrades a legacy project from a validated sibling snapshot. The original remains untouched
+    /// until migration, stamping, and staged validation succeed; a uniquely named pre-upgrade copy
+    /// is retained after promotion for recovery.
+    /// </summary>
+    public bool UpgradeProject(string path, Guid projectId, string name)
+    {
+        lock (_replacementGate)
+            return UpgradeProjectCore(path, projectId, name);
+    }
+
+    private bool UpgradeProjectCore(string path, Guid projectId, string name)
+    {
+        RecoveryPath = null;
+        var absolutePath = Path.GetFullPath(path);
+        string? tempPath = null;
+
+        try
+        {
+            var root = Path.GetDirectoryName(absolutePath);
+            var approvedSources = CaptureSourcePaths(absolutePath, root);
+            tempPath = CreateTempFileInDirectory(absolutePath);
+            Copy(absolutePath, tempPath);
+            StampManifest(tempPath, projectId, name, approvedSources, absolutePath);
+            ValidateStampedCopy(tempPath, projectId, approvedSources, absolutePath);
+
+            return ReplaceDestination(tempPath, absolutePath, retainBackup: true,
+                backupLabel: ".pre-upgrade-");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to upgrade project {Path} from its staged copy.", path);
+            return false;
+        }
+        finally
+        {
+            try
+            {
+                if (tempPath is not null && File.Exists(tempPath))
+                    File.Delete(tempPath);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not remove staged upgrade file {Temp}.", tempPath);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Chooses a uniquely named staging file beside <paramref name="absoluteNew"/> so promotion
+    /// stays on the destination volume.
     /// </summary>
     private static string CreateTempFileInDirectory(string absoluteNew)
     {
         var directory = Path.GetDirectoryName(absoluteNew);
         if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
-            directory = Path.GetTempPath();
+            throw new DirectoryNotFoundException("The destination folder does not exist.");
 
         while (true)
         {
@@ -103,72 +206,140 @@ public sealed class ProjectExporter
     /// existing destination is renamed aside rather than deleted, and restored if the final move
     /// fails, so the previous file survives any failure of the swap itself.
     /// </summary>
-    private bool ReplaceDestination(string tempPath, string absoluteNew)
+    private bool ReplaceDestination(string tempPath, string absoluteNew, bool retainBackup = false,
+        string backupLabel = ".backup-")
     {
-        var backupPath = absoluteNew + ".old";
+        var backupPath = absoluteNew + backupLabel + Guid.NewGuid().ToString("N");
         var didBackup = false;
+        var promoted = false;
 
         try
         {
-            if (File.Exists(absoluteNew))
+            if (_fileOperations.Exists(absoluteNew))
             {
-                File.Move(absoluteNew, backupPath, overwrite: false);
-                didBackup = true;
+                if (_fileOperations.SupportsAtomicReplacement)
+                {
+                    // The staged file and destination are on the same volume. The operating
+                    // system replaces the destination and creates the backup as one operation.
+                    _fileOperations.Replace(tempPath, absoluteNew, backupPath);
+                    didBackup = true;
+                    promoted = true;
+                }
+                else
+                {
+                    _fileOperations.Move(absoluteNew, backupPath, overwrite: false);
+                    didBackup = true;
+                }
             }
 
-            File.Move(tempPath, absoluteNew, overwrite: true);
-            return true;
+            // Another process may have created the destination after the backup. Preserve it.
+            if (!promoted)
+            {
+                _fileOperations.Move(tempPath, absoluteNew, overwrite: false);
+                promoted = true;
+            }
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to replace destination {Target}; restoring previous file.", absoluteNew);
+            // Some replacement failures can leave a backup on disk. Preserve it and
+            // restore it only when the destination is absent.
+            if (!didBackup && _fileOperations.Exists(backupPath))
+            {
+                RecoveryPath = backupPath;
+                if (!_fileOperations.Exists(absoluteNew))
+                    didBackup = true;
+            }
             if (didBackup)
             {
-                try { File.Move(backupPath, absoluteNew, overwrite: true); }
+                try
+                {
+                    // Never replace a file created by another process during promotion.
+                    _fileOperations.Move(backupPath, absoluteNew, overwrite: false);
+                    RecoveryPath = null;
+                }
                 catch (Exception moveEx)
                 {
-                    _logger.LogError(moveEx, "Could not restore previous destination {Target}.", absoluteNew);
+                    RecoveryPath = backupPath;
+                    _logger.LogCritical(moveEx,
+                        "Could not restore previous destination {Target}. The recovery copy is retained at {RecoveryPath}.",
+                        absoluteNew, backupPath);
                 }
             }
             return false;
         }
-        finally
+
+        if (promoted && didBackup && _fileOperations.Exists(backupPath))
         {
-            if (didBackup && File.Exists(backupPath))
+            if (retainBackup)
             {
-                try { File.Delete(backupPath); }
-                catch { /* best-effort backup cleanup */ }
+                RecoveryPath = backupPath;
+                return true;
+            }
+
+            try
+            {
+                _fileOperations.Delete(backupPath);
+            }
+            catch (Exception ex)
+            {
+                // Promotion succeeded and the previous copy remains available; cleanup failure
+                // must not invalidate the successful replacement.
+                RecoveryPath = backupPath;
+                _logger.LogWarning(ex, "Could not remove previous destination backup {BackupPath}.", backupPath);
             }
         }
+
+        return promoted;
     }
 
-    /// <summary>
-    /// Re-points the stamped manifest's source-path hint from the temporary export file onto the
-    /// destination. <see cref="StampManifest(string, Guid, string)"/> stamps the hint against the
-    /// file it writes; because that file is now the destination after the swap, the hint must be
-    /// updated so it records the project's real path rather than the deleted temporary file.
-    /// </summary>
-    private void FixupSourcePathHint(string absoluteNew)
+    private void ValidateStampedCopy(string path, Guid expectedProjectId,
+        IReadOnlyDictionary<Guid, PathResolution> approvedSources, string manifestPath)
     {
+        var options = BuildOptions(path);
+        using var context = new ProductionContext(options);
+        var manifests = context.ProjectManifests.AsNoTracking().ToList();
+        if (manifests.Count != 1 || manifests[0].ProjectId != expectedProjectId
+            || manifests[0].FormatVersion != ShotlinkProjectManifest.CurrentFormatVersion)
+            throw new InvalidDataException("The staged project manifest failed validation.");
+
+        var connection = context.Database.GetDbConnection();
+        connection.Open();
         try
         {
-            var options = BuildOptions(absoluteNew);
-            using var ctx = new ProductionContext(options);
-            var manifest = ctx.ProjectManifests.FirstOrDefault();
-            System.Console.WriteLine($"DEBUG Fixup manifest={(manifest is null ? "null" : manifest.SourcePathHint)} exists={File.Exists(manifest?.SourcePathHint)} absoluteNew={absoluteNew}");
-            if (manifest is null)
-                return;
+            using var integrity = connection.CreateCommand();
+            integrity.CommandText = "PRAGMA integrity_check;";
+            if (!string.Equals(Convert.ToString(integrity.ExecuteScalar()), "ok", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The staged project database failed its integrity check.");
 
-            manifest.SourcePathHint = absoluteNew;
-            ctx.SaveChanges();
+            using var foreignKeys = connection.CreateCommand();
+            foreignKeys.CommandText = "PRAGMA foreign_key_check;";
+            using var violations = foreignKeys.ExecuteReader();
+            if (violations.Read())
+                throw new InvalidDataException("The staged project contains broken database relationships.");
         }
-        catch (Exception ex)
+        finally
         {
-            System.Console.Error.WriteLine("DEBUG Fixup threw: " + ex.ToString());
-            _logger.LogWarning(ex, "Could not update manifest source-path hint for {Path}.", absoluteNew);
+            connection.Close();
+        }
+
+        foreach (var entry in context.FileEntries.AsNoTracking())
+        {
+            if (!approvedSources.TryGetValue(entry.Id, out var approved) || !approved.Exists)
+                continue;
+
+            var resolved = _pathResolver.Resolve(entry, Path.GetDirectoryName(Path.GetFullPath(manifestPath)));
+            if (!resolved.Exists || !PathsEqual(resolved.ResolvedPath, approved.ResolvedPath))
+                throw new InvalidDataException($"Staged media resolution changed for clip '{entry.FileName}'.");
         }
     }
 
+    private static bool PathsEqual(string left, string right) =>
+        string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal);
+
+    /// <summary>
     /// <summary>
     /// Copies the source store at <paramref name="sourcePath"/> to <paramref name="newPath"/> via
     /// an online SQLite backup. The copy is byte-faithful; no manifest is written. Used by
@@ -223,8 +394,23 @@ public sealed class ProjectExporter
         return manifest;
     }
 
-    private static ShotlinkProjectManifest? ReadManifest(ProductionContext context) =>
-        ManifestTableExists(context) ? context.ProjectManifests.AsNoTracking().FirstOrDefault() : null;
+    private static ShotlinkProjectManifest? ReadManifest(ProductionContext context)
+    {
+        if (!ManifestTableExists(context))
+            return null;
+
+        var manifests = context.ProjectManifests.AsNoTracking().Take(2).ToList();
+        if (manifests.Count > 1)
+            throw new InvalidDataException("The project contains more than one manifest record.");
+
+        var manifest = manifests.SingleOrDefault();
+        if (manifest is not null && (manifest.ProjectId == Guid.Empty
+            || manifest.FormatVersion < 0
+            || string.IsNullOrWhiteSpace(manifest.Name)))
+            throw new InvalidDataException("The project manifest is missing required identity or version fields.");
+
+        return manifest;
+    }
 
     /// <summary>
     /// Reports whether the manifest table exists in the store opened by <paramref name="ctx"/>
@@ -284,12 +470,27 @@ public sealed class ProjectExporter
     /// <param name="projectId">The project id to stamp on the manifest.</param>
     /// <param name="name">The project name to stamp on the manifest.</param>
     public void StampManifest(string path, Guid projectId, string name)
+        => StampManifest(path, projectId, name, null);
+
+    private Dictionary<Guid, PathResolution> CaptureSourcePaths(string sourcePath, string? sourceRoot)
+    {
+        var captured = new Dictionary<Guid, PathResolution>();
+        var options = BuildOptions(sourcePath);
+        using var context = new ProductionContext(options);
+        foreach (var entry in context.FileEntries.AsNoTracking().ToList())
+            captured[entry.Id] = _pathResolver.Resolve(entry, sourceRoot);
+        return captured;
+    }
+
+    private void StampManifest(string path, Guid projectId, string name,
+        IReadOnlyDictionary<Guid, PathResolution>? approvedSources, string? manifestPath = null)
     {
         var options = BuildOptions(path);
         using var ctx = new ProductionContext(options);
+        _stageHook?.Invoke("migration");
         ctx.Database.Migrate();
 
-        var absolute = Path.GetFullPath(path);
+        var absolute = Path.GetFullPath(manifestPath ?? path);
         var root = Path.GetDirectoryName(absolute)?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var now = DateTime.UtcNow;
 
@@ -313,101 +514,52 @@ public sealed class ProjectExporter
         manifest.SourcePathHint = absolute;
         manifest.RelativeRootHint = root;
 
-        // Re-point every FileEntry's relative hint to the new project root. The hint is derived
-        // from the media's actual current location relative to the new root, so a project moved
-        // (with its media folder) to a different directory keeps its clips resolvable. When a
-        // file's stored absolute path escapes the new root, search the new root for the file by
-        // name so the hint reflects the new location instead of being dropped as missing.
+        // For Save As, use paths resolved in the source session before changing roots. Resolving
+        // the old relative hint against the destination can silently select same-named footage.
         if (root is not null)
         {
             foreach (var entry in ctx.FileEntries.ToList())
             {
+                if (approvedSources is not null && approvedSources.TryGetValue(entry.Id, out var source))
+                {
+                    if (source.Exists)
+                    {
+                        entry.FilePath = source.ResolvedPath;
+                        entry.RelativePathHint = IsWithinRoot(source.ResolvedPath, root)
+                            ? _pathResolver.ComputeRelativePath(source.ResolvedPath, root)
+                            : null;
+                    }
+                    else
+                    {
+                        // Missing, blocked, and ambiguous sources retain their stored references.
+                        // Save As must not rewrite paths based on a candidate the user did not
+                        // approve or a missing path that may later be relinked.
+                    }
+                    continue;
+                }
+
                 var resolved = _pathResolver.Resolve(entry, root);
                 if (resolved.Exists)
                 {
                     entry.FilePath = resolved.ResolvedPath;
                     entry.RelativePathHint = _pathResolver.ComputeRelativePath(resolved.ResolvedPath, root);
-                    continue;
                 }
-
-                // The stored absolute path no longer exists inside the new root. This happens when
-                // the project (and its media) moved: re-point the entry to a file with the same
-                // name found within the new root. Search by the filename from the stored absolute
-                // path (which is always populated), falling back to the stored file name if empty.
-                var searchName = Path.GetFileName(entry.FilePath);
-                if (string.IsNullOrWhiteSpace(searchName))
-                    searchName = entry.FileName;
- 
-                var moved = FindInRoot(root, searchName);
-                if (moved is null)
-                {
-                    // Media is genuinely missing after the move; keep the entry but clear its hint
-                    // so the UI reports it as missing rather than silently resolving to a wrong path.
-                    entry.RelativePathHint = null;
-                }
-                else
-                {
-                    entry.FilePath = moved;
-                    entry.RelativePathHint = _pathResolver.ComputeRelativePath(moved, root);
-                }
+                // Keep unresolved references intact. A missing or unapproved file may be relinked
+                // later, and Save As must not silently erase its portability hint.
             }
         }
  
         ctx.SaveChanges();
     }
 
-    /// <summary>
-    /// Finds a file with the given name inside <paramref name="root"/> without following reparse
-    /// points. Returns the absolute path, or null if no such file exists.
-    /// </summary>
-    private static string? FindInRoot(string root, string fileName)
+    private static bool IsWithinRoot(string path, string root)
     {
-        if (string.IsNullOrWhiteSpace(root) || string.IsNullOrWhiteSpace(fileName))
-            return null;
-
-        var stack = new Stack<string>();
-        stack.Push(root);
-
-        while (stack.Count > 0)
-        {
-            var current = stack.Pop();
-            string[] subDirs;
-            string[] files;
-            try
-            {
-                subDirs = Directory.EnumerateDirectories(current).ToArray();
-                files = Directory.EnumerateFiles(current).ToArray();
-            }
-            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
-            {
-                continue;
-            }
-
-            foreach (var file in files)
-            {
-                if (!string.Equals(Path.GetFileName(file), fileName, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                try
-                {
-                    if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0)
-                        continue;
-                }
-                catch { /* include even if attributes cannot be read */ }
-                return file;
-            }
-
-            foreach (var dir in subDirs)
-            {
-                try
-                {
-                    if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) == 0)
-                        stack.Push(dir);
-                }
-                catch { /* skip directories whose attributes cannot be read */ }
-            }
-        }
-
-        return null;
+        var fullPath = Path.GetFullPath(path);
+        var fullRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+        return fullPath.StartsWith(fullRoot, OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal);
     }
 
     private static DbContextOptions<ProductionContext> BuildOptions(string path)
@@ -422,4 +574,29 @@ public sealed class ProjectExporter
     }
 
     private static string Escape(string path) => path.Replace("'", "''");
+}
+
+internal interface IProjectFileOperations
+{
+    bool SupportsAtomicReplacement => false;
+    bool Exists(string path);
+    void Move(string sourcePath, string destinationPath, bool overwrite);
+    void Replace(string sourcePath, string destinationPath, string backupPath) =>
+        throw new NotSupportedException();
+    void Delete(string path);
+}
+
+internal sealed class PhysicalProjectFileOperations : IProjectFileOperations
+{
+    public static PhysicalProjectFileOperations Instance { get; } = new();
+
+    private PhysicalProjectFileOperations() { }
+
+    public bool SupportsAtomicReplacement => true;
+    public bool Exists(string path) => File.Exists(path);
+    public void Move(string sourcePath, string destinationPath, bool overwrite) =>
+        File.Move(sourcePath, destinationPath, overwrite);
+    public void Replace(string sourcePath, string destinationPath, string backupPath) =>
+        File.Replace(sourcePath, destinationPath, backupPath);
+    public void Delete(string path) => File.Delete(path);
 }

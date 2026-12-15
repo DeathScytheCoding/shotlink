@@ -31,6 +31,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IProjectService, ProjectService>();
 
         // Path resolution is stateless and shared; the exporter is used for Save As / temp copies.
+        services.AddSingleton(MediaPathAccessPolicy.Shared);
         services.AddSingleton<PathResolver>();
         services.AddSingleton<ProjectExporter>();
 
@@ -39,11 +40,8 @@ public static class ServiceCollectionExtensions
 
         // Format-neutral project exporters. Each is a stateless singleton resolved by the UI from
         // IEnumerable<IProjectFormatExporter> so the dropdown can enumerate every available format.
-        // These include the Shotlink JSON manifest and the Resolve 21.1.1 bin archive.
-        // NOTE: the Folder Tree exporter was intentionally removed from the export menu; its backend
-        // code is deleted, so it is not registered here.
+        // The JSON manifest is the project format available in v1.0.
         services.AddSingleton<IProjectFormatExporter, ShotlinkBinManifestExporter>();
-        services.AddSingleton<IProjectFormatExporter, ResolveBinExporter>();
 
         // The file scanner is stateless and thread-safe; a singleton keeps a single shared instance.
         services.AddSingleton<IFileScannerService, FileScannerService>();

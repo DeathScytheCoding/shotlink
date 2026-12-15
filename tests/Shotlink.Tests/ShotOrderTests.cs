@@ -252,6 +252,8 @@ public sealed class ShotOrderExportTests : IDisposable
         var clipB = Path.Combine(mediaB, "clip.mp4");
         File.WriteAllText(clipA, "from-first-in-order");
         File.WriteAllText(clipB, "from-second-in-order");
+        MediaPathAccessPolicy.Shared.ApproveRoot(_tempDir, _tempDir);
+        MediaPathAccessPolicy.Shared.ApproveRoot(_tempDir);
 
         var options = NewOptions(Path.Combine(_tempDir, "project.shotlink"));
         await using (var ctx = new ProductionContext(options))

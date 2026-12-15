@@ -1,9 +1,0 @@
-e:\Software Projects\shotlink\src\Shotlink.Desktop\MainWindow.axaml : Avalonia warning AVLN3001: XAML resource "avares://Shotlink.Desktop/MainWindow.axaml" won't be reachable via runtime loader, as no public constructor was found [e:\Software Projects\shotlink\src\Shotlink.Desktop\Shotlink.Desktop.csproj]
-
-Build succeeded.
-
-e:\Software Projects\shotlink\src\Shotlink.Desktop\MainWindow.axaml : Avalonia warning AVLN3001: XAML resource "avares://Shotlink.Desktop/MainWindow.axaml" won't be reachable via runtime loader, as no public constructor was found [e:\Software Projects\shotlink\src\Shotlink.Desktop\Shotlink.Desktop.csproj]
-    1 Warning(s)
-    0 Error(s)
-
-Time Elapsed 00:00:10.33

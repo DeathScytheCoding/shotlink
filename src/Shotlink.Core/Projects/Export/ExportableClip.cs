@@ -34,6 +34,12 @@ public sealed class ExportableClip
     /// </summary>
     public bool IsMissing { get; init; }
 
+    /// <summary>Gets whether filesystem access was blocked pending explicit approval.</summary>
+    public bool IsAccessBlocked { get; init; }
+
+    /// <summary>Gets whether multiple approved media candidates require user choice.</summary>
+    public bool IsAmbiguous { get; init; }
+
     /// <summary>Gets the media duration, or <c>null</c> when unknown.</summary>
     public TimeSpan? Duration { get; init; }
 

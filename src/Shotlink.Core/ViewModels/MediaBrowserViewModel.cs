@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Shotlink.Core.Entities;
+using Shotlink.Core.Projects;
 using Shotlink.Core.Services;
 
 namespace Shotlink.Core.ViewModels;
@@ -37,6 +38,14 @@ public sealed partial class MediaBrowserItem : ObservableObject
 public sealed partial class MediaBrowserViewModel : BaseViewModel
 {
     private HashSet<string> _projectPaths = new(StringComparer.OrdinalIgnoreCase);
+    private readonly PathResolver _pathResolver;
+
+    /// <summary>The active project folder used to scope media-root approvals.</summary>
+    public string? ProjectRoot { get; set; }
+
+    /// <summary>Creates a browser that respects the shared user-approved media roots.</summary>
+    public MediaBrowserViewModel(PathResolver? pathResolver = null)
+        => _pathResolver = pathResolver ?? new PathResolver();
 
     /// <summary>Gets the folders and video files in <see cref="CurrentFolder"/>.</summary>
     public ObservableCollection<MediaBrowserItem> Items { get; } = new();
@@ -88,7 +97,12 @@ public sealed partial class MediaBrowserViewModel : BaseViewModel
         try
         {
             var full = Path.GetFullPath(folder);
-            if (!Directory.Exists(full))
+            if (!_pathResolver.IsApprovedAndSafe(full, ProjectRoot))
+            {
+                RaiseStatus("Choose this folder with Browse before opening it.", StatusBarSeverity.Warning);
+                return false;
+            }
+            if (!_pathResolver.FileSystem.DirectoryExists(full))
             {
                 RaiseStatus($"Folder not found: {full}", StatusBarSeverity.Warning);
                 return false;
@@ -96,15 +110,19 @@ public sealed partial class MediaBrowserViewModel : BaseViewModel
 
             var listing = new List<MediaBrowserItem>();
             var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
-            foreach (var dir in Directory.EnumerateDirectories(full, "*", options).OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
-                listing.Add(new MediaBrowserItem { Name = Path.GetFileName(dir), FullPath = dir, IsFolder = true });
+            foreach (var dir in _pathResolver.FileSystem.EnumerateDirectories(full, "*", options).OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
+                if (_pathResolver.IsApprovedAndSafe(dir, ProjectRoot))
+                    listing.Add(new MediaBrowserItem { Name = Path.GetFileName(dir), FullPath = dir, IsFolder = true });
 
-            foreach (var file in Directory.EnumerateFiles(full, "*", options).OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+            foreach (var file in _pathResolver.FileSystem.EnumerateFiles(full, "*", options).OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
             {
                 if (!FileScannerService.SupportedVideoExtensions.Contains(Path.GetExtension(file)))
                     continue;
+                if (!_pathResolver.IsApprovedAndSafe(file, ProjectRoot))
+                    continue;
+
                 long size = 0;
-                try { size = new FileInfo(file).Length; } catch { /* size is informational only */ }
+                try { size = _pathResolver.FileSystem.GetMetadata(file).Length; } catch { /* size is informational only */ }
                 listing.Add(new MediaBrowserItem
                 {
                     Name = Path.GetFileName(file),

@@ -10,6 +10,7 @@ namespace Shotlink.Core.Projects;
 /// </summary>
 public sealed class RecentProjectStore : IRecentProjectStore
 {
+    public const int MaxStoreBytes = 64 * 1024;
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = false,
@@ -17,6 +18,7 @@ public sealed class RecentProjectStore : IRecentProjectStore
 
     private readonly ILogger<RecentProjectStore> _logger;
     private readonly string _storePath;
+    private readonly Func<string, string, Task> _writeTemporaryFileAsync;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RecentProjectStore"/> class.
@@ -27,9 +29,16 @@ public sealed class RecentProjectStore : IRecentProjectStore
     /// the user's ApplicationData directory. Tests pass a temp path to isolate the store.
     /// </param>
     public RecentProjectStore(ILogger<RecentProjectStore> logger, string? storePath = null)
+        : this(logger, storePath, static (path, contents) => File.WriteAllTextAsync(path, contents))
+    {
+    }
+
+    internal RecentProjectStore(ILogger<RecentProjectStore> logger, string? storePath,
+        Func<string, string, Task> writeTemporaryFileAsync)
     {
         _logger = logger;
         _storePath = storePath ?? GetStorePath();
+        _writeTemporaryFileAsync = writeTemporaryFileAsync;
     }
 
     /// <summary>
@@ -40,7 +49,6 @@ public sealed class RecentProjectStore : IRecentProjectStore
     {
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         var shotlinkDir = Path.Combine(appData, "Shotlink");
-        Directory.CreateDirectory(shotlinkDir);
         return Path.Combine(shotlinkDir, "recent-projects.json");
     }
 
@@ -58,7 +66,19 @@ public sealed class RecentProjectStore : IRecentProjectStore
 
         try
         {
+            var info = new FileInfo(path);
+            if (info.Length > MaxStoreBytes)
+            {
+                _logger.LogWarning("Recent-project history exceeds the supported size limit and was ignored.");
+                return Array.Empty<RecentProject>();
+            }
+
             var json = await File.ReadAllTextAsync(path);
+            if (System.Text.Encoding.UTF8.GetByteCount(json) > MaxStoreBytes)
+            {
+                _logger.LogWarning("Recent-project history exceeds the supported size limit and was ignored.");
+                return Array.Empty<RecentProject>();
+            }
             if (string.IsNullOrWhiteSpace(json))
                 return Array.Empty<RecentProject>();
 
@@ -122,14 +142,31 @@ public sealed class RecentProjectStore : IRecentProjectStore
     private async Task SaveAsync(List<RecentProject> items)
     {
         var path = _storePath;
+        var tempPath = path + ".tmp-" + Guid.NewGuid().ToString("N");
         try
         {
+            var directory = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(directory))
+                Directory.CreateDirectory(directory);
             var json = JsonSerializer.Serialize(items, SerializerOptions);
-            await File.WriteAllTextAsync(path, json);
+            await _writeTemporaryFileAsync(tempPath, json);
+            File.Move(tempPath, path, overwrite: true);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to write recent-project history to {Path}.", path);
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(tempPath))
+                    File.Delete(tempPath);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not remove temporary recent-project history file.");
+            }
         }
     }
 

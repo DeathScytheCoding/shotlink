@@ -30,7 +30,6 @@
         <helpers:FileSizeToTextConverter x:Key="FileSizeText"/>
         <helpers:InverseBooleanConverter x:Key="InverseBoolToVis"/>
         <helpers:StatusToBadgeBrushConverter x:Key="StatusBadge"/>
-        <helpers:PathExistsToBooleanConverter x:Key="PathExistsToBool"/>
         <helpers:FileMissingToBrushConverter x:Key="FileMissingBrush"/>
         <helpers:StatusBarSeverityToBrushConverter x:Key="StatusBarSeverityToBrushConverter"/>
         <!-- Bug B fix: bridges the Core AppPage enum to per-TabItem IsSelected bindings. -->
@@ -142,8 +141,6 @@
                                 <ControlTheme x:DataType="projects:RecentProject" TargetType="MenuItem"
                                                BasedOn="{StaticResource {x:Type MenuItem}}">
                                     <Setter Property="Header" Value="{Binding Name}"/>
-                                    <Setter Property="IsEnabled"
-                                            Value="{Binding Path, Converter={StaticResource PathExistsToBool}}"/>
                                     <Setter Property="Command"
                                             Value="{Binding DataContext.ProjectBar.OpenRecentProjectCommand,
                                                 ElementName=RootWindow}"/>
@@ -462,6 +459,8 @@
                                 <DropDownButton.Flyout>
                                     <MenuFlyout>
                                         <MenuItem x:Name="ImportCsvMenuItem" Header="CSV…" Click="OnImportCsvClicked"/>
+                                        <MenuItem x:Name="CancelCsvImportMenuItem" Header="Cancel CSV import"
+                                                  IsEnabled="False" Click="OnCancelCsvImportClicked"/>
                                     </MenuFlyout>
                                 </DropDownButton.Flyout>
                             </DropDownButton>
@@ -541,7 +540,7 @@
                                                      <TextBlock Text="Unlinked" FontSize="10" Opacity="0.6"
                                                                 IsVisible="{Binding !IsLinked}"/>
                                                  </StackPanel>
-                                                 <Grid Grid.Column="1" ColumnDefinitions="*,Auto" Margin="0,0,12,0">
+                                                 <Grid Grid.Column="1" ColumnDefinitions="*,Auto,Auto,Auto,Auto" Margin="0,0,12,0">
                                                      <TextBlock Grid.Column="0"
                                                                 Text="{Binding FileName}"
                                                                 Foreground="{Binding IsUnavailable, Converter={StaticResource FileMissingBrush}}"
@@ -553,7 +552,29 @@
                                                                 FontSize="11"
                                                                 Margin="8,0,0,0"
                                                                 VerticalAlignment="Center"
-                                                                IsVisible="{Binding IsUnavailable}"/>
+                                                                IsVisible="{Binding IsActuallyMissing}"/>
+                                                     <TextBlock Text="Folder approval required"
+                                                                Grid.Column="2"
+                                                                Foreground="#D97706"
+                                                                FontSize="11"
+                                                                Margin="8,0,0,0"
+                                                                VerticalAlignment="Center"
+                                                                IsVisible="{Binding IsAccessBlocked}"/>
+                                                     <TextBlock Text="Multiple files match"
+                                                                Grid.Column="3"
+                                                                Foreground="#D97706"
+                                                                FontSize="11"
+                                                                Margin="8,0,0,0"
+                                                                VerticalAlignment="Center"
+                                                                IsVisible="{Binding IsAmbiguous}"/>
+                                                    <TextBlock Text="Previous metadata"
+                                                                Grid.Column="4"
+                                                                Foreground="#FFD97706"
+                                                                FontSize="11"
+                                                                Margin="8,0,0,0"
+                                                                VerticalAlignment="Center"
+                                                                IsVisible="{Binding IsMetadataStale}"
+                                                                ToolTip.Tip="FFprobe could not refresh this unchanged file; the earlier values are shown."/>
                                                  </Grid>
                                                  <TextBlock Grid.Column="2"
                                                             Text="{Binding Duration, Converter={StaticResource DurationText}}"
@@ -871,7 +892,6 @@
                                   <MenuItem Header="Export to XML (not in v1.0)" IsEnabled="False"/>
                                   <MenuItem Header="Export to AAF (not in v1.0)" IsEnabled="False"/>
                                   <MenuItem Header="Export to EDL (not in v1.0)" IsEnabled="False"/>
-                                  <MenuItem Header="Resolve Bins (.drb) (not in v1.0)" IsEnabled="False"/>
                               </MenuFlyout>
                           </DropDownButton.Flyout>
                       </DropDownButton>

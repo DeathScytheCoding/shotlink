@@ -77,6 +77,21 @@ public class RelinkServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Apply_CaseOnlyTargetVariantsRequireUniqueAssignment()
+    {
+        var (a, b, _, _) = await SeedAsync();
+        var target = Touch("new/clip.mp4");
+        var variant = Path.Combine(Path.GetDirectoryName(target)!, "CLIP.MP4");
+        var applied = await new RelinkService().ApplyAsync(_db.Options, _root,
+            new Dictionary<Guid, string> { [a] = target, [b] = variant });
+
+        Assert.Empty(applied);
+        await using var verify = new ProductionContext(_db.Options);
+        Assert.NotEqual(target, (await verify.FileEntries.FindAsync(a))!.FilePath);
+        Assert.NotEqual(variant, (await verify.FileEntries.FindAsync(b))!.FilePath);
+    }
+
+    [Fact]
     public async Task Apply_SkipsMissingTargets()
     {
         var (a, _, _, _) = await SeedAsync();

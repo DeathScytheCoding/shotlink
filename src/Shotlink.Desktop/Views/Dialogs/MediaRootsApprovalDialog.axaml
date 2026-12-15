@@ -1,0 +1,24 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:Shotlink.Desktop.Controls"
+        x:Class="Shotlink.Desktop.Views.Dialogs.MediaRootsApprovalDialog"
+        Title="Review project media folders"
+        CanResize="False"
+        Width="620"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner">
+    <controls:GlassCard>
+        <StackPanel Margin="20" Spacing="14">
+            <TextBlock Text="Review media folders" FontSize="18" FontWeight="SemiBold"/>
+            <TextBlock TextWrapping="Wrap"
+                       Text="This project references media in these folders. Shotlink will check or open files only in folders you approve. You can leave every folder blocked and still inspect the shots."/>
+            <ScrollViewer MaxHeight="280" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="RootsPanel" Spacing="8"/>
+            </ScrollViewer>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                <Button x:Name="DeclineButton" Content="Keep media blocked" IsCancel="True"/>
+                <Button x:Name="ApproveButton" Content="Approve selected folders" IsDefault="True"/>
+            </StackPanel>
+        </StackPanel>
+    </controls:GlassCard>
+</Window>

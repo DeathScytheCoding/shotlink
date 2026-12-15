@@ -14,6 +14,9 @@ public sealed class FileLoggerProvider : ILoggerProvider
     private readonly LogLevel _minimumLevel;
     private readonly List<FileLogger> _loggers = new();
 
+    /// <summary>Whether the log file could be opened during setup.</summary>
+    public bool IsAvailable { get; }
+
     /// <summary>
     /// Initializes a new instance of the <see cref="FileLoggerProvider"/> class.
     /// </summary>
@@ -27,12 +30,28 @@ public sealed class FileLoggerProvider : ILoggerProvider
         _logFilePath = logFilePath;
         _minimumLevel = minimumLevel;
 
-        // Ensure the log directory exists so the first entry can be written even when
-        // the folder has not been created yet (e.g. the first run on a fresh machine).
+        // Directory creation must never prevent app startup; FileLogger drops writes if it remains
+        // unavailable. Keep a bounded per-user history without touching unrelated files.
         var directory = Path.GetDirectoryName(_logFilePath);
-        if (!string.IsNullOrEmpty(directory))
+        try
         {
-            Directory.CreateDirectory(directory);
+            if (!string.IsNullOrEmpty(directory))
+                Directory.CreateDirectory(directory);
+            using (File.Open(_logFilePath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) { }
+            IsAvailable = true;
+            if (!string.IsNullOrEmpty(directory))
+            {
+                foreach (var oldLog in Directory.EnumerateFiles(directory, "shotlink-*.log")
+                             .Where(path => File.GetLastWriteTimeUtc(path) < DateTime.UtcNow.AddDays(-30)))
+                {
+                    try { File.Delete(oldLog); }
+                    catch { /* Retention cleanup is best effort. */ }
+            }
+            }
+        }
+        catch
+        {
+            // Logging is optional and must not prevent project organization from starting.
         }
     }
 

@@ -1,6 +1,9 @@
 <Project>
   <!-- Single source of truth for the product version (V1-25). The About dialog reads it from the assembly. -->
   <PropertyGroup>
-    <Version>1.0.0</Version>
+    <Version>1.0.0-rc.2</Version>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode>true</RestoreLockedMode>
   </PropertyGroup>
 </Project>

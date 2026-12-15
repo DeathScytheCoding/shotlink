@@ -11,8 +11,8 @@ Shotlink uses **FFprobe** (part of FFmpeg) to read duration, resolution and code
 ## Lookup order
 
 1. `FFPROBE_PATH`, if it points to an existing file.
-2. The first `ffprobe.exe` found on `PATH`.
+2. The first `ffprobe.exe` found in an absolute directory on `PATH`. Relative and empty entries are ignored.
 
 ## If FFprobe is missing or fails
 
-Shotlink still works. Files are added, linked and exported; their duration, resolution and codec simply stay blank. A failure on one file (30-second timeout per file) never stops a scan. After installing FFprobe, press **Refresh** on the Link page to read metadata for files already in the project.
+Shotlink still works. New files are added, linked and exported with blank metadata. A failure on one file (30-second timeout per file) does not stop a scan. Refresh retains previous values for unchanged files when measurement fails and marks them as stale. A replaced file loses its old values if it cannot be measured. After installing FFprobe, press **Refresh** on the Link page to read metadata again.

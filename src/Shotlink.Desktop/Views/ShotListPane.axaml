@@ -82,6 +82,12 @@
                                     <TextBlock Text="⚠ Missing media" FontSize="11" Foreground="#FFDC2626"
                                                VerticalAlignment="Center"
                                                IsVisible="{Binding HasMissingMedia}"/>
+                                    <TextBlock Text="🔒 Media folder needs approval" FontSize="11" Foreground="#FFD97706"
+                                               VerticalAlignment="Center"
+                                               IsVisible="{Binding HasBlockedMedia}"/>
+                                    <TextBlock Text="⚠ Choose between media files" FontSize="11" Foreground="#FFD97706"
+                                               VerticalAlignment="Center"
+                                               IsVisible="{Binding HasAmbiguousMedia}"/>
                                     <TextBlock Text="{Binding MinimumClipsWanted, StringFormat='Min {}{0}'}"
                                                FontSize="11" Opacity="0.75" VerticalAlignment="Center"
                                                IsVisible="{Binding HasMinimum}"/>
@@ -97,7 +103,13 @@
                                                 <TextBlock Text="{Binding FileName}" Opacity="0.9" VerticalAlignment="Center"/>
                                                 <TextBlock Text="(file missing)" FontSize="11" Foreground="#FFDC2626"
                                                            VerticalAlignment="Center"
-                                                           IsVisible="{Binding IsMissing}"/>
+                                                           IsVisible="{Binding IsActuallyMissing}"/>
+                                                <TextBlock Text="(folder approval required)" FontSize="11" Foreground="#FFD97706"
+                                                           VerticalAlignment="Center"
+                                                           IsVisible="{Binding IsAccessBlocked}"/>
+                                                <TextBlock Text="(choose media file)" FontSize="11" Foreground="#FFD97706"
+                                                           VerticalAlignment="Center"
+                                                           IsVisible="{Binding IsAmbiguous}"/>
                                                 <Button Classes="Unlink" Padding="6,0" Height="24"
                                                         VerticalAlignment="Center"
                                                         Content="Folder"

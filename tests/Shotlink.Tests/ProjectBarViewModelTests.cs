@@ -298,6 +298,17 @@ public sealed class ProjectBarViewModelTests
     }
 
     [Fact]
+    public void CanOpenRecentProject_DoesNotInspectTheFileSystem()
+    {
+        var projectService = Substitute.For<IProjectService>();
+        var vm = new ProjectBarViewModel(projectService, NullLogger<ProjectBarViewModel>.Instance);
+        var recent = new RecentProject(Guid.NewGuid(), "Missing", Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".shotlink"), DateTime.UtcNow);
+
+        Assert.True(vm.CanOpenRecentProject(recent));
+        Assert.False(vm.CanOpenRecentProject(null));
+    }
+
+    [Fact]
     public async Task OpenProject_CallsUpgrade_WhenLegacyWarningConfirmed()
     {
         var projectService = Substitute.For<IProjectService>();
@@ -311,6 +322,53 @@ public sealed class ProjectBarViewModelTests
         var vm = new ProjectBarViewModel(projectService, NullLogger<ProjectBarViewModel>.Instance);
         vm.OpenProjectHandler = () => Task.FromResult<string?>(@"C:\legacy\Legacy.shotlink");
         vm.ShowLegacyProjectWarning = _ => Task.FromResult(true);
+
+        await vm.OpenProject();
+
+        await projectService.Received().UpgradeAsync();
+        Assert.Contains("Upgraded", vm.StatusBarMessage);
+    }
+
+    [Fact]
+    public async Task OpenLegacyProject_AppliesSelectedMediaRootsOnlyAfterUpgrade()
+    {
+        using var folder = new Helpers.TempFolder();
+        var path = Path.Combine(folder.Path, "legacy.shotlink");
+        await File.WriteAllTextAsync(path, "project placeholder");
+        var projectId = Guid.NewGuid();
+        var session = Substitute.For<IProjectSession>();
+        session.ProjectId.Returns(projectId);
+        session.ProjectPath.Returns(path);
+        session.ProjectRoot.Returns(folder.Path);
+        var mediaRoot = Path.Combine(folder.Path, "media");
+        var projectService = Substitute.For<IProjectService>();
+        projectService.ActiveProject.Returns(session);
+        projectService.OpenAsync(path).Returns(IProjectResult.OkLegacy(session, "Opened."));
+        projectService.GetStoredMediaRootsAsync(session).Returns(new[] { mediaRoot });
+        projectService.LoadRecentAsync().Returns(Array.Empty<RecentProject>());
+        var upgraded = false;
+        projectService.UpgradeAsync().Returns(_ =>
+        {
+            upgraded = true;
+            return Task.FromResult(IProjectResult.Ok(session, "Upgraded."));
+        });
+
+        var vm = new ProjectBarViewModel(projectService, NullLogger<ProjectBarViewModel>.Instance);
+        vm.OpenProjectHandler = () => Task.FromResult<string?>(path);
+        vm.ShowLegacyProjectWarning = _ => Task.FromResult(true);
+        vm.ReviewMediaRootsAsync = roots =>
+        {
+            Assert.Equal(mediaRoot, Assert.Single(roots));
+            return Task.FromResult<IReadOnlyList<string>?>(new[] { mediaRoot });
+        };
+        vm.ApplyMediaRootApprovalsAsync = (roots, scope, appliedProjectId) =>
+        {
+            Assert.True(upgraded);
+            Assert.Equal(mediaRoot, Assert.Single(roots));
+            Assert.Equal(folder.Path, scope);
+            Assert.Equal(projectId, appliedProjectId);
+            return Task.CompletedTask;
+        };
 
         await vm.OpenProject();
 
@@ -337,5 +395,45 @@ public sealed class ProjectBarViewModelTests
         projectService.Received().RevertToPrevious();
         await projectService.DidNotReceive().UpgradeAsync();
         Assert.Contains("cancelled", vm.StatusBarMessage);
+    }
+
+    [Fact]
+    public async Task OpenProject_DecliningMediaRootsStillOpensProjectForInspection()
+    {
+        using var folder = new Helpers.TempFolder();
+        var path = Path.Combine(folder.Path, "received.shotlink");
+        await File.WriteAllTextAsync(path, "project placeholder");
+        var session = Substitute.For<IProjectSession>();
+        session.Name.Returns("Received");
+        session.ProjectPath.Returns(path);
+        session.ProjectRoot.Returns(folder.Path);
+        var projectService = Substitute.For<IProjectService>();
+        projectService.ActiveProject.Returns(session);
+        projectService.OpenAsync(path).Returns(IProjectResult.Ok(session, "Opened."));
+        projectService.LoadRecentAsync().Returns(Array.Empty<RecentProject>());
+        projectService.GetStoredMediaRootsAsync(session).Returns(new[] { Path.Combine(folder.Path, "media") });
+
+        var vm = new ProjectBarViewModel(projectService, NullLogger<ProjectBarViewModel>.Instance);
+        var prompted = false;
+        var appliedScope = "unset";
+        vm.ReviewMediaRootsAsync = roots =>
+        {
+            prompted = true;
+            Assert.Equal(Path.Combine(folder.Path, "media"), Assert.Single(roots));
+            return Task.FromResult<IReadOnlyList<string>?>(Array.Empty<string>());
+        };
+        vm.ApplyMediaRootApprovalsAsync = (roots, scope, projectId) =>
+        {
+            Assert.Empty(roots);
+            appliedScope = scope!;
+            return Task.CompletedTask;
+        };
+
+        var opened = await vm.OpenProjectFromPathAsync(path);
+
+        Assert.True(opened);
+        Assert.True(prompted);
+        Assert.Equal(folder.Path, appliedScope);
+        Assert.Equal("Received", vm.ActiveProjectName);
     }
 }

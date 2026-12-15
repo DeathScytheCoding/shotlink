@@ -90,7 +90,7 @@ public partial class TransferClipsPane : UserControl
     /// </summary>
     private async Task StartDragAsync(TransferClipViewModel? clip, PointerPressedEventArgs pressed)
     {
-        if (clip is null || clip.IsMissing)
+        if (clip is null || clip.IsMissing || !clip.IsSafeForMediaAccess)
             return;
 
         if (!File.Exists(clip.ResolvedFilePath))

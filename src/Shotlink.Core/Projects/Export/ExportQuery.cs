@@ -67,6 +67,7 @@ public static class ExportQuery
             var exportableClips = new List<ExportableClip>();
             foreach (var link in clips)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var entry = link.FileEntry;
                 if (entry is null)
                     continue; // No media row to export; skip rather than fabricate a clip.
@@ -77,7 +78,9 @@ public static class ExportQuery
                     ClipId = entry.Id,
                     FileName = entry.FileName,
                     ResolvedPath = resolution.ResolvedPath,
-                    IsMissing = !resolution.Exists,
+                    IsMissing = !resolution.Exists && !resolution.IsAccessBlocked && !resolution.IsAmbiguous,
+                    IsAccessBlocked = resolution.IsAccessBlocked,
+                    IsAmbiguous = resolution.IsAmbiguous,
                     Duration = entry.Duration,
                     Width = entry.Width,
                     Height = entry.Height,

@@ -8,7 +8,7 @@ namespace Shotlink.Core.Logging;
 public static class LoggingBuilderExtensions
 {
     /// <summary>
-    /// The default log folder name, placed next to the application executable.
+    /// The default per-user log folder name.
     /// </summary>
     public const string DefaultLogFolderName = "logs";
 
@@ -21,14 +21,14 @@ public static class LoggingBuilderExtensions
     /// Adds a file logger that appends log entries to a log file.
     /// </summary>
     /// <remarks>
-    /// By default each application run writes to its own file inside a <c>logs</c> folder
-    /// next to the executable, named with the date and time the run started
+    /// By default each application run writes to its own file inside the per-user
+    /// <c>LocalApplicationData/Shotlink/logs</c> folder, named with the date and time the run started
     /// (for example <c>shotlink-2026-10-10_14-30-00-123-4567-a1b2c3d4e5f60718293a4b5c6d7e8f90.log</c>).
     /// </remarks>
     /// <param name="builder">The logging builder.</param>
     /// <param name="logFilePath">
     /// Optional full path for the log file. When omitted, a timestamped file is created
-    /// in a <c>logs</c> folder next to the executable.
+    /// in the per-user <c>LocalApplicationData/Shotlink/logs</c> folder.
     /// </param>
     /// <returns>The same <paramref name="builder"/> instance for chaining.</returns>
     public static ILoggingBuilder AddFileLogger(
@@ -51,7 +51,7 @@ public static class LoggingBuilderExtensions
     /// value is missing or cannot be recognized.</returns>
     public static LogLevel ParseLogLevel(string? value)
     {
-        if (!string.IsNullOrWhiteSpace(value) && Enum.TryParse(value, true, out LogLevel level))
+        if (!string.IsNullOrWhiteSpace(value) && Enum.TryParse(value, true, out LogLevel level) && Enum.IsDefined(level))
         {
             return level;
         }
@@ -60,12 +60,13 @@ public static class LoggingBuilderExtensions
     }
 
     /// <summary>
-    /// Builds the default log file path: a timestamped, run-unique file inside a
-    /// <c>logs</c> folder next to the application executable.
+    /// Builds the default log file path: a timestamped, run-unique file in the current user's
+    /// LocalApplicationData folder, so a protected install directory cannot prevent startup.
     /// </summary>
     public static string DefaultLogFilePath()
     {
-        var logDirectory = Path.Combine(AppContext.BaseDirectory, DefaultLogFolderName);
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var logDirectory = Path.Combine(localAppData, "Shotlink", DefaultLogFolderName);
         var stamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss-fff");
         var processId = Environment.ProcessId;
         var runId = Guid.NewGuid().ToString("N");

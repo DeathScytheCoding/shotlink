@@ -1,4 +1,5 @@
 using Shotlink.Core.ViewModels;
+using Shotlink.Core.Projects;
 using Xunit;
 
 namespace Shotlink.Tests;
@@ -19,10 +20,17 @@ public class MediaBrowserViewModelTests : IDisposable
 
     public void Dispose() => Directory.Delete(_root, true);
 
+    private MediaBrowserViewModel CreateBrowser()
+    {
+        var policy = new MediaPathAccessPolicy();
+        policy.ApproveRoot(_root);
+        return new MediaBrowserViewModel(new PathResolver(policy));
+    }
+
     [Fact]
     public void NavigateTo_ListsFoldersFirst_ThenOnlySupportedVideos()
     {
-        var vm = new MediaBrowserViewModel();
+        var vm = CreateBrowser();
         Assert.True(vm.NavigateTo(_root));
 
         Assert.Equal(new[] { "sub", "a.MOV", "b.mp4" }, vm.Items.Select(i => i.Name));
@@ -33,7 +41,7 @@ public class MediaBrowserViewModelTests : IDisposable
     [Fact]
     public void OpenSelectedFolder_AndGoUp_Navigate()
     {
-        var vm = new MediaBrowserViewModel();
+        var vm = CreateBrowser();
         vm.NavigateTo(_root);
         vm.SelectedItem = vm.Items[0];
         vm.OpenSelectedFolder();
@@ -46,7 +54,7 @@ public class MediaBrowserViewModelTests : IDisposable
     [Fact]
     public void ProjectPaths_MarkFilesInProject_AndBlockAdd()
     {
-        var vm = new MediaBrowserViewModel();
+        var vm = CreateBrowser();
         vm.NavigateTo(_root);
         vm.SetProjectPaths(new[] { Path.Combine(_root, "b.mp4") });
 
@@ -64,7 +72,7 @@ public class MediaBrowserViewModelTests : IDisposable
     [Fact]
     public void SelectedFile_IsTransientEntryForVideos_AndNullForFolders()
     {
-        var vm = new MediaBrowserViewModel();
+        var vm = CreateBrowser();
         vm.NavigateTo(_root);
 
         vm.SelectedItem = vm.Items[0];
@@ -78,7 +86,7 @@ public class MediaBrowserViewModelTests : IDisposable
     [Fact]
     public void NavigateTo_MissingFolder_ReturnsFalse()
     {
-        var vm = new MediaBrowserViewModel();
+        var vm = CreateBrowser();
         Assert.False(vm.NavigateTo(Path.Combine(_root, "nope")));
     }
 }

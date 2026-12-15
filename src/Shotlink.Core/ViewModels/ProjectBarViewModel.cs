@@ -121,6 +121,12 @@ public partial class ProjectBarViewModel : BaseViewModel
     /// </summary>
     public Func<IProjectResult, Task<bool>>? ShowLegacyProjectWarning { get; set; }
 
+    /// <summary>UI hook that reviews media folders stored in a newly opened project.</summary>
+    public Func<IReadOnlyList<string>, Task<IReadOnlyList<string>?>>? ReviewMediaRootsAsync { get; set; }
+
+    /// <summary>Applies the user's media-root choices after project activation.</summary>
+    public Func<IReadOnlyList<string>, string?, Guid?, Task>? ApplyMediaRootApprovalsAsync { get; set; }
+
     /// <summary>
     /// Gets or sets the handler that surfaces a persistent, non-auto-clearing error dialog when an
     /// operation fails in a way the transient status bar should not carry (for example, the project
@@ -389,10 +395,11 @@ public partial class ProjectBarViewModel : BaseViewModel
     }
 
     /// <summary>
-    /// Whether a specific recent item is openable: it must be a valid, readable project file.
+    /// Whether a recent item has a stored path. The menu binding does not touch the filesystem;
+    /// actual validation happens when the user requests the open operation.
     /// </summary>
     public bool CanOpenRecentProject(RecentProject? project)
-        => project is not null && File.Exists(project.Path);
+        => project is not null && !string.IsNullOrWhiteSpace(project.Path);
 
     /// <summary>
     /// Opens the project at the given recent path and reports the outcome through the status bar.
@@ -402,12 +409,6 @@ public partial class ProjectBarViewModel : BaseViewModel
     {
         if (project is null)
             return;
-
-        if (!File.Exists(project.Path))
-        {
-            ShowTransientStatus($"Project not found: {project.Path}");
-            return;
-        }
 
         await OpenProjectInternal(project.Path);
     }
@@ -442,6 +443,8 @@ public partial class ProjectBarViewModel : BaseViewModel
     private async Task<bool> OpenProjectInternal(string path)
     {
         IsBusy = true;
+        var mediaReviewFailed = false;
+        IReadOnlyList<string>? legacyMediaRoots = null;
         try
         {
             var result = await _projectService.OpenAsync(path);
@@ -457,6 +460,17 @@ public partial class ProjectBarViewModel : BaseViewModel
                     return false;
                 }
 
+                try
+                {
+                    legacyMediaRoots = await SelectProjectMediaRootsAsync(result.Session);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Could not review legacy-project media folders before upgrade.");
+                    mediaReviewFailed = true;
+                    legacyMediaRoots = Array.Empty<string>();
+                }
+
                 result = await _projectService.UpgradeAsync();
             }
 
@@ -470,9 +484,26 @@ public partial class ProjectBarViewModel : BaseViewModel
             }
 
             if (result.Success)
+            {
                 await LoadRecentAsync();
 
-            ShowTransientStatus(result.Message ?? string.Empty);
+                try
+                {
+                    if (legacyMediaRoots is not null)
+                        await ApplyProjectMediaRootsAsync(_projectService.ActiveProject, legacyMediaRoots);
+                    else
+                        await ReviewProjectMediaRootsAsync(_projectService.ActiveProject);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Could not review media folders for the opened project.");
+                    mediaReviewFailed = true;
+                }
+            }
+
+            ShowTransientStatus(mediaReviewFailed
+                ? $"{result.Message} Media access remains blocked until you choose folders in the Media tab."
+                : result.Message ?? string.Empty);
             return result.Success;
         }
         catch (Exception ex)
@@ -485,6 +516,28 @@ public partial class ProjectBarViewModel : BaseViewModel
         {
             IsBusy = false;
         }
+    }
+
+    private async Task ReviewProjectMediaRootsAsync(IProjectSession? session)
+    {
+        var selectedRoots = await SelectProjectMediaRootsAsync(session);
+        await ApplyProjectMediaRootsAsync(session, selectedRoots);
+    }
+
+    private async Task<IReadOnlyList<string>> SelectProjectMediaRootsAsync(IProjectSession? session)
+    {
+        var roots = await _projectService.GetStoredMediaRootsAsync(session);
+        if (roots.Count == 0 || ReviewMediaRootsAsync is null)
+            return Array.Empty<string>();
+
+        return await ReviewMediaRootsAsync(roots) ?? Array.Empty<string>();
+    }
+
+    private async Task ApplyProjectMediaRootsAsync(IProjectSession? session,
+        IReadOnlyList<string> selectedRoots)
+    {
+        if (ApplyMediaRootApprovalsAsync is not null)
+            await ApplyMediaRootApprovalsAsync(selectedRoots, session?.ProjectRoot, session?.ProjectId);
     }
 
     /// <summary>

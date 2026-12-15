@@ -59,12 +59,16 @@ public sealed class RelinkService
         string searchFolder,
         CancellationToken cancellationToken = default)
     {
-        if (!Directory.Exists(searchFolder))
+        searchFolder = Path.GetFullPath(searchFolder);
+        _resolver.AccessPolicy.ApproveRoot(searchFolder, projectRoot);
+        if (!_resolver.IsApprovedAndSafe(searchFolder, projectRoot))
+            throw new UnauthorizedAccessException("Relink folders cannot be reparse points or contain reparse-point ancestors.");
+        if (!_resolver.FileSystem.DirectoryExists(searchFolder))
             throw new DirectoryNotFoundException($"Folder not found: {searchFolder}");
 
         await using var context = new ProductionContext(options);
         var entries = await context.FileEntries.AsNoTracking().OrderBy(e => e.FileName).ToListAsync(cancellationToken);
-        var missing = entries.Where(e => e.IsMissing(projectRoot)).ToList();
+        var missing = entries.Where(e => !_resolver.Resolve(e, projectRoot).Exists).ToList();
         if (missing.Count == 0)
             return Array.Empty<RelinkProposal>();
 
@@ -78,10 +82,17 @@ public sealed class RelinkService
         var found = await Task.Run(() =>
         {
             var map = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-            var enumeration = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
-            foreach (var path in Directory.EnumerateFiles(searchFolder, "*", enumeration))
+            var enumeration = new EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+                IgnoreInaccessible = true,
+                AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint,
+            };
+            foreach (var path in _resolver.FileSystem.EnumerateFiles(searchFolder, "*", enumeration))
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (!_resolver.IsApprovedAndSafe(path, projectRoot))
+                    continue;
                 var name = Path.GetFileName(path);
                 if (!nameCounts.ContainsKey(name))
                     continue;
@@ -125,12 +136,14 @@ public sealed class RelinkService
             return applied;
 
         var targets = choices.ToDictionary(choice => choice.Key, choice => Path.GetFullPath(choice.Value));
+        foreach (var target in targets.Values)
+            _resolver.AccessPolicy.ApproveFile(target, projectRoot);
         var targetCounts = targets.Values.CountBy(path => path, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(StringComparer.OrdinalIgnoreCase);
         await using var context = new ProductionContext(options);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
         var entries = await context.FileEntries.ToListAsync(cancellationToken);
-        var selectedEntries = entries.Where(e => targets.ContainsKey(e.Id) && e.IsMissing(projectRoot)).ToList();
+        var selectedEntries = entries.Where(e => targets.ContainsKey(e.Id) && !_resolver.Resolve(e, projectRoot).Exists).ToList();
         var pathOwners = entries.SelectMany(e => new[] { e.FilePath, _resolver.ResolveToAbsolute(e, projectRoot) }
                 .Select(path => (e.Id, Path: Path.GetFullPath(path))))
             .ToLookup(entry => entry.Path, entry => entry.Id, StringComparer.OrdinalIgnoreCase);
@@ -138,10 +151,13 @@ public sealed class RelinkService
         foreach (var entry in selectedEntries)
         {
             var target = targets[entry.Id];
-            var info = new FileInfo(target);
-            if (targetCounts[target] > 1 || pathOwners[target].Any(id => id != entry.Id) || !info.Exists)
+            if (!_resolver.IsApprovedAndSafe(target, projectRoot))
                 continue;
 
+            if (targetCounts[target] > 1 || pathOwners[target].Any(id => id != entry.Id) || !_resolver.FileSystem.FileExists(target))
+                continue;
+
+            var info = _resolver.FileSystem.GetMetadata(target);
             entry.FilePath = target;
             entry.FileSize = info.Length;
             entry.LastModifiedUtc = info.LastWriteTimeUtc;

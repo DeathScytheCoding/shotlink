@@ -37,10 +37,12 @@ public sealed class FileScannerService : IFileScannerService
     // ffprobe's default JSON output key names.
     private const string DurationKey = "duration";
     private const string CodecKey = "codec_name";
+    private const int MaxProbeOutputCharacters = 1_048_576;
 
     private readonly DbContextOptions<ProductionContext> _dbOptions;
     private readonly ILogger<FileScannerService> _logger;
     private readonly PathResolver _pathResolver;
+    private readonly TimeSpan _probeTimeout;
  
      /// <summary>
      /// Initializes a new instance of the <see cref="FileScannerService"/> class.
@@ -52,10 +54,19 @@ public sealed class FileScannerService : IFileScannerService
          DbContextOptions<ProductionContext> dbOptions,
          ILogger<FileScannerService> logger,
          PathResolver pathResolver)
+        : this(dbOptions, logger, pathResolver, TimeSpan.FromSeconds(30))
+    {
+    }
+
+    internal FileScannerService(DbContextOptions<ProductionContext> dbOptions,
+        ILogger<FileScannerService> logger, PathResolver pathResolver, TimeSpan probeTimeout)
      {
          _dbOptions = dbOptions;
          _logger = logger;
          _pathResolver = pathResolver;
+        _probeTimeout = probeTimeout > TimeSpan.Zero
+            ? probeTimeout
+            : throw new ArgumentOutOfRangeException(nameof(probeTimeout));
      }
 
     /// <inheritdoc />
@@ -66,12 +77,26 @@ public sealed class FileScannerService : IFileScannerService
         DbContextOptions<ProductionContext> databaseOptions,
         ScanMode mode = ScanMode.Add)
     {
-        var files = filePaths
+        var requestedFiles = filePaths
             .Where(path => !string.IsNullOrWhiteSpace(path))
             .Select(Path.GetFullPath)
-            .Where(path => SupportedVideoExtensions.Contains(Path.GetExtension(path)) && File.Exists(path))
             .Distinct(StringComparer.Ordinal)
             .OrderBy(path => path, StringComparer.Ordinal)
+            .ToArray();
+
+        // Add mode is reached only after the user selected these files in a picker or chose the
+        // containing folder for a scan. Treat that explicit selection as approval for each parent.
+        // Refresh mode must rely on prior approval and must not grant itself new access.
+        if (mode == ScanMode.Add)
+        {
+            foreach (var path in requestedFiles)
+                _pathResolver.AccessPolicy.ApproveFile(path, projectRoot);
+        }
+
+        var files = requestedFiles
+            .Where(path => SupportedVideoExtensions.Contains(Path.GetExtension(path)))
+            .Where(path => _pathResolver.IsApprovedAndSafe(path, projectRoot))
+            .Where(_pathResolver.FileSystem.FileExists)
             .ToArray();
 
         return mode == ScanMode.Refresh
@@ -92,7 +117,7 @@ public sealed class FileScannerService : IFileScannerService
             .ToListAsync(cancellationToken);
 
         foreach (var entry in entries)
-            entry.IsUnavailable = entry.IsMissing(projectRoot);
+            UpdateAvailability(entry, projectRoot);
 
         return entries;
     }
@@ -106,6 +131,7 @@ public sealed class FileScannerService : IFileScannerService
     {
         var newEntries = new List<FileEntry>();
         var alreadyPresentIds = new List<Guid>();
+        var probeOutcomes = new Dictionary<Guid, ProbeOutcome>();
 
         // All entries that need to be persisted this scan — both genuinely new rows (added) and
         // existing rows whose metadata was refreshed (updated in place). A scan that only touches
@@ -140,10 +166,11 @@ public sealed class FileScannerService : IFileScannerService
                 break;
             }
 
-            var entry = await ProcessFileAsync(file, cancellationToken, existingByPath, ffprobePath);
+            var (entry, probeOutcome) = await ProcessFileAsync(file, cancellationToken, existingByPath, ffprobePath);
 
             if (entry is null)
                 continue;
+            probeOutcomes[entry.Id] = probeOutcome;
 
             // Classify the entry by whether its identity was already in the project. A pre-existing
             // FileEntry keeps its Guid (updated in place), so a scan that only touches existing files
@@ -169,9 +196,13 @@ public sealed class FileScannerService : IFileScannerService
         await SaveAsync(toPersist, newEntries, existingIds, context, cancellationToken, projectRoot);
 
         foreach (var entry in newEntries)
-            entry.IsUnavailable = entry.IsMissing(projectRoot);
+            UpdateAvailability(entry, projectRoot);
 
-        return new FileScanResult(newEntries, alreadyPresentIds);
+        var staleMetadataIds = toPersist.Where(entry => entry.IsMetadataStale).Select(entry => entry.Id).ToList();
+        var measuredMetadataIds = toPersist.Where(entry => entry.MetadataMeasuredSuccessfully)
+            .Select(entry => entry.Id).ToList();
+        return new FileScanResult(newEntries, alreadyPresentIds, staleMetadataIds, measuredMetadataIds,
+            probeOutcomes);
     }
 
     /// <summary>
@@ -179,7 +210,7 @@ public sealed class FileScannerService : IFileScannerService
     /// and matches the result against an existing <see cref="FileEntry"/> keyed by path.
     /// Preserves the identity of any existing record and updates it in place.
     /// </summary>
-    private async Task<FileEntry?> ProcessFileAsync(
+    private async Task<(FileEntry? Entry, ProbeOutcome Outcome)> ProcessFileAsync(
         string filePath,
         CancellationToken cancellationToken,
         Dictionary<string, FileEntry> existingByPath,
@@ -191,6 +222,7 @@ public sealed class FileScannerService : IFileScannerService
         existingByPath.TryGetValue(NormalizePath(filePath), out var existing);
 
         var info = await GetFileMetadataAsync(filePath, cancellationToken);
+        var unchanged = existing is not null && HasSameFileFingerprint(existing, info);
 
         var entry = existing ?? new FileEntry
         {
@@ -203,92 +235,69 @@ public sealed class FileScannerService : IFileScannerService
         entry.FileSize = info.FileSize;
         entry.LastModifiedUtc = info.LastModifiedUtc;
 
-        var media = await GetMediaMetadataAsync(filePath, ffprobePath, cancellationToken);
-        entry.Duration = media?.Duration;
-        entry.Width = media?.Width;
-        entry.Height = media?.Height;
-        entry.Codec = media?.Codec;
-
-        return entry;
-    }
-
-    // Recursively enumerate supported video files, skipping reparse points to avoid infinite loops.
-    private static IEnumerable<string> EnumerateVideoFiles(string rootPath, CancellationToken cancellationToken)
-    {
-        var stack = new Stack<string>();
-        stack.Push(rootPath);
-
-        while (stack.Count > 0)
+        var probeResult = await GetMediaMetadataAsync(filePath, ffprobePath, cancellationToken);
+        var media = probeResult.Metadata;
+        if (media is not null)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var currentDir = stack.Pop();
-
-            string[] subDirs, files;
-            try
-            {
-                subDirs = Directory.EnumerateDirectories(currentDir).ToArray();
-                files = Directory.EnumerateFiles(currentDir).ToArray();
-            }
-            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
-            {
-                continue; // Inaccessible directory: skip and keep scanning.
-            }
-
-            foreach (var file in files)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (!SupportedVideoExtensions.Contains(Path.GetExtension(file)))
-                    continue;
-
-                // Skip reparse-point files (symlinks) to avoid loop risk.
-                try
-                {
-                    if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0)
-                        continue;
-                }
-                catch { /* include the file even if attributes can't be read */ }
-
-                yield return file;
-            }
-
-            foreach (var dir in subDirs)
-            {
-                // Do not descend into directory reparse points (junctions/symlinks).
-                try
-                {
-                    if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0)
-                        continue;
-                }
-                catch { /* still descend if attributes can't be read */ }
-
-                stack.Push(dir);
-            }
+            entry.IsMetadataStale = false;
+            entry.MetadataMeasuredSuccessfully = true;
+            entry.Duration = media.Duration;
+            entry.Width = media.Width;
+            entry.Height = media.Height;
+            entry.Codec = media.Codec;
         }
+        else if (!unchanged)
+        {
+            entry.IsMetadataStale = false;
+            entry.MetadataMeasuredSuccessfully = false;
+            // Metadata from a replaced file must not be carried forward when measurement fails.
+            entry.Duration = null;
+            entry.Width = null;
+            entry.Height = null;
+            entry.Codec = null;
+        }
+        else
+        {
+            entry.IsMetadataStale = true;
+            entry.MetadataMeasuredSuccessfully = false;
+        }
+        // On an unchanged file, retain the last known metadata when probing is unavailable or
+        // fails. This avoids destroying useful values during a refresh on a machine without ffprobe.
+
+        return (entry, probeResult.Outcome);
     }
+
+    private static bool HasSameFileFingerprint(FileEntry existing, FilesystemMetadata current) =>
+        existing.FileSize == current.FileSize
+        && existing.LastModifiedUtc == current.LastModifiedUtc;
 
     // Collect filesystem metadata using filesystem APIs (no shell commands).
-    private static Task<FilesystemMetadata> GetFileMetadataAsync(string filePath, CancellationToken cancellationToken)
+    private Task<FilesystemMetadata> GetFileMetadataAsync(string filePath, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var info = new FileInfo(filePath);
-        return Task.Run(() => new FilesystemMetadata
+        return Task.Run(() =>
         {
-            AbsolutePath = info.FullName,
-            FileSize = info.Length,
-            LastModifiedUtc = info.LastWriteTimeUtc,
+            var metadata = _pathResolver.FileSystem.GetMetadata(filePath);
+            return new FilesystemMetadata
+            {
+                AbsolutePath = Path.GetFullPath(filePath),
+                FileSize = metadata.Length,
+                LastModifiedUtc = metadata.LastWriteTimeUtc,
+            };
         }, cancellationToken);
     }
 
-    // Attempt to extract media metadata via an external ffprobe process.
-    // Returns null (and logs) if ffprobe is unavailable or fails for this file.
+    // Attempt to extract media metadata via an external ffprobe process. Keep the outcome separate
+    // so callers can report unavailable, timeout, invalid output and process failures distinctly.
     // The ffprobe path is resolved once per scan and passed in.
-    private async Task<MediaMetadata?> GetMediaMetadataAsync(string filePath, string? ffprobePath, CancellationToken cancellationToken)
+    private async Task<ProbeResult> GetMediaMetadataAsync(string filePath, string? ffprobePath,
+        CancellationToken cancellationToken)
     {
         if (ffprobePath is null)
         {
-            _logger.LogWarning("ffprobe was not found; media metadata will be left null for {FilePath}.", filePath);
-            return null;
+            _logger.LogWarning("ffprobe was not found; metadata was unavailable for {FileName}.", Path.GetFileName(filePath));
+            return new ProbeResult(ProbeOutcome.Unavailable, null);
         }
 
         try
@@ -309,18 +318,22 @@ public sealed class FileScannerService : IFileScannerService
             psi.ArgumentList.Add("-show_format");
             psi.ArgumentList.Add("-show_streams");
             psi.ArgumentList.Add("-select_streams"); psi.ArgumentList.Add("v:0");
+            // A file with a video extension can contain a playlist or another input format.
+            // Limit probing to local files and the container formats supported by the scanner.
+            psi.ArgumentList.Add("-protocol_whitelist"); psi.ArgumentList.Add("file");
+            psi.ArgumentList.Add("-format_whitelist"); psi.ArgumentList.Add("mov,matroska,webm,avi,mxf");
             psi.ArgumentList.Add(filePath);
 
             using var process = new Process { StartInfo = psi };
             process.Start();
 
             // Read stdout/stderr asynchronously so the pipes never block.
-            var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-            var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
+            var stdoutTask = ReadBoundedOutputAsync(process.StandardOutput, cancellationToken);
+            var stderrTask = ReadBoundedOutputAsync(process.StandardError, cancellationToken);
 
             // Enforce a per-file timeout so a stuck ffprobe can't hang the scan.
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeoutCts.CancelAfter(TimeSpan.FromSeconds(30));
+            timeoutCts.CancelAfter(_probeTimeout);
 
             try
             {
@@ -328,24 +341,32 @@ public sealed class FileScannerService : IFileScannerService
             }
             catch (OperationCanceledException)
             {
+                await TerminateAndObserveAsync(process, stdoutTask, stderrTask);
                 if (cancellationToken.IsCancellationRequested)
-                    throw; // Propagate real cancellation.
-                try { process.Kill(entireProcessTree: true); } catch { /* ignore */ }
-                _logger.LogWarning("ffprobe timed out for {FilePath}.", filePath);
-                return null;
+                    throw;
+                _logger.LogWarning("ffprobe timed out for {FileName}.", Path.GetFileName(filePath));
+                return new ProbeResult(ProbeOutcome.TimedOut, null);
             }
 
-            var stdout = await stdoutTask;
-            var stderr = await stderrTask;
+            var outputs = await Task.WhenAll(stdoutTask, stderrTask);
+            if (outputs[0].WasTruncated || outputs[1].WasTruncated)
+            {
+                _logger.LogWarning("ffprobe output exceeded the supported size for {FileName}.",
+                    Path.GetFileName(filePath));
+                return new ProbeResult(ProbeOutcome.InvalidOutput, null);
+            }
 
             if (process.ExitCode != 0)
             {
-                _logger.LogWarning("ffprobe exited {ExitCode} for {FilePath}. stderr: {Stderr}",
-                    process.ExitCode, filePath, stderr);
-                return null;
+                _logger.LogWarning("ffprobe exited with code {ExitCode} for {FileName}.",
+                    process.ExitCode, Path.GetFileName(filePath));
+                return new ProbeResult(ProbeOutcome.Failed, null);
             }
 
-            return ParseFfprobeOutput(stdout);
+            var metadata = ParseFfprobeOutput(outputs[0].Text);
+            return metadata is null
+                ? new ProbeResult(ProbeOutcome.InvalidOutput, null)
+                : new ProbeResult(ProbeOutcome.Succeeded, metadata);
         }
         catch (OperationCanceledException)
         {
@@ -354,9 +375,52 @@ public sealed class FileScannerService : IFileScannerService
         catch (Exception ex)
         {
             // Any per-file failure must not abort the whole scan.
-            _logger.LogWarning(ex, "ffprobe failed for {FilePath}.", filePath);
-            return null;
+            _logger.LogWarning("ffprobe failed for {FileName} ({ExceptionType}).",
+                Path.GetFileName(filePath), ex.GetType().Name);
+            return new ProbeResult(ProbeOutcome.Failed, null);
         }
+    }
+
+    private sealed record ProbeResult(ProbeOutcome Outcome, MediaMetadata? Metadata);
+
+    internal sealed record BoundedOutput(string Text, bool WasTruncated);
+
+    internal static async Task<BoundedOutput> ReadBoundedOutputAsync(StreamReader reader,
+        CancellationToken cancellationToken)
+    {
+        var buffer = new char[8192];
+        var output = new System.Text.StringBuilder();
+        var wasTruncated = false;
+        while (true)
+        {
+            var count = await reader.ReadAsync(buffer.AsMemory(), cancellationToken);
+            if (count == 0)
+                break;
+
+            var remaining = MaxProbeOutputCharacters - output.Length;
+            if (remaining > 0)
+                output.Append(buffer, 0, Math.Min(remaining, count));
+            if (count > remaining)
+                wasTruncated = true;
+        }
+
+        return new BoundedOutput(output.ToString(), wasTruncated);
+    }
+
+    private static async Task TerminateAndObserveAsync(Process process,
+        Task<BoundedOutput> stdoutTask, Task<BoundedOutput> stderrTask)
+    {
+        try
+        {
+            if (!process.HasExited)
+                process.Kill(entireProcessTree: true);
+        }
+        catch { /* The process may have exited between the check and kill. */ }
+
+        try { await process.WaitForExitAsync(CancellationToken.None); }
+        catch { /* Observe the exit best-effort after termination. */ }
+        try { await Task.WhenAll(stdoutTask, stderrTask); }
+        catch { /* Output readers are observed even when cancellation interrupted them. */ }
     }
 
     // Parse ffprobe JSON output into media metadata, or null if unparseable.
@@ -407,7 +471,7 @@ public sealed class FileScannerService : IFileScannerService
     private static string? FindFfprobe()
     {
         var envPath = Environment.GetEnvironmentVariable("FFPROBE_PATH");
-        if (!string.IsNullOrWhiteSpace(envPath) && File.Exists(envPath))
+        if (!string.IsNullOrWhiteSpace(envPath) && Path.IsPathFullyQualified(envPath) && File.Exists(envPath))
             return envPath;
 
         var pathVar = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
@@ -417,7 +481,11 @@ public sealed class FileScannerService : IFileScannerService
         {
             try
             {
-                var candidate = Path.Combine(dir.Trim(), exeName);
+                var pathDirectory = dir.Trim();
+                if (!Path.IsPathFullyQualified(pathDirectory))
+                    continue;
+                var absoluteDirectory = Path.GetFullPath(pathDirectory);
+                var candidate = Path.Combine(absoluteDirectory, exeName);
                 if (File.Exists(candidate))
                     return candidate;
             }
@@ -462,13 +530,21 @@ public sealed class FileScannerService : IFileScannerService
         // Only genuinely new rows need the "is this file on disk?" flag; refreshed rows already
         // carry a correct value from the main loop.
         foreach (var entry in newEntries)
-            entry.IsUnavailable = entry.IsMissing(projectRoot);
+            UpdateAvailability(entry, projectRoot);
 
         await context.SaveChangesAsync(cancellationToken);
     }
 
     // Normalize a path for consistent matching against the stored FilePath.
     private static string NormalizePath(string path) => Path.GetFullPath(path);
+
+    private void UpdateAvailability(FileEntry entry, string? projectRoot)
+    {
+        var resolution = _pathResolver.Resolve(entry, projectRoot);
+        entry.IsUnavailable = !resolution.Exists;
+        entry.IsAccessBlocked = resolution.IsAccessBlocked;
+        entry.IsAmbiguous = resolution.IsAmbiguous;
+    }
 }
 
 // Internal carrier for filesystem metadata collected via filesystem APIs.

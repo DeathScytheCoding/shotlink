@@ -20,6 +20,7 @@ public sealed class ClipFolderExporterTests : IDisposable
     {
         _tempDir = Path.Combine(Environment.CurrentDirectory, ".test-temp", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_tempDir);
+        MediaPathAccessPolicy.Shared.ApproveRoot(_tempDir);
     }
 
     public void Dispose()
@@ -35,6 +36,20 @@ public sealed class ClipFolderExporterTests : IDisposable
     private static ClipFolderExporter NewExporter() =>
         new ClipFolderExporter(NullLogger<ClipFolderExporter>.Instance, new PathResolver());
 
+    [Fact]
+    public async Task ExportAsync_ReportsBlockedMediaAsFailedRatherThanMissing()
+    {
+        var (options, _, _) = SeedProject(Path.Combine(_tempDir, "blocked.shotlink"));
+        var exporter = new ClipFolderExporter(NullLogger<ClipFolderExporter>.Instance,
+            new PathResolver(new MediaPathAccessPolicy()));
+
+        var result = await exporter.ExportAsync(options, Path.Combine(_tempDir, "blocked-output"), "Delivery");
+
+        Assert.Equal(0, result.CopiedCount);
+        Assert.Equal(0, result.MissingCount);
+        Assert.Equal(4, result.ErrorsCount);
+    }
+
     /// <summary>
     /// Seeds a project with a <c>.shotlink</c> file and a media folder holding real clip files,
     /// then returns the options, the list of expected media paths, and the id of the empty-name shot.
@@ -44,6 +59,7 @@ public sealed class ClipFolderExporterTests : IDisposable
         var mediaDir = Path.Combine(_tempDir, "media");
         mediaDir = Path.GetFullPath(mediaDir);
         Directory.CreateDirectory(mediaDir);
+        MediaPathAccessPolicy.Shared.ApproveRoot(mediaDir, Path.GetDirectoryName(Path.GetFullPath(path)));
 
         // Shot "A_01" with two clips (Order 0, 1).
         var a01ClipA = Path.Combine(mediaDir, "A_01_clipA.mp4");
@@ -96,6 +112,20 @@ public sealed class ClipFolderExporterTests : IDisposable
     }
 
     [Fact]
+    public async Task GetPlanAsync_UsesStoredSizesWithoutAccessingMediaFiles()
+    {
+        var projectPath = Path.Combine(_tempDir, "plan.shotlink");
+        var (options, mediaPaths, _) = SeedProject(projectPath);
+        foreach (var mediaPath in mediaPaths)
+            File.Delete(mediaPath);
+
+        var plan = await NewExporter().GetPlanAsync(options);
+
+        Assert.Equal(4, plan.LinkedClipCount);
+        Assert.Equal(40, plan.EstimatedBytes);
+    }
+
+    [Fact]
     public async Task ExportAsync_CopiesEveryShotClips_IntoPerShotFolders()
     {
         var projectPath = Path.Combine(_tempDir, "project.shotlink");
@@ -132,6 +162,47 @@ public sealed class ClipFolderExporterTests : IDisposable
             // The copied file has the same name as the original clip.
             Assert.Equal(fileName, Path.GetFileName(destinationPath));
         }
+    }
+
+    [Fact]
+    public async Task ExportAsync_SanitizesStoredNamesAndKeepsOutputContained()
+    {
+        var media = Path.Combine(_tempDir, "source.mp4");
+        await File.WriteAllBytesAsync(media, [9, 8, 7]);
+        var projectPath = Path.Combine(_tempDir, "project", "project.shotlink");
+        Directory.CreateDirectory(Path.GetDirectoryName(projectPath)!);
+        MediaPathAccessPolicy.Shared.ApproveRoot(_tempDir, Path.GetDirectoryName(projectPath));
+        var options = NewOptions(projectPath);
+        var shotId = Guid.NewGuid();
+        var clipId = Guid.NewGuid();
+        await using (var context = new ProductionContext(options))
+        {
+            await context.Database.MigrateAsync();
+            context.Shots.Add(new Shot { Id = shotId, Name = "..\\outside" });
+            context.FileEntries.Add(new FileEntry
+            {
+                Id = clipId,
+                FileName = "..\\..\\escaped.mp4",
+                FilePath = media,
+                FileSize = 3,
+                LastModifiedUtc = File.GetLastWriteTimeUtc(media),
+            });
+            context.ShotClips.Add(new ShotClip { ShotId = shotId, ClipId = clipId, Order = 0 });
+            await context.SaveChangesAsync();
+        }
+
+        var destination = Path.Combine(_tempDir, "delivery");
+        var result = await NewExporter().ExportAsync(options, destination, "..\\deliver");
+
+        Assert.Equal(1, result.CopiedCount);
+        Assert.StartsWith(Path.GetFullPath(destination) + Path.DirectorySeparatorChar,
+            result.DestinationFolder, StringComparison.OrdinalIgnoreCase);
+        var delivered = Directory.EnumerateFiles(result.DestinationFolder, "*", SearchOption.AllDirectories).Single();
+        Assert.Equal(".._.._escaped.mp4", Path.GetFileName(delivered));
+        Assert.StartsWith(Path.GetFullPath(result.DestinationFolder) + Path.DirectorySeparatorChar,
+            delivered, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(new byte[] { 9, 8, 7 }, await File.ReadAllBytesAsync(delivered));
+        Assert.Equal(new byte[] { 9, 8, 7 }, await File.ReadAllBytesAsync(media));
     }
 
     [Fact]
@@ -227,6 +298,7 @@ public sealed class ClipFolderExporterTests : IDisposable
         Directory.CreateDirectory(projectRoot);
         var mediaDir = Path.Combine(projectRoot, "media");
         Directory.CreateDirectory(mediaDir);
+        MediaPathAccessPolicy.Shared.ApproveRoot(mediaDir, projectRoot);
         var clipA = Path.Combine(mediaDir, "A_01_clipA.mp4");
         var clipB = Path.Combine(mediaDir, "A_01_clipB.mp4");
         var clipC = Path.Combine(mediaDir, "B_02_clip.mp4");
@@ -279,6 +351,7 @@ public sealed class ClipFolderExporterTests : IDisposable
         File.WriteAllText(second, "second bytes");
 
         var projectPath = Path.Combine(_tempDir, "collision.shotlink");
+        MediaPathAccessPolicy.Shared.ApproveRoot(mediaDir, _tempDir);
         var options = NewOptions(projectPath);
         using var ctx = new ProductionContext(options);
         ctx.Database.Migrate();
@@ -313,6 +386,34 @@ public sealed class ClipFolderExporterTests : IDisposable
     }
 
     [Fact]
+    public async Task ExportAsync_RetriesWhenAnotherWriterCreatesDestinationAfterSelection()
+    {
+        var projectPath = Path.Combine(_tempDir, "race-project.shotlink");
+        var (options, mediaPaths, _) = SeedProject(projectPath);
+        var exportRoot = Path.Combine(_tempDir, "race-output");
+        var contestedPath = Path.Combine(exportRoot, "Export", "A_01", "A_01_clipA.mp4");
+        var injected = false;
+        var exporter = new ClipFolderExporter(NullLogger<ClipFolderExporter>.Instance, new PathResolver(), path =>
+        {
+            if (!injected && path.Equals(contestedPath, StringComparison.OrdinalIgnoreCase))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, "concurrent writer bytes");
+                injected = true;
+            }
+        });
+
+        var result = await exporter.ExportAsync(options, exportRoot, "Export");
+
+        Assert.True(injected);
+        Assert.Equal(4, result.CopiedCount);
+        Assert.Equal(1, result.CollisionsCount);
+        Assert.Equal("concurrent writer bytes", await File.ReadAllTextAsync(contestedPath));
+        Assert.Equal(await File.ReadAllTextAsync(mediaPaths[0]),
+            await File.ReadAllTextAsync(Path.Combine(exportRoot, "Export", "A_01", "A_01_clipA.mp4 - 1.mp4")));
+    }
+
+    [Fact]
     public async Task ExportAsync_DoesNotDiscardClipsWhenShotsSanitizeToTheSameFolder()
     {
         // Two shots whose names sanitize to the same subfolder ("A:B" and "A?B" both become "A_B").
@@ -327,6 +428,7 @@ public sealed class ClipFolderExporterTests : IDisposable
         File.WriteAllText(second, "second");
 
         var projectPath = Path.Combine(_tempDir, "sanitize.shotlink");
+        MediaPathAccessPolicy.Shared.ApproveRoot(mediaDir, _tempDir);
         var options = NewOptions(projectPath);
         using var ctx = new ProductionContext(options);
         ctx.Database.Migrate();
@@ -375,6 +477,38 @@ public sealed class ClipFolderExporterTests : IDisposable
         public RecordingProgress(List<int> values) => _values = values;
 
         public void Report(int value) => _values.Add(value);
+    }
+
+    private sealed class CallbackProgress(Action<int> callback) : IProgress<int>
+    {
+        public void Report(int value) => callback(value);
+    }
+
+    [Fact]
+    public async Task ExportAsync_CancellationReturnsAccuratePartialResultAndKeepsCompletedFiles()
+    {
+        var projectPath = Path.Combine(_tempDir, "cancel-project.shotlink");
+        var (options, _, _) = SeedProject(projectPath);
+        using var cts = new CancellationTokenSource();
+        var progress = new CallbackProgress(percent =>
+        {
+            if (percent >= 25)
+                cts.Cancel();
+        });
+
+        var exception = await Assert.ThrowsAsync<ClipExportCanceledException>(() =>
+            NewExporter().ExportAsync(options, Path.Combine(_tempDir, "cancel-output"), "Export",
+                cts.Token, progress));
+
+        var result = exception.PartialResult;
+        Assert.True(result.IsCancelled);
+        Assert.Equal(1, result.CopiedCount);
+        Assert.Equal(3, result.CancelledCount);
+        Assert.Equal(0, result.MissingCount);
+        Assert.Equal(0, result.ErrorsCount);
+        var completedFiles = Directory.GetFiles(result.DestinationFolder, "*", SearchOption.AllDirectories);
+        Assert.Single(completedFiles);
+        Assert.Equal("not real media, just bytes", await File.ReadAllTextAsync(completedFiles[0]));
     }
 
     [Fact]

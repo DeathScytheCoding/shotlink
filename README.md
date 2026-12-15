@@ -1,77 +1,90 @@
-<div align="center">
-
 # Shotlink
 
-### A clearer way to organize the footage behind every shot.
+[![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4)](#installation)
+[![MIT license](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
 
-**Shotlink is a Windows desktop app that connects your shot list to the real media files that cover it.** See which shots still need footage, find clips in shot order, and hand off an organized record of your coverage.
+> **AI development disclosure.** Shotlink is developed with AI pair programming and agentic coding. In AI pair programming, the maintainer and the assistant work through decisions, code, and tests together. Agentic coding lets the assistant carry out multi-step tasks under the maintainer's direction. Vibe coding generally means prompting for a result and iterating by trying it, with less emphasis on inspecting the generated code. The maintainer is responsible for reviewing changes and deciding what ships.
 
-</div>
+Shotlink is a Windows desktop app that connects your shot list to the video files that cover it. It helps you see which shots still need footage, find clips in shot order, and hand off your coverage as a JSON record or a folder of media copies.
 
----
+The current release candidate, **`1.0.0-rc.2`**, targets Windows x64 and is packaged as a portable ZIP. The 1.0 stable release is still in preparation. A Microsoft Store MSIX is planned after the initial GitHub release. See the [release notes](docs/release-notes-1.0.md) and [Windows test checklist](plans/v1-manual-test-checklist.md).
 
-## What Shotlink is (and is not)
+## Installation
 
-Shotlink is an **organizer**. It bridges filming and editing: you keep a shot list, add the media files you shot, link clips to shots, and review what is still missing. It is **not** an editor and does not build timelines.
+1. When available, download the Windows x64 ZIP and its SHA-256 checksum from [GitHub Releases](https://github.com/DeathScytheCoding/shotlink/releases). Compare the ZIP's SHA-256 against the checksum published for that exact release. RC.2 uses a self-signed test certificate, so Windows may show a publisher warning.
+2. Extract the entire ZIP, then run **`Shotlink.Desktop.exe`** from the extracted folder. Keep the other files beside it. The ZIP includes the .NET runtime and SQLite, so running the app requires neither an installer nor the .NET SDK.
+3. To use **View → Player**, install [VLC 3.x for Windows x64](https://www.videolan.org/vlc/download-windows.html) separately. You can create projects, link clips, and export without VLC.
+4. To read duration, resolution, and codec, install FFprobe separately. Media can still be added and linked with those metadata fields blank. See the [FFprobe setup guide](docs/ffprobe.md).
 
-**Version 1.0 supports Windows only.** (Linux and other platforms are future work.)
+## Configuration
 
-## What you can do
+### Video preview
 
-- **Build a shot list** – create, edit, delete and reorder shots, or import them from a CSV (name, notes, minimum clips).
-- **Add media** – add video files to a project; Shotlink reads duration, resolution and codec with FFprobe when available.
-- **Link clips to shots** – a shot can have several clips. Shot status (Missing / Incomplete / Complete) follows the minimum clip count.
-- **Find things** – search shots by name, notes or linked clip file name; filter by status or "has missing media"; search and filter media by linked/unlinked.
-- **Recover from moved media** – *Relink Missing…* finds moved files by name, previews matches, and keeps all shot links.
-- **Preview clips** in the built-in video player and open a clip's folder in Explorer.
-- **Hand off** with the two supported exports (see below).
+When you open **View → Player**, Shotlink looks for VLC under `%ProgramFiles%\VideoLAN\VLC` by default. If you installed VLC elsewhere, set `SHOTLINK_VLC_DIR` to the absolute path of the **folder** containing `libvlc.dll`, `libvlccore.dll`, and the `plugins` directory. The setting takes precedence over the standard install location. Restart Shotlink after changing it.
 
-## The project file versus your media
+From the extracted Shotlink folder, substitute your VLC path in the PowerShell commands below to launch Shotlink with that setting for the current terminal session.
 
-A Shotlink project is a single **`.shotlink` file** (an SQLite database). It stores your **organization data**: shots, notes, clip links, and the **paths** and metadata of your media. It **does not contain the media itself** – your video files stay where they are. Moving or deleting a media file does not change the project, but the clip will show as missing until you relink it.
+```powershell
+$env:SHOTLINK_VLC_DIR = 'D:\Apps\VLC'
+.\Shotlink.Desktop.exe
+```
 
-Application state such as the recent-projects list is stored separately in `%APPDATA%\Shotlink\recent-projects.json`, never inside a project.
+To keep the setting for future launches, add it to your Windows user environment variables and relaunch Shotlink. Remove it to return to the standard location.
 
-## Safe backups
+Preview supports MP4, MOV, M4V, MKV, WebM, and AVI when the installed VLC codecs support the file. Shotlink uses software decoding. MXF files are supported for organization and export.
 
-Back up the two things separately:
+### Media metadata
 
-1. **The project file.** Close Shotlink (or use *Save*), then copy the `.shotlink` file somewhere safe. It is one file; copying it while the app is saving is not recommended.
-2. **Your media.** Back up your footage with your normal media workflow. Shotlink never copies, moves or deletes source media (except the optional *Copy to Folders* export, which copies).
+Set `FFPROBE_PATH` to the full path of `ffprobe.exe`, or add the directory containing it to your Windows `PATH`. Shotlink checks the configured file first, then searches absolute directories on `PATH`. Restart Shotlink and choose **Refresh** on the **Link** tab to re-read metadata for files already in the project. See [FFprobe setup and troubleshooting](docs/ffprobe.md).
 
-To restore: put the media back (same paths if possible), open the backed-up `.shotlink`, and use *Relink Missing…* for anything that moved.
+## Quick start
+
+1. Create a `.shotlink` project with **File → New Project**.
+2. Add shots on the **Shot** tab, or import a list with **Import → CSV…**. The CSV columns are shot name, notes, and minimum clips, in that order. See the [CSV format and limits](docs/csv-import.md).
+3. On the **Link** tab, choose **Add Video Files…**. You can also use **Media → Browse…**, select a video, and choose **Add to Project**.
+4. Select a media file and a shot on **Link**, then choose **Link Clip**. A shot can have several clips. The **Missing**, **Incomplete**, and **Complete** statuses show coverage against your minimum clip count.
+5. Use shot search to match names, notes, or linked filenames. Filter by status or missing media, and use the linked and unlinked filters to find unused footage. If files move, use **Link → Relink Missing…** to review matches before updating their paths.
+6. Open **Transfer** to export the shot list and its linked clips.
 
 ## Exports
 
-There are two different export workflows. **Neither creates a native editing timeline** (no EDL, XML or AAF in v1.0).
+Both export workflows follow the shot order set in the app and produce handoff material for your editing workflow.
 
-| Export | What it produces | Use it for |
-| --- | --- | --- |
-| **Shotlink Bin Manifest (.json)** | A human-readable, scriptable record of shots, their clips, paths and metadata. Media is referenced, not copied. | Scripts, spreadsheets, handoff notes. See [the manifest schema](docs/manifest-schema.md). |
-| **Copy to Folders** | A folder tree with one subfolder per shot containing copies of its linked media. | Giving an editor media already sorted by shot. See [Copy to Folders](docs/copy-to-folders.md). |
+| Export | What it produces |
+| --- | --- |
+| **Shotlink Bin Manifest (.json)** | A structured record of shots, clip references, and known metadata. **Sharing preset** omits notes and redacts external absolute paths, while keeping shot names and clip filenames. **Full details** includes notes and absolute paths where available. See the [manifest schema](docs/manifest-schema.md). |
+| **Copy to Folders** | Copies linked source files into folders named for their shots. The dialog estimates the copy size, and collisions get distinct names. Completed copies remain available if you cancel. See the [copy guide](docs/copy-to-folders.md). |
 
-Both follow the shot order you set in the app.
+## Projects, backups, and upgrades
 
-## FFprobe
+A `.shotlink` project is an SQLite database containing shots, notes, links, media paths, and metadata. The video files stay in their original locations. Shotlink supports project databases up to 512 MiB. When you open a project you received, review its requested media locations before approving them. You can decline access and still inspect the shot list.
 
-Shotlink reads technical metadata with **FFprobe**, which is **not bundled** with v1.0. See [FFprobe setup](docs/ffprobe.md). Without it, files are still added and linked, but duration, resolution and codec are blank.
+- **Back up** the project and footage separately. Close Shotlink before copying the project database, then back up the media with your normal workflow.
+- **Restore** by opening the backed-up project with the media in its original locations where practical. Use **Relink Missing…** for footage that has moved.
+- **Update** by extracting the new ZIP into a separate folder. Keep the previous build and a project backup until you've checked the update. If a project upgrade fails, keep any recovery copy Shotlink reports and open it with the previous compatible version.
 
-## Technology
+Save projects and footage outside the app folder. Shotlink stores recent project history in `%APPDATA%\Shotlink\recent-projects.json` and logs in `%LOCALAPPDATA%\Shotlink\logs` when logging is available. Review project files, manifests, and logs before sharing them.
 
-.NET 10, Avalonia UI, SQLite with Entity Framework Core, FFprobe, LibVLC (preview player).
+## Testing and feedback
 
-## Building
+For RC testing, follow the [Windows test checklist](plans/v1-manual-test-checklist.md) and record the exact ZIP checksum. For a bug report, include the version shown in **Help → About Shotlink**, your Windows version, what you expected, and steps to reproduce. For playback problems, include the VLC version and the clip's container and codec if known. Use synthetic media or a project you can share.
 
+Use the [security policy](SECURITY.md) for sensitive reports and the [release evidence](plans/v1-release-evidence.md) for the checks already run against each candidate.
+
+## Build from source
+
+Use Windows x64 and the .NET SDK pinned in [global.json](global.json). Shotlink uses Avalonia for the desktop UI, Entity Framework Core with SQLite for project storage, and LibVLCSharp for preview.
+
+```powershell
+dotnet restore Shotlink.slnx --locked-mode
+dotnet build Shotlink.slnx -c Release --no-restore
+dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj -c Release --no-build --no-restore
+dotnet run --project tests/Shotlink.Desktop.SmokeTests -c Release --no-build --no-restore
+dotnet run --project src/Shotlink.Desktop -c Release --no-build --no-restore
 ```
-dotnet build Shotlink.slnx
-dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj
-dotnet run --project src/Shotlink.Desktop
-```
 
----
+See the [roadmap](PROJECT-PLANNING-KEEP/shotlink-roadmap.md) for scope and the [release review guide](docs/release-review.md) for packaging and verification.
 
-<div align="center">
+## License
 
-**Shotlink** · Organize the clips. Connect the shots. Keep the edit moving.
-
-</div>
+Shotlink source is distributed under the [MIT License](LICENSE). The Windows ZIP includes third-party notices. The LibVLCSharp source archive accompanies RC.2 as a separate release asset.
