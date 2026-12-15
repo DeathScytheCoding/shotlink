@@ -155,10 +155,15 @@ public sealed class ProjectExporter
         try
         {
             var root = Path.GetDirectoryName(absolutePath);
-            var approvedSources = CaptureSourcePaths(absolutePath, root);
             tempPath = CreateTempFileInDirectory(absolutePath);
             Copy(absolutePath, tempPath);
-            StampManifest(tempPath, projectId, name, approvedSources, absolutePath);
+            Dictionary<Guid, PathResolution> approvedSources;
+            using (var staged = new ProductionContext(BuildOptions(tempPath)))
+            {
+                MigrateForStamping(staged);
+                approvedSources = CaptureSourcePaths(staged, root);
+                StampManifest(staged, projectId, name, approvedSources, absolutePath);
+            }
             ValidateStampedCopy(tempPath, projectId, approvedSources, absolutePath);
 
             return ReplaceDestination(tempPath, absolutePath, retainBackup: true,
@@ -474,9 +479,13 @@ public sealed class ProjectExporter
 
     private Dictionary<Guid, PathResolution> CaptureSourcePaths(string sourcePath, string? sourceRoot)
     {
+        using var context = new ProductionContext(BuildOptions(sourcePath));
+        return CaptureSourcePaths(context, sourceRoot);
+    }
+
+    private Dictionary<Guid, PathResolution> CaptureSourcePaths(ProductionContext context, string? sourceRoot)
+    {
         var captured = new Dictionary<Guid, PathResolution>();
-        var options = BuildOptions(sourcePath);
-        using var context = new ProductionContext(options);
         foreach (var entry in context.FileEntries.AsNoTracking().ToList())
             captured[entry.Id] = _pathResolver.Resolve(entry, sourceRoot);
         return captured;
@@ -485,12 +494,21 @@ public sealed class ProjectExporter
     private void StampManifest(string path, Guid projectId, string name,
         IReadOnlyDictionary<Guid, PathResolution>? approvedSources, string? manifestPath = null)
     {
-        var options = BuildOptions(path);
-        using var ctx = new ProductionContext(options);
-        _stageHook?.Invoke("migration");
-        ctx.Database.Migrate();
+        using var context = new ProductionContext(BuildOptions(path));
+        MigrateForStamping(context);
+        StampManifest(context, projectId, name, approvedSources, manifestPath ?? path);
+    }
 
-        var absolute = Path.GetFullPath(manifestPath ?? path);
+    private void MigrateForStamping(ProductionContext context)
+    {
+        _stageHook?.Invoke("migration");
+        context.Database.Migrate();
+    }
+
+    private void StampManifest(ProductionContext ctx, Guid projectId, string name,
+        IReadOnlyDictionary<Guid, PathResolution>? approvedSources, string manifestPath)
+    {
+        var absolute = Path.GetFullPath(manifestPath);
         var root = Path.GetDirectoryName(absolute)?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var now = DateTime.UtcNow;
 

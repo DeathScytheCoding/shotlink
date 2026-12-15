@@ -392,6 +392,44 @@ public sealed class ProjectServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task UpgradeAsync_BaselineSchemaPreservesMediaAndRecoveryCopy()
+    {
+        var path = Path.Combine(_tempDir, "Baseline.shotlink");
+        var mediaPath = Path.Combine(_tempDir, "clip.mp4");
+        var shotId = Guid.NewGuid().ToString().ToUpperInvariant();
+        var clipId = Guid.NewGuid().ToString().ToUpperInvariant();
+        await using (var context = new ProductionContext(NewProjectOptions(path)))
+        {
+            await context.GetService<IMigrator>().MigrateAsync("20261022204541_0001_Baseline");
+            await context.Database.ExecuteSqlInterpolatedAsync(
+                $"INSERT INTO Shots (Id, Name, Status, CreatedAt) VALUES ({shotId}, 'Legacy shot', 0, '2026-01-01 00:00:00')");
+            await context.Database.ExecuteSqlInterpolatedAsync(
+                $"INSERT INTO FileEntries (Id, FileName, FilePath, FileSize, LastModifiedUtc) VALUES ({clipId}, 'clip.mp4', {mediaPath}, 0, '2026-01-01 00:00:00')");
+            await context.Database.ExecuteSqlInterpolatedAsync(
+                $"INSERT INTO ShotClips (ShotId, ClipId, \"Order\") VALUES ({shotId}, {clipId}, 0)");
+        }
+        var original = await File.ReadAllBytesAsync(path);
+        var service = CreateProjectService();
+
+        var opened = await service.OpenAsync(path);
+        Assert.True(opened.Success, opened.Message);
+        Assert.True(opened.IsLegacyStore);
+        var upgraded = await service.UpgradeAsync();
+        Assert.True(upgraded.Success, upgraded.Message);
+
+        await using var copy = new ProductionContext(upgraded.Session!.Options);
+        Assert.Empty(await copy.Database.GetPendingMigrationsAsync());
+        var entry = await copy.FileEntries.SingleAsync();
+        var link = await copy.ShotClips.SingleAsync();
+        Assert.Equal(mediaPath, entry.FilePath);
+        Assert.Equal(Guid.Parse(clipId), entry.Id);
+        Assert.Equal(entry.Id, link.ClipId);
+        Assert.Equal(Guid.Parse(shotId), link.ShotId);
+        var recovery = Assert.Single(Directory.GetFiles(_tempDir, "Baseline.shotlink.pre-upgrade-*"));
+        Assert.Equal(original, await File.ReadAllBytesAsync(recovery));
+    }
+
+    [Fact]
     public async Task OpenAsync_FormatVersion1Project_IsLegacy_AndUpgradePreservesShotOrder()
     {
         // A project saved before V1-06: schema at migration 004 (no Shot.Order) and a v1 manifest.

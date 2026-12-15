@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Text;
 using Shotlink.Core.Entities;
@@ -212,5 +213,57 @@ public sealed class FileScannerServiceTests
             Environment.SetEnvironmentVariable("FFPROBE_PATH", oldProbePath);
             Environment.SetEnvironmentVariable("PATH", oldPath);
         }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task RelinkThenFailedProbeRetainsMetadataOnlyForMatchingFingerprint(bool sizeChanged, bool timeChanged)
+    {
+        using var database = new TestDatabase();
+        using var folder = new TempFolder();
+        var target = Path.Combine(folder.Path, "clip.mp4");
+        await File.WriteAllTextAsync(target, "fixture");
+        var info = new FileInfo(target);
+        var clip = new FileEntry
+        {
+            FileName = "clip.mp4",
+            FilePath = Path.Combine(folder.Path, "old", "clip.mp4"),
+            FileSize = sizeChanged ? info.Length + 1 : info.Length,
+            LastModifiedUtc = timeChanged ? info.LastWriteTimeUtc.AddMinutes(-1) : info.LastWriteTimeUtc,
+            Duration = TimeSpan.FromSeconds(12),
+            Width = 640,
+            Height = 360,
+            Codec = "h264",
+        };
+        await using (var context = new ProductionContext(database.Options))
+        {
+            context.FileEntries.Add(clip);
+            await context.SaveChangesAsync();
+        }
+
+        var resolver = new PathResolver(new MediaPathAccessPolicy());
+        var relinker = new RelinkService(resolver);
+        var relinked = await relinker.ApplyAsync(database.Options, folder.Path,
+            new Dictionary<Guid, string> { [clip.Id] = target });
+        Assert.Equal(clip.Id, Assert.Single(relinked));
+
+        using var probePath = new FfprobePath(FakeFfprobe.CreateFailing(folder.Path));
+        var scanner = new FileScannerService(database.Options, NullLogger<FileScannerService>.Instance, resolver);
+        var result = await scanner.ScanFilesAsync([target], CancellationToken.None, folder.Path,
+            database.Options, ScanMode.Refresh);
+
+        Assert.Equal(ProbeOutcome.Failed, result.ProbeOutcomes[clip.Id]);
+        var unchanged = !sizeChanged && !timeChanged;
+        await using var verified = new ProductionContext(database.Options);
+        var entry = await verified.FileEntries.SingleAsync();
+        Assert.Equal(clip.Id, entry.Id);
+        Assert.Equal(info.Length, entry.FileSize);
+        Assert.Equal(info.LastWriteTimeUtc, entry.LastModifiedUtc);
+        Assert.Equal(unchanged ? clip.Duration : null, entry.Duration);
+        Assert.Equal(unchanged ? clip.Width : null, entry.Width);
+        Assert.Equal(unchanged ? clip.Height : null, entry.Height);
+        Assert.Equal(unchanged ? clip.Codec : null, entry.Codec);
     }
 }

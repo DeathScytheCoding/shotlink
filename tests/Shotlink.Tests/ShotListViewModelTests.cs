@@ -751,6 +751,42 @@ public partial class ShotListViewModelTests
     }
 
     [Fact]
+    public async Task BulkLoadAndImportApplyTheActiveFilterOncePerOperation()
+    {
+        var (db, vm) = Create();
+        using var folder = new TempFolder();
+        var csvPath = Path.Combine(folder.Path, "shots.csv");
+        await File.WriteAllLinesAsync(csvPath, Enumerable.Range(1, 32).Select(i => $"Match {i},,"));
+        await using (var context = new ProductionContext(db.Options))
+        {
+            context.Shots.AddRange(new Shot { Name = "Existing match" }, new Shot { Name = "Hidden" });
+            await context.SaveChangesAsync();
+        }
+
+        vm.SearchQuery = "match";
+        var resets = 0;
+        var additions = 0;
+        vm.FilteredShots.CollectionChanged += (_, e) =>
+        {
+            if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
+                resets++;
+            additions += e.NewItems?.Count ?? 0;
+        };
+
+        await vm.LoadShotsAsync();
+        Assert.Single(vm.FilteredShots);
+        Assert.Equal(1, resets);
+        Assert.Equal(1, additions);
+
+        var imported = await vm.ImportShotsFromCsvAsync(csvPath);
+        Assert.True(imported.Success, imported.Message);
+        Assert.Equal(34, vm.Shots.Count);
+        Assert.Equal(33, vm.FilteredShots.Count);
+        Assert.Equal(2, resets);
+        Assert.Equal(34, additions);
+    }
+
+    [Fact]
     public async Task ImportShotsFromCsvAsync_AppendsRowsInCsvOrder()
     {
         // Arrange: seed two existing shots.

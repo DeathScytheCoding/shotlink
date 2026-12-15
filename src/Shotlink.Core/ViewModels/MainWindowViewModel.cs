@@ -427,9 +427,6 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
 
     private async void OnProjectChanged(IProjectSession? session)
     {
-        var previousProjectRoot = ProjectRoot;
-        if (previousProjectRoot is not null)
-            _pathResolver.AccessPolicy.Clear(previousProjectRoot);
         ActiveProjectName = session?.Name ?? string.Empty;
         // The native window title and custom title bar show only the active project name; the
         // file path and app prefix are no longer exposed in the title.

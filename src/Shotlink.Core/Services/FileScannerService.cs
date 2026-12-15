@@ -222,7 +222,7 @@ public sealed class FileScannerService : IFileScannerService
         existingByPath.TryGetValue(NormalizePath(filePath), out var existing);
 
         var info = await GetFileMetadataAsync(filePath, cancellationToken);
-        var unchanged = existing is not null && HasSameFileFingerprint(existing, info);
+        var unchanged = existing?.MatchesFileFingerprint(info.FileSize, info.LastModifiedUtc) == true;
 
         var entry = existing ?? new FileEntry
         {
@@ -251,10 +251,7 @@ public sealed class FileScannerService : IFileScannerService
             entry.IsMetadataStale = false;
             entry.MetadataMeasuredSuccessfully = false;
             // Metadata from a replaced file must not be carried forward when measurement fails.
-            entry.Duration = null;
-            entry.Width = null;
-            entry.Height = null;
-            entry.Codec = null;
+            entry.ClearProbeMetadata();
         }
         else
         {
@@ -266,10 +263,6 @@ public sealed class FileScannerService : IFileScannerService
 
         return (entry, probeResult.Outcome);
     }
-
-    private static bool HasSameFileFingerprint(FileEntry existing, FilesystemMetadata current) =>
-        existing.FileSize == current.FileSize
-        && existing.LastModifiedUtc == current.LastModifiedUtc;
 
     // Collect filesystem metadata using filesystem APIs (no shell commands).
     private Task<FilesystemMetadata> GetFileMetadataAsync(string filePath, CancellationToken cancellationToken)

@@ -170,6 +170,40 @@ public class MainWindowViewModelTests
    }
 
     [Fact]
+    public async Task SaveAsInSameFolderPreservesApprovalsUntilAnotherProjectIsOpened()
+    {
+        using var folder = new TempFolder();
+        var resolver = new PathResolver(new MediaPathAccessPolicy());
+        var recent = new RecentProjectStore(NullLogger<RecentProjectStore>.Instance,
+            Path.Combine(folder.Path, "recent.json"));
+        var service = new ProjectService(recent, NullLogger<ProjectService>.Instance,
+            new ProjectExporter(NullLogger<ProjectExporter>.Instance, resolver), resolver);
+        var first = (await service.CreateAsync("First", folder.Path)).Session!;
+        using var vm = CreateViewModel(first.Options, service, resolver);
+        var clipPath = Path.Combine(folder.Path, "clip.mp4");
+        await File.WriteAllTextAsync(clipPath, "clip");
+        resolver.AccessPolicy.ApproveFile(clipPath, first.ProjectRoot);
+        await using (var context = new ProductionContext(first.Options))
+        {
+            context.FileEntries.Add(new FileEntry { FileName = "clip.mp4", FilePath = clipPath });
+            await context.SaveChangesAsync();
+        }
+
+        var saved = await service.SaveAsAsync(Path.Combine(folder.Path, "Copy.shotlink"));
+
+        Assert.True(saved.Success, saved.Message);
+        Assert.Equal(first.ProjectId, saved.Session!.ProjectId);
+        await using (var copy = new ProductionContext(saved.Session.Options))
+        {
+            var clip = await copy.FileEntries.SingleAsync();
+            Assert.True(resolver.Resolve(clip, saved.Session.ProjectRoot).Exists);
+        }
+
+        Assert.True((await service.OpenAsync(first.ProjectPath!)).Success);
+        Assert.False(resolver.AccessPolicy.IsApproved(clipPath, first.ProjectRoot));
+    }
+
+    [Fact]
     public async Task SwitchingProjectsInSameFolderRevokesPreviousMediaApprovals()
     {
         using var folder = new TempFolder();

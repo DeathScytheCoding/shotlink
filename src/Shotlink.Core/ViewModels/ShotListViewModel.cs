@@ -21,6 +21,7 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
     private readonly PathResolver _pathResolver;
     private DbContextOptions<ProductionContext> _dbOptions = null!;
     private bool _disposed;
+    private bool _updatingShots;
 
     /// <summary>
     /// The production database options (the application's own store). Used as the fallback store
@@ -258,6 +259,9 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
 
     private void OnShotsCollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
     {
+        if (_updatingShots)
+            return;
+
         RaiseShotCountsChanged();
 
         // V1-27: every add/remove/clear of Shots re-derives FilteredShots (the list the UI binds to),
@@ -265,6 +269,21 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
         // MoveShotAsync, which moves FilteredShots in step.
         if (e.Action != System.Collections.Specialized.NotifyCollectionChangedAction.Move)
             SearchShots();
+    }
+
+    private void UpdateShots(Action update)
+    {
+        _updatingShots = true;
+        try
+        {
+            update();
+        }
+        finally
+        {
+            _updatingShots = false;
+            RaiseShotCountsChanged();
+            SearchShots();
+        }
     }
 
     /// <summary>
@@ -376,19 +395,20 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
                 shot.Status = ShotStatusCalculator.Calculate(shot.Clips.Count, shot.MinimumClipsWanted);
 
             // Rebuild the collection on the caller's context (UI thread when called from UI).
-            DisposeRows();
-            foreach (var shot in shots)
+            UpdateShots(() =>
             {
-                var linkedClips = shot.Clips
-                    .Select(sc => entryLookup.TryGetValue(sc.ClipId, out var fe)
-                        ? CreateLinkedClip(fe, projectRoot)
-                        : new LinkedClip(sc.ClipId, string.Empty))
-                    .ToList();
+                DisposeRows();
+                foreach (var shot in shots)
+                {
+                    var linkedClips = shot.Clips
+                        .Select(sc => entryLookup.TryGetValue(sc.ClipId, out var fe)
+                            ? CreateLinkedClip(fe, projectRoot)
+                            : new LinkedClip(sc.ClipId, string.Empty))
+                        .ToList();
 
-                Shots.Add(new ShotItemViewModel(shot, linkedClips, this));
-            }
-
-            SearchShots();
+                    Shots.Add(new ShotItemViewModel(shot, linkedClips, this));
+                }
+            });
             LinksChanged?.Invoke(this, EventArgs.Empty);
 
             HasShots = shots.Count > 0;
@@ -453,7 +473,6 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
         foreach (var shot in Shots)
             shot.Dispose();
         Shots.Clear();
-        FilteredShots.Clear();
     }
 
     /// <summary>
@@ -907,8 +926,11 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
             _projectService?.MarkDirty();
 
             // Append view models in CSV order (after existing shots).
-            foreach (var shot in created)
-                Shots.Add(new ShotItemViewModel(shot, Enumerable.Empty<LinkedClip>(), this));
+            UpdateShots(() =>
+            {
+                foreach (var shot in created)
+                    Shots.Add(new ShotItemViewModel(shot, Enumerable.Empty<LinkedClip>(), this));
+            });
             HasShots = true;
 
             var message = skipped > 0

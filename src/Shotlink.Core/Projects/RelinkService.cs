@@ -158,6 +158,9 @@ public sealed class RelinkService
                 continue;
 
             var info = _resolver.FileSystem.GetMetadata(target);
+            if (!entry.MatchesFileFingerprint(info.Length, info.LastWriteTimeUtc))
+                entry.ClearProbeMetadata();
+
             entry.FilePath = target;
             entry.FileSize = info.Length;
             entry.LastModifiedUtc = info.LastWriteTimeUtc;

@@ -58,6 +58,17 @@ public class FileEntry : INotifyPropertyChanged
     /// </summary>
     public DateTime LastModifiedUtc { get; set; }
 
+    internal bool MatchesFileFingerprint(long fileSize, DateTime lastModifiedUtc) =>
+        FileSize == fileSize && LastModifiedUtc == lastModifiedUtc;
+
+    internal void ClearProbeMetadata()
+    {
+        Duration = null;
+        Width = null;
+        Height = null;
+        Codec = null;
+    }
+
     /// <summary>
     /// Gets or sets an optional relative path hint used to locate this file when the
     /// absolute path is no longer valid (e.g. after a project is moved). Null means

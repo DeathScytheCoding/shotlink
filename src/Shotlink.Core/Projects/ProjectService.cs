@@ -34,12 +34,12 @@ public sealed class ProjectService : IProjectService
         }
     }
 
-    private bool TryActivate(long version, IProjectSession session)
+    private bool TryActivate(long version, IProjectSession session, bool isSaveAs = false)
     {
         lock (_transitionGate)
         {
             if (_transitionVersion != version) return false;
-            SetActive(session);
+            SetActive(session, isSaveAs);
             return true;
         }
     }
@@ -343,6 +343,8 @@ public sealed class ProjectService : IProjectService
         lock (_transitionGate)
         {
             BeginTransition();
+            if (_activeProject?.ProjectRoot is { } previousRoot)
+                _pathResolver.AccessPolicy.Clear(previousRoot);
             _activeProject = null;
             _pendingUpgrade = null;
             _isSwitching = false;
@@ -409,7 +411,7 @@ public sealed class ProjectService : IProjectService
             var session = new ProjectSession(sessionToSave.ProjectId, newPath, DisplayName(newPath), options);
 
             await _recentStore.AddAsync(session.ProjectId, session.Name, newPath);
-            if (!TryActivate(transition, session))
+            if (!TryActivate(transition, session, isSaveAs: true))
                 return IProjectResult.Fail($"The copy was saved to '{newPath}', but another project change took place before it could be opened.");
 
             var retainedBackup = _exporter.RecoveryPath;
@@ -512,8 +514,14 @@ public sealed class ProjectService : IProjectService
     /// <summary>
     /// Sets the active project without opening a store. Primarily used for recovery and tests.
     /// </summary>
-    internal void SetActive(IProjectSession session)
+    internal void SetActive(IProjectSession session, bool isSaveAs = false)
     {
+        // A same-directory Save As continues the active project using the same approval scope.
+        // Opening or creating a project always ends the previous project's approvals.
+        if (_activeProject?.ProjectRoot is { } previousRoot
+            && !(isSaveAs && MediaPathAccessPolicy.SameScope(previousRoot, session.ProjectRoot)))
+            _pathResolver.AccessPolicy.Clear(previousRoot);
+
         _activeProject = session;
         _pendingUpgrade = null;
         _isSwitching = false;

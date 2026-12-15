@@ -99,6 +99,9 @@ public sealed class MediaPathAccessPolicy
         ? string.Empty
         : TrimEndingSeparator(Path.GetFullPath(scope));
 
+    internal static bool SameScope(string? first, string? second) =>
+        PathComparer.Equals(NormalizeScope(first), NormalizeScope(second));
+
     private static StringComparer PathComparer => OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase
         : StringComparer.Ordinal;
