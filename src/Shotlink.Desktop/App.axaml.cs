@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -53,16 +54,21 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime)
+        {
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
+
         // Build the DI container with core services registered.
-        // Log output goes to the Debug provider and to a timestamped file inside a
-        // logs folder next to the executable (one file per application run).
+        // Log output goes to the Debug provider and an optional, per-user LocalApplicationData file.
         var logFilePath = Shotlink.Core.Logging.LoggingBuilderExtensions.DefaultLogFilePath();
         // Read an optional --log-level <error|warning|info> flag so the verbosity is configurable
         // at startup. Unknown/missing values fall back to the default 'info' level.
         var logLevel = Shotlink.Core.Logging.LoggingBuilderExtensions.ParseLogLevel(
             ProgramArgs.GetValue(Environment.GetCommandLineArgs(), ProgramArgs.LogLevelFlag));
         var services = new ServiceCollection();
-        services.AddLogging(builder => builder.AddDebug().AddFileLogger(logFilePath, logLevel));
+        services.AddLogging(builder => builder.SetMinimumLevel(logLevel).AddDebug().AddFileLogger(logFilePath, logLevel));
         services.AddShotlinkCore();
 
         // Register the Desktop project dialog service after the core services so the Core view
@@ -78,7 +84,6 @@ public partial class App : Application
         logger.LogInformation("Shotlink started.");
         logger.LogInformation(".NET runtime {DotNetVersion}", Environment.Version);
         logger.LogInformation("OS: {OS}", Environment.OSVersion);
-        logger.LogInformation("Log file: {LogFilePath}", logFilePath);
 
         // Do NOT initialize the database at startup. The production SQLite database is created
         // lazily (via MigrateAsync) only when a project is actually created or opened through
@@ -149,27 +154,55 @@ public partial class App : Application
             var playerCoordinator = new VideoPlayerCoordinator(
                 vm,
                 new VideoMediaResolver(Services.GetRequiredService<PathResolver>()),
-                Services.GetRequiredService<ILogger<VideoPlayerCoordinator>>());
+                Services.GetRequiredService<ILogger<VideoPlayerCoordinator>>(),
+                vm.ShowTransientStatus);
             vm.TogglePlayerHandler = () => playerCoordinator.Toggle();
 
             desktop.MainWindow = mainWindow;
-            // Dispose the view model (and its shot rows) and the player coordinator (and its native
-            // LibVLC engine) when the window closes so nothing leaks across shutdown.
-            mainWindow.Closed += (_, _) =>
+            // Keep the desktop lifetime alive until native player disposal has completed.
+            // An async Closed handler cannot delay Avalonia's last-window shutdown.
+            AsyncWindowShutdown.Attach(mainWindow, async () =>
             {
-                playerCoordinator.Close();
-                vm.Dispose();
-                // Dispose() completes Close()'s fire-and-forget dispose before re-disposing, avoiding
-                // a double-dispose race on the shared player. Await the resulting task so the process
-                // does not tear down while it is still in flight.
-                playerCoordinator.Dispose();
-                playerCoordinator.DisposeTask.Wait();
-            };
+                try
+                {
+                    playerCoordinator.Close();
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Error closing the video window.");
+                }
+
+                try
+                {
+                    vm.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Error disposing the project view model.");
+                }
+
+                try
+                {
+                    await playerCoordinator.DisposeAsync();
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Error disposing the video player during shutdown.");
+                }
+            }, logger);
             mainWindow.Show();
             // Start only after the framework initialization callback has returned. Blocking
             // here with GetResult deadlocks Avalonia's UI dispatcher while ShowDialog waits
             // for its window to be opened, leaving the whole app unresponsive.
-            Dispatcher.UIThread.Post(async () => await ShowLauncherAsync(mainWindow, vm));
+            var fileLoggingAvailable = Services.GetServices<ILoggerProvider>()
+                .OfType<FileLoggerProvider>().All(provider => provider.IsAvailable);
+            Dispatcher.UIThread.Post(async () =>
+            {
+                await ShowLauncherAsync(mainWindow, vm);
+                if (!fileLoggingAvailable)
+                    vm.ShowTransientStatus("File logging is unavailable. Check access to the local Shotlink logs folder.",
+                        StatusBarSeverity.Warning);
+            });
         }
 
         base.OnFrameworkInitializationCompleted();
@@ -236,7 +269,7 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Handles exceptions that escape the UI dispatcher. Logs the full exception
+    /// Handles exceptions that escape the UI dispatcher. Logs the exception type
     /// and shows a dialog instead of letting the application crash silently.
     /// </summary>
     private void OnDispatcherUnhandledException(object? sender, DispatcherUnhandledExceptionEventArgs e)

@@ -27,4 +27,10 @@ public sealed class ClipExportResult
 
     /// <summary>Per-shot error messages describing copies that failed.</summary>
     public IReadOnlyList<string> Errors { get; init; } = Array.Empty<string>();
+
+    /// <summary>Number of linked clips left unprocessed after the user cancelled the copy.</summary>
+    public int CancelledCount { get; init; }
+
+    /// <summary>Whether this result describes a cancelled, partial export.</summary>
+    public bool IsCancelled { get; init; }
 }

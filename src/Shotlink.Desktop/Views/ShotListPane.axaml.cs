@@ -43,6 +43,14 @@ public partial class ShotListPane : UserControl
         }
     }
 
+    // V1-07: reveal the clip's file in Explorer. The resolution and missing-file reporting live in
+    // ShotListViewModel.OpenClipFolderAsync; this only supplies the clip id.
+    private void OnOpenClipFolderClicked(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: LinkedClip clip } && DataContext is ShotListViewModel list)
+            _ = list.OpenClipFolderAsync(clip.ClipId);
+    }
+
     private void OnUnlinkPointerEntered(object? sender, RoutedEventArgs e)
     {
         var brush = FindUnlinkMark(sender as Button);

@@ -30,7 +30,6 @@
         <helpers:FileSizeToTextConverter x:Key="FileSizeText"/>
         <helpers:InverseBooleanConverter x:Key="InverseBoolToVis"/>
         <helpers:StatusToBadgeBrushConverter x:Key="StatusBadge"/>
-        <helpers:PathExistsToBooleanConverter x:Key="PathExistsToBool"/>
         <helpers:FileMissingToBrushConverter x:Key="FileMissingBrush"/>
         <helpers:StatusBarSeverityToBrushConverter x:Key="StatusBarSeverityToBrushConverter"/>
         <!-- Bug B fix: bridges the Core AppPage enum to per-TabItem IsSelected bindings. -->
@@ -142,8 +141,6 @@
                                 <ControlTheme x:DataType="projects:RecentProject" TargetType="MenuItem"
                                                BasedOn="{StaticResource {x:Type MenuItem}}">
                                     <Setter Property="Header" Value="{Binding Name}"/>
-                                    <Setter Property="IsEnabled"
-                                            Value="{Binding Path, Converter={StaticResource PathExistsToBool}}"/>
                                     <Setter Property="Command"
                                             Value="{Binding DataContext.ProjectBar.OpenRecentProjectCommand,
                                                 ElementName=RootWindow}"/>
@@ -341,64 +338,138 @@
                          Header="Shot"
                          Margin="0,0,2,0"
                          IsSelected="{Binding SelectedPage, Converter={StaticResource PageToIsSelectedConverter}, ConverterParameter=Shot}">
-                    <Grid ColumnDefinitions="*,*">
+                    <Grid RowDefinitions="*,Auto" ColumnDefinitions="*,*">
                         <!-- LEFT: shot list with header. Now in an equal-width column matching the
                              Link and Transfer pages, so the left pane is the same size and placement
                              on every page. -->
-                        <Grid Grid.Column="0" Margin="8">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="*"/>
-                            </Grid.RowDefinitions>
+                         <Grid Grid.Column="0" Margin="8">
+                             <Grid.RowDefinitions>
+                                 <RowDefinition Height="Auto"/>
+                                 <RowDefinition Height="Auto"/>
+                                 <RowDefinition Height="*"/>
+                             </Grid.RowDefinitions>
 
-                            <!-- Header: "Shots" title (top). -->
-                            <TextBlock Grid.Row="0"
-                                       Text="Shots"
-                                       FontSize="16"
-                                       FontWeight="SemiBold"
-                                       Margin="8,0,8,4"/>
+                             <!-- Header: "Shots" title (top). -->
+                             <TextBlock Grid.Row="0"
+                                        Text="Shots"
+                                        FontSize="16"
+                                        FontWeight="SemiBold"
+                                        Margin="8,0,8,4"/>
 
-                            <!-- Add / Import buttons (right, below the title). The bottom margin
-                                 is kept small so the gap to the shot list matches the Link page's
-                                 toolbar-to-pane spacing instead of looking cramped. Left and right
-                                 margins are equal so the buttons' far edge lines up with the pane rim. -->
-                            <StackPanel Grid.Row="1"
-                                        Orientation="Horizontal"
-                                        HorizontalAlignment="Right"
-                                        Spacing="8"
-                                        Margin="8,0,8,4">
-                                    <Button x:Name="AddShotButton"
-                                            Content="Add"
-                                            Padding="12,4"
-                                            Click="OnAddShotClicked"
-                                            IsEnabled="{Binding ProjectBar.IsProjectOpen}"
-                                            ToolTip.Tip="Create a new shot."/>
-                                    <DropDownButton x:Name="ImportButton"
-                                                    Content="Import"
-                                                    Padding="12,4"
-                                                    MinHeight="0"
-                                                    IsEnabled="{Binding ProjectBar.IsProjectOpen}"
-                                                    ToolTip.Tip="Import shots from a file.">
-                                        <DropDownButton.Flyout>
-                                            <MenuFlyout>
-                                                <MenuItem x:Name="ImportCsvMenuItem" Header="CSV…" Click="OnImportCsvClicked"/>
-                                            </MenuFlyout>
-                                        </DropDownButton.Flyout>
-                                    </DropDownButton>
-                            </StackPanel>
+                             <!-- Search toolbar row: "Search shots…" TextBox bound two-way to the shared
+                                  ShotList view model. Typing rebuilds FilteredShots in place. -->
+                             <StackPanel Grid.Row="1"
+                             Orientation="Horizontal"
+                             DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}">
+                             <TextBox Margin="8,0,0,6"
+                                     Width="180"
+                                     PlaceholderText="Search shots…"
+                                     Text="{Binding SearchQuery, Mode=TwoWay}"/>
+                             <!-- Status filter dropdown (V1-03). -->
+                             <DropDownButton Margin="8,0,8,6"
+                                             Padding="8,4"
+                                             MinHeight="0"
+                                             ToolTip.Tip="Filter shots by status. Multiple selections AND together.">
+                                 <DropDownButton.Content>
+                                     <TextBlock Text="Filter"
+                                                VerticalAlignment="Center"/>
+                                 </DropDownButton.Content>
+                                 <DropDownButton.Flyout>
+                                     <MenuFlyout>
+                                         <MenuItem ToggleType="CheckBox"
+                                                   IsChecked="{Binding ShowMissing, Mode=TwoWay}">
+                                             <MenuItem.Header>
+                                                 <Border CornerRadius="9"
+                                                         Padding="10,4"
+                                                         VerticalAlignment="Center"
+                                                         Background="#FFDC2626">
+                                                     <TextBlock Text="Missing"
+                                                                Foreground="White"
+                                                                HorizontalAlignment="Center"
+                                                                VerticalAlignment="Center"
+                                                                FontSize="11"/>
+                                                 </Border>
+                                             </MenuItem.Header>
+                                         </MenuItem>
+                                         <MenuItem ToggleType="CheckBox"
+                                                   IsChecked="{Binding ShowIncomplete, Mode=TwoWay}">
+                                             <MenuItem.Header>
+                                                 <Border CornerRadius="9"
+                                                         Padding="10,4"
+                                                         VerticalAlignment="Center"
+                                                         Background="#FFD97706">
+                                                     <TextBlock Text="Incomplete"
+                                                                Foreground="White"
+                                                                HorizontalAlignment="Center"
+                                                                VerticalAlignment="Center"
+                                                                FontSize="11"/>
+                                                 </Border>
+                                             </MenuItem.Header>
+                                         </MenuItem>
+                                         <MenuItem ToggleType="CheckBox"
+                                                   IsChecked="{Binding ShowComplete, Mode=TwoWay}">
+                                             <MenuItem.Header>
+                                                 <Border CornerRadius="9"
+                                                         Padding="10,4"
+                                                         VerticalAlignment="Center"
+                                                         Background="#FF16A34A">
+                                                     <TextBlock Text="Complete"
+                                                                Foreground="White"
+                                                                HorizontalAlignment="Center"
+                                                                VerticalAlignment="Center"
+                                                                FontSize="11"/>
+                                                 </Border>
+                                             </MenuItem.Header>
+                                         </MenuItem>
+<Separator/>
+<MenuItem Header="Has missing media" ToggleType="CheckBox"
+          IsChecked="{Binding ShowMissingMedia, Mode=TwoWay}"/>
+                                     </MenuFlyout>
+                                 </DropDownButton.Flyout>
+                             </DropDownButton>
+                             </StackPanel>
 
-                            <!-- Shared shot list (bound to the same ShotList view model). -->
-                            <views:ShotListPane Grid.Row="2"
-                                                Margin="0,4,0,0"
-                                                DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}"/>
-                        </Grid>
-
-                        <!-- RIGHT: selection-driven shot editor, in an equal-width column so it
-                             matches the other pages' right pane. Margin="8" mirrors the left pane. -->
+                             <!-- Shared shot list (bound to the same ShotList view model). -->
+                             <views:ShotListPane Grid.Row="2"
+                                                 Margin="0,4,0,0"
+                                                 DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}"/>
+                         </Grid>
+                         <!-- RIGHT: selection-driven shot editor, in an equal-width column so it
+                              matches the other pages' right pane. Margin="8" mirrors the left pane. -->
                         <views:ShotEditorPane Grid.Column="1"
                                               Margin="8"
                                               DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}"/>
+
+                        <!-- Bottom toolbar (Part 3): moved Add/Import buttons (left-aligned, under the left pane). -->
+                        <StackPanel Grid.Row="1" Grid.ColumnSpan="2"
+                                     Orientation="Horizontal" HorizontalAlignment="Left"
+                                     Spacing="8" Margin="8">
+                            <Button x:Name="AddShotButton"
+                                    Content="Add"
+                                    Padding="12,4"
+                                    Click="OnAddShotClicked"
+                                    IsEnabled="{Binding ProjectBar.IsProjectOpen}"
+                                    ToolTip.Tip="Create a new shot."/>
+                            <DropDownButton x:Name="ImportButton"
+                                    Content="Import"
+                                    Padding="12,4"
+                                    MinHeight="0"
+                                    IsEnabled="{Binding ProjectBar.IsProjectOpen}"
+                                    ToolTip.Tip="Import shots from a file.">
+                                <DropDownButton.Flyout>
+                                    <MenuFlyout>
+                                        <MenuItem x:Name="ImportCsvMenuItem" Header="CSV…" Click="OnImportCsvClicked"/>
+                                        <MenuItem x:Name="CancelCsvImportMenuItem" Header="Cancel CSV import"
+                                                  IsEnabled="False" Click="OnCancelCsvImportClicked"/>
+                                    </MenuFlyout>
+                                </DropDownButton.Flyout>
+                            </DropDownButton>
+                            <Button Content="Delete"
+                                    Padding="12,4"
+                                    IsEnabled="{Binding CanEditShot}"
+                                    Command="{Binding DeleteShotCommand}"
+                                    ToolTip.Tip="Delete the selected shot (its media files are not deleted)."/>
+                        </StackPanel>
                     </Grid>
                 </TabItem>
 
@@ -414,7 +485,7 @@
                           bindings, x:DataType, and code-behind handlers (OnAddVideoFilesClicked,
                           OnRefreshMetadataClicked, OnAddShotClicked, OnEditShotClicked,
                           OnUnlinkClipClicked) are unchanged. -->
-                   <Grid ColumnDefinitions="*,Auto,*">
+                   <Grid RowDefinitions="*,Auto" ColumnDefinitions="*,Auto,*">
 
                        <!-- LEFT pane: Folder browser / scanned files. The symmetric margin keeps the
                              pane inset from the window edge; the dedicated Link Clip column provides
@@ -422,26 +493,32 @@
                       <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto,*" Margin="8">
                          <TextBlock Grid.Row="0" Text="Media Files" FontSize="16" FontWeight="SemiBold" Margin="8,0,8,4"/>
 
-                         <StackPanel Grid.Row="1"
-                                      Orientation="Horizontal"
-                                      HorizontalAlignment="Right"
-                                      Spacing="8"
-                                      Margin="8,0,8,4">
-                             <Button Content="Add Video Files…"
-                                     Padding="12,4"
-                                     Click="OnAddVideoFilesClicked"
-                                     IsEnabled="{Binding ProjectBar.IsProjectOpen}"/>
-                             <Button Content="Refresh"
-                                     Padding="12,4"
-                                     ToolTip.Tip="Re-read media metadata for files already in this project."
-                                     Click="OnRefreshMetadataClicked"
-                                     IsEnabled="{Binding ProjectBar.IsProjectOpen}"/>
+                         <!-- Media search + linked/unlinked filter (V1-30). ANDs together. -->
+                         <StackPanel Grid.Row="1" Orientation="Horizontal"
+                                     DataContext="{Binding DataContext.FolderBrowser, ElementName=RootWindow}">
+                             <TextBox Margin="8,0,0,6" Width="180"
+                                      PlaceholderText="Search media…"
+                                      Text="{Binding MediaSearchQuery, Mode=TwoWay}"/>
+                             <DropDownButton Margin="8,0,8,6" Padding="8,4" MinHeight="0"
+                                             ToolTip.Tip="Filter media by link state. With neither or both checked, all files show.">
+                                 <DropDownButton.Content>
+                                     <TextBlock Text="Filter" VerticalAlignment="Center"/>
+                                 </DropDownButton.Content>
+                                 <DropDownButton.Flyout>
+                                     <MenuFlyout>
+                                         <MenuItem Header="Linked" ToggleType="CheckBox"
+                                                   IsChecked="{Binding ShowLinked, Mode=TwoWay}"/>
+                                         <MenuItem Header="Unlinked" ToggleType="CheckBox"
+                                                   IsChecked="{Binding ShowUnlinked, Mode=TwoWay}"/>
+                                     </MenuFlyout>
+                                 </DropDownButton.Flyout>
+                             </DropDownButton>
                          </StackPanel>
 
-                         <!-- Scanned files list -->
+                     <!-- Scanned files list -->
                          <desktopcontrols:GlassCard Grid.Row="2" Margin="0,4,0,0">
                              <Panel>
-                                 <ListBox ItemsSource="{Binding FolderBrowser.ScannedFiles}"
+                                 <ListBox ItemsSource="{Binding FolderBrowser.FilteredFiles}"
                                           SelectedItem="{Binding FolderBrowser.SelectedFile, Mode=TwoWay}">
                                      <ListBox.Styles>
                                          <Style Selector="ListBoxItem">
@@ -450,8 +527,20 @@
                                      </ListBox.Styles>
                                      <ListBox.ItemTemplate>
                                          <DataTemplate x:DataType="entities:FileEntry">
-                                             <Grid ColumnDefinitions="*,Auto,Auto,Auto">
-                                                 <Grid Grid.Column="0" ColumnDefinitions="*,Auto" Margin="0,0,12,0">
+                                             <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
+                                                 <!-- Linked indicator (V1-29): dot + text so it is not color-only. -->
+                                                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4"
+                                                             Margin="0,0,10,0" VerticalAlignment="Center">
+                                                     <Ellipse Width="10" Height="10" Fill="#FF16A34A"
+                                                              IsVisible="{Binding IsLinked}"/>
+                                                     <Ellipse Width="10" Height="10" Fill="#FF9CA3AF"
+                                                              IsVisible="{Binding !IsLinked}"/>
+                                                     <TextBlock Text="Linked" FontSize="10" Foreground="#FF16A34A"
+                                                                IsVisible="{Binding IsLinked}"/>
+                                                     <TextBlock Text="Unlinked" FontSize="10" Opacity="0.6"
+                                                                IsVisible="{Binding !IsLinked}"/>
+                                                 </StackPanel>
+                                                 <Grid Grid.Column="1" ColumnDefinitions="*,Auto,Auto,Auto,Auto" Margin="0,0,12,0">
                                                      <TextBlock Grid.Column="0"
                                                                 Text="{Binding FileName}"
                                                                 Foreground="{Binding IsUnavailable, Converter={StaticResource FileMissingBrush}}"
@@ -463,17 +552,39 @@
                                                                 FontSize="11"
                                                                 Margin="8,0,0,0"
                                                                 VerticalAlignment="Center"
-                                                                IsVisible="{Binding IsUnavailable}"/>
+                                                                IsVisible="{Binding IsActuallyMissing}"/>
+                                                     <TextBlock Text="Folder approval required"
+                                                                Grid.Column="2"
+                                                                Foreground="#D97706"
+                                                                FontSize="11"
+                                                                Margin="8,0,0,0"
+                                                                VerticalAlignment="Center"
+                                                                IsVisible="{Binding IsAccessBlocked}"/>
+                                                     <TextBlock Text="Multiple files match"
+                                                                Grid.Column="3"
+                                                                Foreground="#D97706"
+                                                                FontSize="11"
+                                                                Margin="8,0,0,0"
+                                                                VerticalAlignment="Center"
+                                                                IsVisible="{Binding IsAmbiguous}"/>
+                                                    <TextBlock Text="Previous metadata"
+                                                                Grid.Column="4"
+                                                                Foreground="#FFD97706"
+                                                                FontSize="11"
+                                                                Margin="8,0,0,0"
+                                                                VerticalAlignment="Center"
+                                                                IsVisible="{Binding IsMetadataStale}"
+                                                                ToolTip.Tip="FFprobe could not refresh this unchanged file; the earlier values are shown."/>
                                                  </Grid>
-                                                 <TextBlock Grid.Column="1"
+                                                 <TextBlock Grid.Column="2"
                                                             Text="{Binding Duration, Converter={StaticResource DurationText}}"
                                                             Opacity="0.75"
                                                             Margin="0,0,12,0"/>
-                                                 <TextBlock Grid.Column="2"
+                                                 <TextBlock Grid.Column="3"
                                                             Text="{Binding ., Converter={StaticResource ResolutionText}}"
                                                             Opacity="0.75"
                                                             Margin="0,0,12,0"/>
-                                                 <TextBlock Grid.Column="3"
+                                                 <TextBlock Grid.Column="4"
                                                             Text="{Binding FileSize, Converter={StaticResource FileSizeText}}"
                                                             Opacity="0.75"/>
                                              </Grid>
@@ -489,6 +600,11 @@
                                             Opacity="0.6"
                                             TextAlignment="Center"
                                             TextWrapping="Wrap"/>
+                                 <TextBlock Text="No media files found."
+                                            IsVisible="{Binding FolderBrowser.HasFilesAndNoMatches}"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            Opacity="0.6"/>
                              </Panel>
                          </desktopcontrols:GlassCard>
 
@@ -500,87 +616,85 @@
                     <Grid Grid.Column="2" ColumnDefinitions="*" RowDefinitions="Auto,Auto,*" Margin="8">
                        <TextBlock Grid.Row="0" Text="Shots" FontSize="16" FontWeight="SemiBold" Margin="8,0,8,4"/>
 
-                       <!-- Add / Edit Shot toolbar (right-aligned) -->
-                       <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="8,0,8,4">
-                           <Button Content="+ Add Shot" Padding="12,4" Click="OnAddShotClicked"
-                                   IsEnabled="{Binding ProjectBar.IsProjectOpen}"/>
-                           <Button Content="Edit Shot" Padding="12,4" IsEnabled="{Binding CanEditShot}" Click="OnEditShotClicked"/>
+                       <!-- Search toolbar row: "Search shots…" TextBox bound two-way to the shared
+                            ShotList view model. Typing rebuilds FilteredShots in place. -->
+                       <StackPanel Grid.Row="1"
+                                 Orientation="Horizontal"
+                                 DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}">
+                       <TextBox Margin="8,0,0,6"
+                                Width="180"
+                                PlaceholderText="Search shots…"
+                                Text="{Binding SearchQuery, Mode=TwoWay}"/>
+                       <!-- Status filter dropdown (V1-03). -->
+                       <DropDownButton Margin="8,0,8,6"
+                                       Padding="8,4"
+                                       MinHeight="0"
+                                       ToolTip.Tip="Filter shots by status. Multiple selections AND together.">
+                           <DropDownButton.Content>
+                               <TextBlock Text="Filter"
+                                          VerticalAlignment="Center"/>
+                           </DropDownButton.Content>
+                           <DropDownButton.Flyout>
+                               <MenuFlyout>
+                                   <MenuItem ToggleType="CheckBox"
+                                             IsChecked="{Binding ShowMissing, Mode=TwoWay}">
+                                       <MenuItem.Header>
+                                           <Border CornerRadius="9"
+                                                   Padding="10,4"
+                                                   VerticalAlignment="Center"
+                                                   Background="#FFDC2626">
+                                               <TextBlock Text="Missing"
+                                                          Foreground="White"
+                                                          HorizontalAlignment="Center"
+                                                          VerticalAlignment="Center"
+                                                          FontSize="11"/>
+                                           </Border>
+                                       </MenuItem.Header>
+                                   </MenuItem>
+                                   <MenuItem ToggleType="CheckBox"
+                                             IsChecked="{Binding ShowIncomplete, Mode=TwoWay}">
+                                       <MenuItem.Header>
+                                           <Border CornerRadius="9"
+                                                   Padding="10,4"
+                                                   VerticalAlignment="Center"
+                                                   Background="#FFD97706">
+                                               <TextBlock Text="Incomplete"
+                                                          Foreground="White"
+                                                          HorizontalAlignment="Center"
+                                                          VerticalAlignment="Center"
+                                                          FontSize="11"/>
+                                           </Border>
+                                       </MenuItem.Header>
+                                   </MenuItem>
+                                   <MenuItem ToggleType="CheckBox"
+                                             IsChecked="{Binding ShowComplete, Mode=TwoWay}">
+                                       <MenuItem.Header>
+                                           <Border CornerRadius="9"
+                                                   Padding="10,4"
+                                                   VerticalAlignment="Center"
+                                                   Background="#FF16A34A">
+                                               <TextBlock Text="Complete"
+                                                          Foreground="White"
+                                                          HorizontalAlignment="Center"
+                                                          VerticalAlignment="Center"
+                                                          FontSize="11"/>
+                                           </Border>
+                                       </MenuItem.Header>
+                                   </MenuItem>
+<Separator/>
+<MenuItem Header="Has missing media" ToggleType="CheckBox"
+          IsChecked="{Binding ShowMissingMedia, Mode=TwoWay}"/>
+                               </MenuFlyout>
+                           </DropDownButton.Flyout>
+                       </DropDownButton>
                        </StackPanel>
 
-                       <!-- Shot list -->
-                       <desktopcontrols:GlassCard Grid.Row="2">
-                           <Panel>
-                               <ListBox ItemsSource="{Binding ShotList.Shots}"
-                                        SelectedItem="{Binding ShotList.SelectedShot, Mode=TwoWay}">
-                                   <ListBox.Styles>
-                                       <Style Selector="ListBoxItem">
-                                           <Setter Property="Padding" Value="8,6"/>
-                                       </Style>
-                                   </ListBox.Styles>
-                                   <ListBox.ItemTemplate>
-                                       <DataTemplate x:DataType="vm:ShotItemViewModel">
-                                           <StackPanel Spacing="4">
-                                               <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
-                                               <TextBlock Text="{Binding Notes}"
-                                                          FontSize="12"
-                                                          Opacity="0.75"
-                                                          TextWrapping="Wrap"
-                                                          IsVisible="{Binding HasNotes}"/>
-                                               <StackPanel Orientation="Horizontal" Spacing="8">
-                                                   <Border CornerRadius="9" Padding="6,2"
-                                                           Background="{Binding Status, Converter={StaticResource StatusBadge}}"
-                                                           VerticalAlignment="Center">
-                                                       <TextBlock Text="{Binding Status}" FontSize="10" Foreground="White" HorizontalAlignment="Center"/>
-                                                   </Border>
-                                                   <TextBlock Text="{Binding ClipCount, StringFormat='{}{0} clip(s)'}" Opacity="0.7" VerticalAlignment="Center"/>
-                                                   <TextBlock Text="{Binding MinimumClipsWanted, StringFormat='Min {}{0}'}"
-                                                              FontSize="11" Opacity="0.75" VerticalAlignment="Center"
-                                                              IsVisible="{Binding HasMinimum}"/>
-                                               </StackPanel>
-
-                                               <!-- Linked clips with per-clip unlink -->
-                                               <ItemsControl ItemsSource="{Binding LinkedClips}">
-                                                   <ItemsControl.ItemTemplate>
-                                                       <DataTemplate x:DataType="vm:LinkedClip">
-                                                           <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2">
-                                                               <TextBlock Text="{Binding FileName}" Opacity="0.9" VerticalAlignment="Center"/>
-                                                               <Button Classes="Unlink" Padding="0" Width="24" Height="24"
-                                                                       VerticalAlignment="Center"
-                                                                       ToolTip.Tip="Unlink this clip from the shot"
-                                                                       Click="OnUnlinkClipClicked"
-                                                                       PointerEntered="OnUnlinkPointerEntered"
-                                                                       PointerExited="OnUnlinkPointerExited">
-                                                                   <Button.Content>
-                                                                       <Path x:Name="UnlinkMark" Stretch="Uniform"
-                                                                             Width="12" Height="12"
-                                                                             Stroke="White"
-                                                                             StrokeThickness="1.5">
-                                                                           <Path.Data>
-                                                                               <GeometryGroup>
-                                                                                   <LineGeometry StartPoint="2,2" EndPoint="10,10"/>
-                                                                                   <LineGeometry StartPoint="10,2" EndPoint="2,10"/>
-                                                                               </GeometryGroup>
-                                                                           </Path.Data>
-                                                                       </Path>
-                                                                   </Button.Content>
-                                                               </Button>
-                                                           </StackPanel>
-                                                       </DataTemplate>
-                                                   </ItemsControl.ItemTemplate>
-                                               </ItemsControl>
-                                           </StackPanel>
-                                       </DataTemplate>
-                                   </ListBox.ItemTemplate>
-                               </ListBox>
-
-                               <!-- Empty state: no shots -->
-                               <TextBlock Text="No shots yet."
-                                          IsVisible="{Binding ShotList.HasShots, Converter={StaticResource InverseBoolToVis}}"
-                                          HorizontalAlignment="Center"
-                                          VerticalAlignment="Center"
-                                          Opacity="0.6"/>
-                           </Panel>
-                       </desktopcontrols:GlassCard>
+                       <!-- Shared shot list (Part 0). Replaces the inline ListBox copy so all three
+                            pages render exactly one item template; the pane carries its own empty
+                            state and per-clip unlink handler. The ShowLinkedClips flag keeps linked
+                            clips visible only on this page. -->
+                       <views:ShotListPane Grid.Row="2"
+                           DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}"/>
                    </Grid>
 
                    <!-- Link Clip button, in its own dedicated column between the two panes. It sizes
@@ -596,6 +710,54 @@
                           IsEnabled="{Binding CanLinkClip}"
                           Command="{Binding LinkClipCommand}"
                           ToolTip.Tip="Select a media file on the left and a shot on the right, then press this button to link them."/>
+
+                   <!-- Bottom toolbar (Part 3): media buttons left-aligned under the left pane,
+                        shot buttons right-aligned under the right pane. -->
+                   <StackPanel Grid.Row="1" Grid.Column="0"
+                               Orientation="Horizontal"
+                               HorizontalAlignment="Left"
+                               Spacing="8"
+                               Margin="8">
+                       <Button Content="Add Video Files…"
+                               Padding="12,4"
+                               Click="OnAddVideoFilesClicked"
+                               IsEnabled="{Binding ProjectBar.IsProjectOpen}"/>
+                       <Button Content="Refresh"
+                               Padding="12,4"
+                               ToolTip.Tip="Re-read media metadata for files already in this project."
+                               Click="OnRefreshMetadataClicked"
+                               IsEnabled="{Binding ProjectBar.IsProjectOpen}"/>
+                       <Button Content="Relink Missing…"
+                               Padding="12,4"
+                               ToolTip.Tip="Pick a folder to search for media files that have moved; preview matches before anything changes."
+                               Click="OnRelinkMissingMediaClicked"
+                               IsEnabled="{Binding ProjectBar.IsProjectOpen}"/>
+                       <Button Content="Remove"
+                               Padding="12,4"
+                               ToolTip.Tip="Remove the selected media file from the project (the file on disk is not deleted)."
+                               Command="{Binding RemoveSelectedMediaCommand}"
+                               IsEnabled="{Binding FolderBrowser.SelectedFile, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+                   </StackPanel>
+
+                   <StackPanel Grid.Row="1" Grid.Column="2"
+                               Orientation="Horizontal"
+                               HorizontalAlignment="Right"
+                               Spacing="8"
+                               Margin="8">
+                       <Button Content="+ Add Shot"
+                               Padding="12,4"
+                               Click="OnAddShotClicked"
+                               IsEnabled="{Binding ProjectBar.IsProjectOpen}"/>
+                       <Button Content="Edit Shot"
+                               Padding="12,4"
+                               IsEnabled="{Binding CanEditShot}"
+                               Click="OnEditShotClicked"/>
+                       <Button Content="Delete Shot"
+                               Padding="12,4"
+                               IsEnabled="{Binding CanEditShot}"
+                               ToolTip.Tip="Delete the selected shot (its media files are not deleted)."
+                               Command="{Binding DeleteShotCommand}"/>
+                   </StackPanel>
                </Grid>
            </TabItem>
 
@@ -609,15 +771,89 @@
                     shot list (same pane as the Shot page), right = clips linked to the
                     selected shot. Selecting a shot in either page updates the same selection, so
                     the right pane reflects the current selection. -->
-              <Grid ColumnDefinitions="*,*">
+              <Grid RowDefinitions="*,Auto" ColumnDefinitions="*,*">
 
                   <!-- LEFT: shared shot list with its own "Shots" title and no toolbar. The
                        8px margin matches the other pages so the pane sits flush with the same
                        inset. The ShotListPane has no top offset, so its top edge lines up with
                        the right pane's TransferClipsPane. -->
-                  <Grid ColumnDefinitions="*" RowDefinitions="Auto,*" Margin="8">
+                  <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto,*" Margin="8">
                       <TextBlock Grid.Row="0" Text="Shots" FontSize="16" FontWeight="SemiBold" Margin="8,0,8,4"/>
-                      <views:ShotListPane Grid.Row="1"
+
+                      <!-- Search toolbar row: "Search shots…" TextBox bound two-way to the shared
+                            ShotList view model. Typing rebuilds FilteredShots in place. -->
+                      <StackPanel Grid.Row="1"
+                               Orientation="Horizontal"
+                               DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}">
+                      <TextBox Margin="8,0,0,6"
+                               Width="180"
+                               PlaceholderText="Search shots…"
+                               Text="{Binding SearchQuery, Mode=TwoWay}"/>
+                      <!-- Status filter dropdown (V1-03). -->
+                      <DropDownButton Margin="8,0,8,6"
+                                      Padding="8,4"
+                                      MinHeight="0"
+                                      ToolTip.Tip="Filter shots by status. Multiple selections AND together.">
+                          <DropDownButton.Content>
+                              <TextBlock Text="Filter"
+                                         VerticalAlignment="Center"/>
+                          </DropDownButton.Content>
+                          <DropDownButton.Flyout>
+                              <MenuFlyout>
+                                  <MenuItem ToggleType="CheckBox"
+                                            IsChecked="{Binding ShowMissing, Mode=TwoWay}">
+                                      <MenuItem.Header>
+                                          <Border CornerRadius="9"
+                                                  Padding="10,4"
+                                                  VerticalAlignment="Center"
+                                                  Background="#FFDC2626">
+                                              <TextBlock Text="Missing"
+                                                         Foreground="White"
+                                                         HorizontalAlignment="Center"
+                                                         VerticalAlignment="Center"
+                                                         FontSize="11"/>
+                                          </Border>
+                                      </MenuItem.Header>
+                                  </MenuItem>
+                                  <MenuItem ToggleType="CheckBox"
+                                            IsChecked="{Binding ShowIncomplete, Mode=TwoWay}">
+                                      <MenuItem.Header>
+                                          <Border CornerRadius="9"
+                                                  Padding="10,4"
+                                                  VerticalAlignment="Center"
+                                                  Background="#FFD97706">
+                                              <TextBlock Text="Incomplete"
+                                                         Foreground="White"
+                                                         HorizontalAlignment="Center"
+                                                         VerticalAlignment="Center"
+                                                         FontSize="11"/>
+                                          </Border>
+                                      </MenuItem.Header>
+                                  </MenuItem>
+                                  <MenuItem ToggleType="CheckBox"
+                                            IsChecked="{Binding ShowComplete, Mode=TwoWay}">
+                                      <MenuItem.Header>
+                                          <Border CornerRadius="9"
+                                                  Padding="10,4"
+                                                  VerticalAlignment="Center"
+                                                  Background="#FF16A34A">
+                                              <TextBlock Text="Complete"
+                                                         Foreground="White"
+                                                         HorizontalAlignment="Center"
+                                                         VerticalAlignment="Center"
+                                                         FontSize="11"/>
+                                          </Border>
+                                      </MenuItem.Header>
+                                  </MenuItem>
+<Separator/>
+<MenuItem Header="Has missing media" ToggleType="CheckBox"
+          IsChecked="{Binding ShowMissingMedia, Mode=TwoWay}"/>
+                              </MenuFlyout>
+                          </DropDownButton.Flyout>
+                      </DropDownButton>
+                      </StackPanel>
+
+                      <views:ShotListPane Grid.Row="2"
                           DataContext="{Binding DataContext.ShotList, ElementName=RootWindow}"/>
                   </Grid>
 
@@ -628,43 +864,94 @@
                        invisible and fades in when the Transfer tab is selected (the tab content
                        is not realized at window load, so a window-load fade-in would leave it
                        stuck invisible). -->
-                  <Grid Grid.Column="1" ColumnDefinitions="*" RowDefinitions="Auto,Auto,*" Margin="8">
+                  <Grid Grid.Column="1" ColumnDefinitions="*" RowDefinitions="Auto,*" Margin="8">
                       <TextBlock Grid.Row="0" Text="Clips" FontSize="16" FontWeight="SemiBold"
                                  HorizontalAlignment="Right" Margin="8,0,8,4"/>
-                      <StackPanel Grid.Row="1"
-                                  Orientation="Horizontal"
-                                  HorizontalAlignment="Right"
-                                  Spacing="8"
-                                  Margin="8,0,8,4">
-                          <!-- Export actions are condensed into a single Export dropdown button.
-                               Copy to Folders stays a separate, standalone button in the same
-                               toolbar. -->
-                          <DropDownButton x:Name="ExportBtn"
-                                          Content="Export"
-                                          Padding="12,4"
-                                          MinHeight="0"
-                                          IsEnabled="{Binding ProjectBar.IsProjectOpen}"
-                                          ToolTip.Tip="Export the project's shots.">
-                              <DropDownButton.Flyout>
-                                  <MenuFlyout>
-                                      <MenuItem Header="Export to Shotlink Bin Manifest (.json)"
-                                                Click="OnExportShotlinkBinClicked"/>
-                                      <Separator/>
-                                      <MenuItem Header="Export to XML" IsEnabled="False"/>
-                                      <MenuItem Header="Export to AAF" IsEnabled="False"/>
-                                      <MenuItem Header="Export to EDL" IsEnabled="False"/>
-                                      <MenuItem Header="Resolve Bins (.drb)" IsEnabled="False"/>
-                                  </MenuFlyout>
-                              </DropDownButton.Flyout>
-                          </DropDownButton>
-                          <Button x:Name="CopyToFoldersBtn" Content="Copy to Folders" Padding="12,4"
-                                  ToolTip.Tip="Copy linked clips into folders, one per shot."
-                                  Command="{Binding CopyToFoldersCommand}"/>
-                      </StackPanel>
-                      <views:TransferClipsPane x:Name="TransferClipsPane" Grid.Row="2"
+                      <views:TransferClipsPane x:Name="TransferClipsPane" Grid.Row="1"
                           Opacity="0"
                           DataContext="{Binding DataContext.TransferPane, ElementName=RootWindow}"/>
                   </Grid>
+
+                  <!-- Bottom toolbar (Part 3): moved Export + Copy to Folders here (right-aligned). -->
+                  <StackPanel Grid.Row="1" Grid.ColumnSpan="2"
+                              Orientation="Horizontal"
+                              HorizontalAlignment="Right"
+                              Spacing="8"
+                              Margin="8">
+                      <DropDownButton x:Name="ExportBtn"
+                                      Content="Export"
+                                      Padding="12,4"
+                                      MinHeight="0"
+                                      IsEnabled="{Binding ProjectBar.IsProjectOpen}"
+                                      ToolTip.Tip="Export the project's shots.">
+                          <DropDownButton.Flyout>
+                              <MenuFlyout>
+                                  <MenuItem Header="Export to Shotlink Bin Manifest (.json)"
+                                            Click="OnExportShotlinkBinClicked"/>
+                                  <Separator/>
+                                  <MenuItem Header="Export to XML (not in v1.0)" IsEnabled="False"/>
+                                  <MenuItem Header="Export to AAF (not in v1.0)" IsEnabled="False"/>
+                                  <MenuItem Header="Export to EDL (not in v1.0)" IsEnabled="False"/>
+                              </MenuFlyout>
+                          </DropDownButton.Flyout>
+                      </DropDownButton>
+                      <Button x:Name="CopyToFoldersBtn" Content="Copy to Folders" Padding="12,4"
+                              ToolTip.Tip="Copy linked clips into folders, one per shot."
+                              Command="{Binding CopyToFoldersCommand}"/>
+                  </StackPanel>
+              </Grid>
+          </TabItem>
+          <!-- Media browser tab (V1-32): browse any folder, preview a file in the shared player
+               (View > Player), and add it to the project's media. Files already in the project are
+               badged and cannot be added twice. -->
+          <TabItem x:Name="MediaNavItem"
+                   Header="Media"
+                   IsSelected="{Binding SelectedPage, Converter={StaticResource PageToIsSelectedConverter}, ConverterParameter=Media}">
+              <Grid RowDefinitions="Auto,*,Auto" Margin="8">
+                  <StackPanel Orientation="Horizontal" Spacing="8" Margin="8,0,8,6"
+                              DataContext="{Binding DataContext.MediaBrowser, ElementName=RootWindow}">
+                      <TextBlock Text="Media Browser" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                      <Button Content="Browse…" Padding="12,4" Click="OnMediaBrowseClicked"/>
+                      <Button Content="Up" Padding="12,4" Click="OnMediaUpClicked" IsEnabled="{Binding CanGoUp}"/>
+                      <TextBlock Text="{Binding CurrentFolder}" VerticalAlignment="Center" Opacity="0.75"
+                                 TextTrimming="CharacterEllipsis"/>
+                  </StackPanel>
+
+                  <desktopcontrols:GlassCard Grid.Row="1" Margin="0,4,0,0">
+                      <Panel DataContext="{Binding DataContext.MediaBrowser, ElementName=RootWindow}">
+                          <ListBox x:Name="MediaBrowserList"
+                                   ItemsSource="{Binding Items}"
+                                   SelectedItem="{Binding SelectedItem, Mode=TwoWay}"
+                                   DoubleTapped="OnMediaItemDoubleTapped">
+                              <ListBox.ItemTemplate>
+                                  <DataTemplate x:DataType="vm:MediaBrowserItem">
+                                      <Grid ColumnDefinitions="Auto,*,Auto,Auto" Margin="0,2">
+                                          <TextBlock Grid.Column="0" Text="📁" IsVisible="{Binding IsFolder}" Margin="0,0,8,0"/>
+                                          <TextBlock Grid.Column="0" Text="🎞" IsVisible="{Binding IsFile}" Margin="0,0,8,0"/>
+                                          <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis"
+                                                     FontWeight="SemiBold"/>
+                                          <TextBlock Grid.Column="2" Text="In project" FontSize="11" Foreground="#FF16A34A"
+                                                     Margin="8,0" VerticalAlignment="Center"
+                                                     IsVisible="{Binding InProject}"/>
+                                          <TextBlock Grid.Column="3" Text="{Binding SizeBytes, Converter={StaticResource FileSizeText}}"
+                                                     Opacity="0.75" IsVisible="{Binding IsFile}"/>
+                                      </Grid>
+                                  </DataTemplate>
+                              </ListBox.ItemTemplate>
+                          </ListBox>
+                          <TextBlock Text="Click “Browse…” to choose a folder.&#10;Double-click a folder to open it; select a video to preview it in the player."
+                                     IsVisible="{Binding !HasFolder}"
+                                     HorizontalAlignment="Center" VerticalAlignment="Center"
+                                     Opacity="0.6" TextAlignment="Center"/>
+                      </Panel>
+                  </desktopcontrols:GlassCard>
+
+                  <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="8">
+                      <Button Content="Add to Project" Padding="12,4"
+                              ToolTip.Tip="Add the selected video to this project's media. Files already in the project are not added twice."
+                              Command="{Binding AddSelectedBrowserFileCommand}"
+                              IsEnabled="{Binding MediaBrowser.CanAddSelected}"/>
+                  </StackPanel>
               </Grid>
           </TabItem>
        </TabControl>

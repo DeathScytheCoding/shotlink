@@ -12,13 +12,13 @@ public class ShotlinkProjectManifest
 {
     /// <summary>
     /// The current project-file format version. Incremented when the on-disk layout changes in a
-    /// way that requires a migration on open.
+    /// way that requires a migration on open; a lower version on disk triggers the older-project
+    /// upgrade prompt. History: 1 = baseline; 2 = <c>Shot.Order</c> (migration 005).
     /// </summary>
-    public const int CurrentFormatVersion = 1;
+    public const int CurrentFormatVersion = 2;
 
     /// <summary>
-    /// Gets or sets the project's unique identifier. Must match the owning <see cref="Shot"/>'s
-    /// <see cref="Shot.Id"/> so the manifest is unambiguously tied to a single project.
+    /// Gets or sets the persistent project identifier used across sessions and exports.
     /// </summary>
     public Guid ProjectId { get; set; }
 

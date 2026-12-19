@@ -16,15 +16,17 @@ namespace Shotlink.Core.Projects.Export;
 /// structure and clip metadata by path, with no timeline and no embedded media. The JSON shape is:
 /// <code>
 /// {
-///   "shotlinkBinManifest": "1.0",
+///   "shotlinkBinManifest": "2.1",
+///   "privacy": "sharing",
 ///   "project": { "name": "...", "id": "..." },
 ///   "bins": [
 ///     {
 ///       "name": "Shot 01",
-///       "notes": "...",
+///       "notes": null,
 ///       "clips": [
-///         { "clipId": "...", "fileName": "C0001.mov", "path": "C:/abs/path/C0001.mov",
-///           "missing": false, "durationSec": 12.5, "width": 3840, "height": 2160,
+///         { "clipId": "...", "fileName": "C0001.mov", "path": "media/C0001.mov",
+///           "pathRedacted": false, "missing": false, "accessBlocked": false, "ambiguous": false,
+///           "durationSec": 12.5, "width": 3840, "height": 2160,
 ///           "codec": "H265", "bytes": 1048576 }
 ///       ]
 ///     }
@@ -35,7 +37,7 @@ namespace Shotlink.Core.Projects.Export;
 public sealed class ShotlinkBinManifestExporter : IProjectFormatExporter
 {
     /// <summary>The manifest format version carried in the <c>shotlinkBinManifest</c> top-level key.</summary>
-    public const string ManifestVersion = "1.0";
+    public const string ManifestVersion = "2.1";
 
     private readonly ILogger<ShotlinkBinManifestExporter> _logger;
     private readonly IProjectService? _projectService;
@@ -67,11 +69,23 @@ public sealed class ShotlinkBinManifestExporter : IProjectFormatExporter
     public bool SupportsSaveDialog => true;
 
     /// <inheritdoc />
-    public async Task<ProjectExportResult> ExportAsync(
+    public Task<ProjectExportResult> ExportAsync(
         IReadOnlyList<ExportableShot> shots,
         string destinationPath,
         CancellationToken cancellationToken,
-        IProgress<int>? progress = null)
+        IProgress<int>? progress = null) =>
+        ExportWithPrivacyAsync(shots, destinationPath, cancellationToken, ManifestPrivacyMode.Sharing,
+            _projectService?.ActiveProject?.ProjectRoot, progress);
+
+    /// <summary>Exports with an explicit privacy preset and the active project's media root.</summary>
+    public async Task<ProjectExportResult> ExportWithPrivacyAsync(
+        IReadOnlyList<ExportableShot> shots,
+        string destinationPath,
+        CancellationToken cancellationToken,
+        ManifestPrivacyMode privacyMode,
+        string? projectRoot,
+        IProgress<int>? progress = null,
+        ManifestProjectIdentity? projectIdentity = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ReportProgress(progress, 0);
@@ -79,7 +93,9 @@ public sealed class ShotlinkBinManifestExporter : IProjectFormatExporter
         if (string.IsNullOrWhiteSpace(destinationPath))
             throw new ArgumentException("An output file path is required.", nameof(destinationPath));
 
-        var document = BuildDocument(shots, _projectService);
+        var project = BuildProjectInfo(_projectService, projectIdentity);
+        var document = await Task.Run(() => BuildDocument(shots, project, privacyMode,
+            projectRoot, cancellationToken), cancellationToken);
 
         var destinationFullPath = Path.GetFullPath(destinationPath);
         var directory = Path.GetDirectoryName(destinationFullPath);
@@ -101,6 +117,7 @@ public sealed class ShotlinkBinManifestExporter : IProjectFormatExporter
             await File.WriteAllTextAsync(tempPath, document, cancellationToken);
 
             // Replace the destination (new or existing) atomically only once the temp file is complete.
+            cancellationToken.ThrowIfCancellationRequested();
             File.Move(tempPath, destinationFullPath, overwrite: true);
             tempPath = string.Empty; // ownership transferred; nothing to clean up
         }
@@ -115,7 +132,6 @@ public sealed class ShotlinkBinManifestExporter : IProjectFormatExporter
 
         // Report completion only when the write actually succeeded.
         ReportProgress(progress, 100);
-        cancellationToken.ThrowIfCancellationRequested();
 
         var missing = shots.Sum(s => s.Clips.Count(c => c.IsMissing));
 
@@ -131,28 +147,38 @@ public sealed class ShotlinkBinManifestExporter : IProjectFormatExporter
     }
 
     /// <summary>
-    /// Builds the manifest document from the shots. Bins are emitted in the shot order produced by
-    /// <see cref="ExportQuery"/> (creation order), and each bin's clips are already ordered by link
+    /// Builds the manifest document from the shots. Bins are emitted in the stored shot order (Shot.Order) produced by
+    /// <see cref="ExportQuery"/> , and each bin's clips are already ordered by link
     /// order, so the serialized JSON is stable across runs.
     /// </summary>
     private static string BuildDocument(
         IReadOnlyList<ExportableShot> shots,
-        IProjectService? projectService)
+        ProjectInfo project,
+        ManifestPrivacyMode privacyMode,
+        string? projectRoot,
+        CancellationToken cancellationToken)
     {
         var bins = new List<BinNode>(shots.Count);
         foreach (var shot in shots)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var clips = new List<ClipNode>(shot.Clips.Count);
             foreach (var clip in shot.Clips)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 clips.Add(new ClipNode
                 {
                     ClipId = clip.ClipId.ToString(),
                     FileName = clip.FileName,
-                    // Normalize separators to forward slashes so the manifest is portable and matches
-                    // the documented example regardless of host OS path style.
-                    Path = clip.ResolvedPath.Replace('\\', '/'),
+                    Path = privacyMode == ManifestPrivacyMode.Full
+                        ? clip.ResolvedPath.Replace('\\', '/')
+                        : clip.IsAccessBlocked || clip.IsAmbiguous
+                            ? null : TryMakeRelative(clip.ResolvedPath, projectRoot),
+                    PathRedacted = privacyMode == ManifestPrivacyMode.Sharing
+                        && (clip.IsAccessBlocked || clip.IsAmbiguous || !IsWithinRoot(clip.ResolvedPath, projectRoot)),
                     Missing = clip.IsMissing,
+                    AccessBlocked = clip.IsAccessBlocked,
+                    Ambiguous = clip.IsAmbiguous,
                     DurationSec = clip.Duration?.TotalSeconds,
                     Width = clip.Width,
                     Height = clip.Height,
@@ -164,14 +190,15 @@ public sealed class ShotlinkBinManifestExporter : IProjectFormatExporter
             bins.Add(new BinNode
             {
                 Name = shot.Name,
-                Notes = shot.Notes,
+                Notes = privacyMode == ManifestPrivacyMode.Full ? shot.Notes : null,
                 Clips = clips,
             });
         }
 
         var document = new ManifestDocument
         {
-            Project = BuildProjectInfo(projectService),
+            Project = project,
+            Privacy = privacyMode == ManifestPrivacyMode.Sharing ? "sharing" : "full",
             Bins = bins,
         };
 
@@ -182,12 +209,38 @@ public sealed class ShotlinkBinManifestExporter : IProjectFormatExporter
 
         return JsonSerializer.Serialize(document, options);
     }
+
+    private static string? TryMakeRelative(string path, string? root) => IsWithinRoot(path, root)
+        ? Path.GetRelativePath(Path.GetFullPath(root!), Path.GetFullPath(path)).Replace('\\', '/')
+        : null;
+
+    private static bool IsWithinRoot(string path, string? root)
+    {
+        if (string.IsNullOrWhiteSpace(root))
+            return false;
+        try
+        {
+            var fullRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                + Path.DirectorySeparatorChar;
+            var fullPath = Path.GetFullPath(path);
+            return fullPath.StartsWith(fullRoot, OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
+        {
+            return false;
+        }
+    }
 /// <summary>
 /// Builds the manifest's <c>project</c> block from the active session's name and id, falling
 /// back to empty values when no project is open.
 /// </summary>
-private static ProjectInfo BuildProjectInfo(IProjectService? projectService)
+private static ProjectInfo BuildProjectInfo(IProjectService? projectService, ManifestProjectIdentity? projectIdentity)
 {
+    if (projectIdentity is not null)
+        return new ProjectInfo { Name = projectIdentity.Name, Id = projectIdentity.Id };
+
     var session = projectService?.ActiveProject;
     return new ProjectInfo
     {
@@ -209,6 +262,9 @@ private static ProjectInfo BuildProjectInfo(IProjectService? projectService)
 
         [JsonPropertyName("project")]
         public ProjectInfo Project { get; init; } = new();
+
+        [JsonPropertyName("privacy")]
+        public string Privacy { get; init; } = "full";
 
         [JsonPropertyName("bins")]
         public IReadOnlyList<BinNode> Bins { get; init; } = Array.Empty<BinNode>();
@@ -247,10 +303,19 @@ private static ProjectInfo BuildProjectInfo(IProjectService? projectService)
         public string FileName { get; init; } = string.Empty;
 
         [JsonPropertyName("path")]
-        public string Path { get; init; } = string.Empty;
+        public string? Path { get; init; }
+
+        [JsonPropertyName("pathRedacted")]
+        public bool PathRedacted { get; init; }
 
         [JsonPropertyName("missing")]
         public bool Missing { get; init; }
+
+        [JsonPropertyName("accessBlocked")]
+        public bool AccessBlocked { get; init; }
+
+        [JsonPropertyName("ambiguous")]
+        public bool Ambiguous { get; init; }
 
         [JsonPropertyName("durationSec")]
         public double? DurationSec { get; init; }

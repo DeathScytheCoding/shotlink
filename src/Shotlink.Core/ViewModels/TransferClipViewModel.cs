@@ -13,6 +13,8 @@ namespace Shotlink.Core.ViewModels;
 /// </summary>
 public partial class TransferClipViewModel : BaseViewModel
 {
+    private readonly PathResolver _pathResolver;
+    private readonly string? _projectRoot;
     /// <summary>The <see cref="FileEntry"/> identity of this clip, so a future export/copy can map back.</summary>
     public Guid ClipId { get; }
 
@@ -29,6 +31,19 @@ public partial class TransferClipViewModel : BaseViewModel
     /// </summary>
     public bool IsMissing { get; }
 
+    /// <summary>True when the path is blocked pending user approval.</summary>
+    public bool IsAccessBlocked { get; }
+
+    /// <summary>True when multiple approved candidates need a user choice.</summary>
+    public bool IsAmbiguous { get; }
+
+    /// <summary>True when no approved candidate exists, excluding blocked or ambiguous paths.</summary>
+    public bool IsActuallyMissing => IsMissing && !IsAccessBlocked && !IsAmbiguous;
+
+    /// <summary>Rechecks current approval and reparse-point safety before exposing the path.</summary>
+    public bool IsSafeForMediaAccess => !IsMissing
+        && _pathResolver.IsApprovedAndSafe(ResolvedFilePath, _projectRoot);
+
     [ObservableProperty] private string _fileName;
     [ObservableProperty] private string _durationText;   // "mm:ss" / "h:mm:ss" / "Unknown"
     [ObservableProperty] private string _resolutionText; // "1920x1080" / "Unknown"
@@ -43,11 +58,16 @@ public partial class TransferClipViewModel : BaseViewModel
     /// <param name="resolution">
     /// The resolved media location and whether it exists, produced by <see cref="Projects.PathResolver"/>.
     /// </param>
-    public TransferClipViewModel(FileEntry entry, Projects.PathResolution resolution)
+    public TransferClipViewModel(FileEntry entry, Projects.PathResolution resolution,
+        PathResolver pathResolver, string? projectRoot)
     {
+        _pathResolver = pathResolver;
+        _projectRoot = projectRoot;
         ClipId = entry.Id;
         ResolvedFilePath = resolution.ResolvedPath;
         IsMissing = !resolution.Exists;
+        IsAccessBlocked = resolution.IsAccessBlocked;
+        IsAmbiguous = resolution.IsAmbiguous;
         FileName = entry.FileName;
         DurationText = FormatDuration(entry.Duration);
         ResolutionText = FormatResolution(entry.Width, entry.Height);

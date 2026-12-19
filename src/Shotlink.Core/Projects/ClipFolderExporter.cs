@@ -17,6 +17,7 @@ public sealed class ClipFolderExporter
 {
     private readonly ILogger<ClipFolderExporter> _logger;
     private readonly PathResolver _pathResolver;
+    private readonly Action<string>? _beforeDestinationCreateForTesting;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ClipFolderExporter"/> class.
@@ -27,9 +28,32 @@ public sealed class ClipFolderExporter
     /// via DI; do not construct a second path-resolution implementation.
     /// </param>
     public ClipFolderExporter(ILogger<ClipFolderExporter>? logger, PathResolver pathResolver)
+        : this(logger, pathResolver, null)
+    {
+    }
+
+    internal ClipFolderExporter(ILogger<ClipFolderExporter>? logger, PathResolver pathResolver,
+        Action<string>? beforeDestinationCreateForTesting)
     {
         _logger = logger ?? NullLogger<ClipFolderExporter>.Instance;
         _pathResolver = pathResolver;
+        _beforeDestinationCreateForTesting = beforeDestinationCreateForTesting;
+    }
+
+    /// <summary>
+    /// Estimates the copy size from metadata already stored in the project. This deliberately does
+    /// not touch source paths; callers can show a plan before the user approves the copy.
+    /// </summary>
+    public async Task<ClipExportPlan> GetPlanAsync(DbContextOptions<ProductionContext> options,
+        CancellationToken cancellationToken = default)
+    {
+        await using var context = new ProductionContext(options);
+        var clips = await context.ShotClips.AsNoTracking()
+            .Join(context.FileEntries.AsNoTracking(), link => link.ClipId, file => file.Id,
+                (link, file) => file.FileSize)
+            .ToListAsync(cancellationToken);
+
+        return new ClipExportPlan(clips.Count, clips.Sum(size => Math.Max(0, size)));
     }
 
     /// <summary>
@@ -61,10 +85,18 @@ public sealed class ClipFolderExporter
         // Normalize the destination root so trailing separators do not create empty path segments.
         var destinationRoot = Path.GetFullPath(destinationFolder.TrimEnd(
             Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        EnsureNotReparsePoint(destinationRoot);
+        Directory.CreateDirectory(destinationRoot);
+        EnsureNotReparsePoint(destinationRoot);
+        title = WindowsFileName.Sanitize(title);
 
         // Resolve a free title folder before copying so an existing folder is never overwritten.
         var titleFolder = ResolveAvailableTitleFolder(destinationRoot, title);
+        EnsureContained(destinationRoot, titleFolder);
+        EnsureNotReparsePoint(titleFolder);
         Directory.CreateDirectory(titleFolder);
+        EnsureContained(destinationRoot, titleFolder);
+        EnsureNotReparsePoint(titleFolder);
 
         var errors = new List<string>();
         var copied = 0;
@@ -72,9 +104,8 @@ public sealed class ClipFolderExporter
 
         // Two distinct clips can resolve to the same destination: a shot linking two files with the
         // same basename, or two shots whose names sanitize to the same subfolder. Without collision
-        // handling the second File.Copy overwrites the first (overwrite: true) and silently discards
-        // it while still counting both as copied. Track collisions so the summary can report them and
-        // ResolveCollisionSafeDestination writes each to a distinct path instead of overwriting.
+        // handling could make a later file overwrite the first. Track collisions so the summary can
+        // report them, and use exclusive creation so a concurrent exporter cannot clobber a file.
         var collisions = 0;
 
         // The project root locates relative media hints. When it cannot be determined (an unsaved
@@ -83,12 +114,15 @@ public sealed class ClipFolderExporter
 
         await using var context = new ProductionContext(options);
 
-        // Order shots deterministically by their id. When two shots sanitize to the same subfolder
-        // (or a shot links two clips sharing a basename), the collision handler assigns the base
-        // filename to whichever clip is copied first. Without a stable order the query returns rows
-        // in an unspecified sequence, so exports would not be reproducible run to run.
+        // Order shots by the user's stored shot order, with CreatedAt then Id as deterministic
+        // tiebreakers. When two shots sanitize to the same subfolder (or a shot links two clips
+        // sharing a basename), the collision handler assigns the base filename to whichever clip is
+        // copied first. Without a stable order the query returns rows in an unspecified sequence, so
+        // exports would not be reproducible run to run.
         var shots = await context.Shots.AsNoTracking()
-            .OrderBy(s => s.Id)
+            .OrderBy(s => s.Order)
+            .ThenBy(s => s.CreatedAt)
+            .ThenBy(s => s.Id)
             .ToListAsync(cancellationToken);
 
         // Total work items is the number of clip links across all shots. Missing links still count
@@ -101,69 +135,100 @@ public sealed class ClipFolderExporter
         // Report an initial 0% so the progress control is visible immediately.
         ReportProgress(progress, 0, totalClips);
 
-        foreach (var shot in shots)
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var links = await context.ShotClips
-                .Where(sc => sc.ShotId == shot.Id)
-                .OrderBy(sc => sc.Order)
-                .Include(sc => sc.FileEntry)
-                .ToListAsync(cancellationToken);
-
-            var shotFolder = Path.Combine(titleFolder, SubfolderName(shot));
-            Directory.CreateDirectory(shotFolder);
-
-            foreach (var link in links)
+            foreach (var shot in shots)
             {
-                var fileEntry = link.FileEntry;
-                if (fileEntry is null)
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var links = await context.ShotClips
+                    .Where(sc => sc.ShotId == shot.Id)
+                    .OrderBy(sc => sc.Order)
+                    .Include(sc => sc.FileEntry)
+                    .ToListAsync(cancellationToken);
+
+                var shotFolder = Path.Combine(titleFolder, SubfolderName(shot));
+                EnsureContained(titleFolder, shotFolder);
+                EnsureNotReparsePoint(shotFolder);
+                Directory.CreateDirectory(shotFolder);
+                EnsureContained(titleFolder, shotFolder);
+                EnsureNotReparsePoint(shotFolder);
+
+                foreach (var link in links)
                 {
-                    missing++;
+                    var fileEntry = link.FileEntry;
+                    if (fileEntry is null)
+                    {
+                        missing++;
+                        processed++;
+                        ReportProgress(progress, processed, totalClips);
+                        continue;
+                    }
+
+                    var resolution = _pathResolver.Resolve(fileEntry, projectRoot);
+                    if (resolution.IsAccessBlocked || resolution.IsAmbiguous)
+                    {
+                        errors.Add($"{shot.Name}: media {fileEntry.FileName} needs approval or relinking.");
+                        processed++;
+                        ReportProgress(progress, processed, totalClips);
+                        continue;
+                    }
+                    if (!resolution.Exists)
+                    {
+                        missing++;
+                        processed++;
+                        ReportProgress(progress, processed, totalClips);
+                        continue;
+                    }
+
+                    try
+                    {
+                        // The destination name is the clip's stored name (FileEntry.FileName), not the
+                        // physical source file's basename. Two distinct clips can share a clip name while
+                        // living at different paths; deriving from the source path would name them
+                        // differently and never surface the collision. Deriving from the clip name makes
+                        // the collision handler fire, so both clips survive under distinct paths.
+                        var fileName = WindowsFileName.Sanitize(fileEntry.FileName, "clip");
+                        var plainDestination = Path.Combine(shotFolder, fileName);
+
+                        // Two clips can target the same destination: two clips with the same clip name,
+                        // or two shots whose names sanitize to the same subfolder. Exclusive creation
+                        // retries with a distinct name if another operation wins the initial path race.
+                        var destination = await CopyToExclusiveAsync(resolution.ResolvedPath, shotFolder,
+                            fileName, projectRoot, cancellationToken);
+                        if (!destination.Equals(plainDestination, StringComparison.OrdinalIgnoreCase))
+                            collisions++;
+                        copied++;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        errors.Add(FormatError(shot, ex));
+                        _logger.LogError(ex, "Failed to copy clip for shot {ShotId}.", shot.Id);
+                    }
+
                     processed++;
                     ReportProgress(progress, processed, totalClips);
-                    continue;
                 }
-
-                var resolution = _pathResolver.Resolve(fileEntry, projectRoot);
-                if (!resolution.Exists)
-                {
-                    missing++;
-                    processed++;
-                    ReportProgress(progress, processed, totalClips);
-                    continue;
-                }
-
-                try
-                {
-                    // The destination name is the clip's stored name (FileEntry.FileName), not the
-                    // physical source file's basename. Two distinct clips can share a clip name while
-                    // living at different paths; deriving from the source path would name them
-                    // differently and never surface the collision. Deriving from the clip name makes
-                    // the collision handler fire, so both clips survive under distinct paths.
-                    var fileName = fileEntry.FileName;
-                    var plainDestination = Path.Combine(shotFolder, fileName);
-
-                    // Two clips can target the same destination: two clips with the same clip name,
-                    // or two shots whose names sanitized to the same subfolder. ResolveCollisionSafeDestination
-                    // never returns an existing path, so overwrite: true here cannot clobber a differently
-                    // sourced clip — distinct FileEntry identities stay distinct on disk.
-                    var destination = ResolveCollisionSafeDestination(shotFolder, fileName);
-                    if (!destination.Equals(plainDestination, StringComparison.OrdinalIgnoreCase))
-                        collisions++;
-
-                    File.Copy(resolution.ResolvedPath, destination, overwrite: true);
-                    copied++;
-                }
-                catch (Exception ex)
-                {
-                    errors.Add(FormatError(shot, ex));
-                    _logger.LogError(ex, "Failed to copy clip for shot {ShotId}.", shot.Id);
-                }
-
-                processed++;
-                ReportProgress(progress, processed, totalClips);
             }
+        }
+        catch (OperationCanceledException ex)
+        {
+            var partialResult = new ClipExportResult
+            {
+                DestinationFolder = titleFolder,
+                CopiedCount = copied,
+                MissingCount = missing,
+                CollisionsCount = collisions,
+                ErrorsCount = errors.Count,
+                Errors = errors,
+                CancelledCount = Math.Max(0, totalClips - processed),
+                IsCancelled = true,
+            };
+            throw new ClipExportCanceledException(partialResult, ex);
         }
 
         // Ensure the progress bar shows completion even when there were no clips to process.
@@ -268,7 +333,7 @@ public sealed class ClipFolderExporter
     private static string SubfolderName(Shot shot)
     {
         var name = (shot.Name ?? string.Empty).Trim();
-        return string.IsNullOrEmpty(name) ? shot.Id.ToString() : Sanitize(name);
+        return string.IsNullOrEmpty(name) ? shot.Id.ToString() : WindowsFileName.Sanitize(name, shot.Id.ToString());
     }
 
     /// <summary>
@@ -292,40 +357,6 @@ public sealed class ClipFolderExporter
     }
 
     /// <summary>
-    /// Resolves a copy destination inside <paramref name="folder"/> for <paramref name="fileName"/>
-    /// that does not clobber a file already copied in this run. The plain
-    /// <c><paramref name="folder"/>/<paramref name="fileName"/></c> is returned when it is free; when
-    /// a file of that name already exists a <c> - 1</c>, <c> - 2</c>, ... suffix is appended to the
-    /// base name (preserving the extension) until a free name is found.
-    ///
-    /// This is what keeps two distinct clips from discarding each other: a shot that links two files
-    /// with the same basename, or two shots whose names sanitized to the same subfolder, each write
-    /// to a distinct path instead of the second <c>File.Copy</c> overwriting the first. The returned
-    /// path never matches an existing file, so the caller's <c>overwrite: true</c> cannot clobber a
-    /// differently sourced clip.
-    /// </summary>
-    private static string ResolveCollisionSafeDestination(string folder, string fileName)
-    {
-        var candidate = Path.Combine(folder, fileName);
-        if (!File.Exists(candidate))
-            return candidate;
-
-        // Append the numeric suffix before the extension so a collision of "clip.mp4" becomes
-        // "clip.mp4 - 1", "clip.mp4 - 2", ... The collision sibling stays visually tied to the
-        // original file while keeping the same extension.
-        var extension = Path.GetExtension(fileName);
-        var index = 1;
-        while (true)
-        {
-            var collisionName = $"{fileName} - {index}{extension}";
-            var next = Path.Combine(folder, collisionName);
-            if (!File.Exists(next))
-                return next;
-            index++;
-        }
-    }
-
-    /// <summary>
     /// Builds a per-shot error message. Falls back to the shot id when the name is empty so the
     /// caller can always identify which shot failed to copy.
     /// </summary>
@@ -335,17 +366,83 @@ public sealed class ClipFolderExporter
         return $"Failed to copy clip for shot {label}: {ex.Message}";
     }
 
-    /// <summary>
-    /// Replaces invalid filename characters with <c>_</c> and trims trailing dots and spaces, the
-    /// same rule <c>Shotlink.Desktop.Views.Dialogs.NewProjectDialog.Sanitize</c> applies to project
-    /// names so the subfolder name is always valid on the host filesystem.
-    /// </summary>
-    private static string Sanitize(string name)
+    private async Task<string> CopyToExclusiveAsync(string sourcePath, string destinationFolder,
+        string fileName, string? projectRoot,
+        CancellationToken cancellationToken)
     {
-        foreach (var c in Path.GetInvalidFileNameChars())
-            name = name.Replace(c, '_');
-            return name.Trim('.', ' ');
+        var collisionIndex = 0;
+        while (true)
+        {
+            var destinationPath = collisionIndex == 0
+                ? Path.Combine(destinationFolder, fileName)
+                : CollisionPath(destinationFolder, fileName, collisionIndex);
+            EnsureContained(destinationFolder, destinationPath);
+            EnsureNotReparsePoint(destinationFolder);
+            if (string.Equals(Path.GetFullPath(sourcePath), Path.GetFullPath(destinationPath),
+                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                throw new InvalidDataException("The source and destination refer to the same path.");
+            var created = false;
+            try
+            {
+                if (!_pathResolver.IsApprovedAndSafe(sourcePath, projectRoot))
+                    throw new UnauthorizedAccessException("The source media location is not approved.");
+                await using var source = _pathResolver.FileSystem.OpenRead(sourcePath);
+                _beforeDestinationCreateForTesting?.Invoke(destinationPath);
+                await using var destination = new FileStream(destinationPath, FileMode.CreateNew, FileAccess.Write,
+                    FileShare.None, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                created = true;
+                await source.CopyToAsync(destination, 64 * 1024, cancellationToken);
+                return destinationPath;
+            }
+            catch (IOException) when (!created && File.Exists(destinationPath))
+            {
+                collisionIndex++;
+            }
+            catch
+            {
+                if (created)
+                {
+                    try { File.Delete(destinationPath); }
+                    catch { /* Preserve the original error; partial-file cleanup is best-effort. */ }
+                }
+                throw;
+            }
         }
+        }
+
+    private static string CollisionPath(string folder, string fileName, int index)
+    {
+        var extension = Path.GetExtension(fileName);
+        return Path.Combine(folder, $"{fileName} - {index}{extension}");
+    }
+
+    private static void EnsureContained(string root, string candidate)
+    {
+        var fullRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+        var fullCandidate = Path.GetFullPath(candidate);
+        if (!fullCandidate.StartsWith(fullRoot, OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal))
+            throw new InvalidDataException("The export path would escape its destination folder.");
+    }
+
+    private static void EnsureNotReparsePoint(string path)
+    {
+        var current = Path.GetFullPath(path);
+        while (!string.IsNullOrWhiteSpace(current))
+        {
+            if ((Directory.Exists(current) || File.Exists(current))
+                && (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException("The export destination contains a reparse point.");
+
+            var parent = Path.GetDirectoryName(current);
+            if (string.IsNullOrEmpty(parent) || string.Equals(parent, current,
+                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                break;
+            current = parent;
+        }
+    }
     
         /// <summary>
         /// Reports progress as a percentage (0-100) of processed clip links. No-op when no progress

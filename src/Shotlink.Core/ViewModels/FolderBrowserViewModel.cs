@@ -48,6 +48,7 @@ public partial class FolderBrowserViewModel : BaseViewModel
     /// Cancellation token for the in-progress scan. <see langword="null"/> when no scan is running.
     /// </summary>
     private CancellationTokenSource? _scanCts;
+    private int _projectLoadGeneration;
 
     /// <summary>
     /// Gets or sets the current folder path being browsed.
@@ -97,20 +98,33 @@ public partial class FolderBrowserViewModel : BaseViewModel
         DbContextOptions<ProductionContext> databaseOptions,
         string? projectRoot)
     {
+        var generation = Interlocked.Increment(ref _projectLoadGeneration);
+        var options = databaseOptions;
+        var root = projectRoot;
+        Volatile.Read(ref _scanCts)?.Cancel();
         try
         {
-            var entries = await Scanner.LoadFilesAsync(databaseOptions, projectRoot);
+            var entries = await Scanner.LoadFilesAsync(options, root);
+            if (generation != Volatile.Read(ref _projectLoadGeneration))
+                return;
             ReplaceScannedFiles(entries);
         }
         catch (Exception ex)
         {
+            if (generation != Volatile.Read(ref _projectLoadGeneration))
+                return;
             _logger.LogError(ex, "Failed to load media entries from the active project.");
             RaiseStatus($"Could not load project media: {ex.Message}");
         }
     }
 
     /// <summary>Clears the in-memory media list when no project is active.</summary>
-    public void ClearProjectFiles() => ReplaceScannedFiles(Array.Empty<FileEntry>());
+    public void ClearProjectFiles()
+    {
+        Interlocked.Increment(ref _projectLoadGeneration);
+        Volatile.Read(ref _scanCts)?.Cancel();
+        ReplaceScannedFiles(Array.Empty<FileEntry>());
+    }
 
     /// <summary>Adds selected video files to the active project and persists their metadata.</summary>
     public async Task AddVideoFilesAsync(
@@ -128,6 +142,7 @@ public partial class FolderBrowserViewModel : BaseViewModel
         }
 
         var myCts = new CancellationTokenSource();
+        var generation = Volatile.Read(ref _projectLoadGeneration);
         _scanCts = myCts;
         IsScanning = true;
         CanScan = false;
@@ -139,10 +154,14 @@ public partial class FolderBrowserViewModel : BaseViewModel
                 () => Scanner.ScanFilesAsync(
                     filePaths, myCts.Token, projectRoot, databaseOptions, ScanMode.Add),
                 myCts.Token);
+            if (generation != Volatile.Read(ref _projectLoadGeneration))
+                return;
             if (myCts.IsCancellationRequested)
                 throw new OperationCanceledException(myCts.Token);
 
             var entries = await Scanner.LoadFilesAsync(databaseOptions, projectRoot, myCts.Token);
+            if (generation != Volatile.Read(ref _projectLoadGeneration))
+                return;
             ReplaceScannedFiles(entries);
 
             // Surface the outcome with the right severity: a genuine add is a normal message, but
@@ -162,13 +181,20 @@ public partial class FolderBrowserViewModel : BaseViewModel
             {
                 RaiseStatus("No supported video files were selected.");
             }
+
+            var probeSummary = FormatProbeOutcomeSummary(result);
+            if (!string.IsNullOrEmpty(probeSummary))
+                RaiseStatus(probeSummary, StatusBarSeverity.Warning);
         }
         catch (OperationCanceledException)
         {
-            RaiseStatus("Adding media files was cancelled.");
+            if (generation == Volatile.Read(ref _projectLoadGeneration))
+                RaiseStatus("Adding media files was cancelled.");
         }
         catch (Exception ex)
         {
+            if (generation != Volatile.Read(ref _projectLoadGeneration))
+                return;
             _logger.LogError(ex, "Failed to add selected media files.");
             RaiseStatus($"Could not add media files: {ex.Message}");
         }
@@ -189,7 +215,8 @@ public partial class FolderBrowserViewModel : BaseViewModel
     /// already in the active project. This is intentionally distinct from <see cref="AddVideoFilesAsync"/>
     /// — it never adds new files, it only re-reads ffprobe metadata for existing ones.
     /// </summary>
-    public async Task RefreshMetadataAsync(string? projectRoot, DbContextOptions<ProductionContext> databaseOptions)
+    public async Task RefreshMetadataAsync(string? projectRoot, DbContextOptions<ProductionContext> databaseOptions,
+        IReadOnlyCollection<Guid>? onlyIds = null)
     {
         if (_scanCts is not null)
         {
@@ -201,6 +228,7 @@ public partial class FolderBrowserViewModel : BaseViewModel
         // already present in refresh mode.
         var filePaths = ScannedFiles
             .Where(entry => !entry.IsUnavailable)
+            .Where(entry => onlyIds is null || onlyIds.Contains(entry.Id))
             .Select(entry => entry.FilePath)
             .Where(path => !string.IsNullOrWhiteSpace(path))
             .ToList();
@@ -212,6 +240,7 @@ public partial class FolderBrowserViewModel : BaseViewModel
         }
 
         var myCts = new CancellationTokenSource();
+        var generation = Volatile.Read(ref _projectLoadGeneration);
         _scanCts = myCts;
         IsScanning = true;
         CanScan = false;
@@ -223,21 +252,36 @@ public partial class FolderBrowserViewModel : BaseViewModel
                 () => Scanner.ScanFilesAsync(
                     filePaths, myCts.Token, projectRoot, databaseOptions, ScanMode.Refresh),
                 myCts.Token);
+            if (generation != Volatile.Read(ref _projectLoadGeneration))
+                return;
             if (myCts.IsCancellationRequested)
                 throw new OperationCanceledException(myCts.Token);
 
             var entries = await Scanner.LoadFilesAsync(databaseOptions, projectRoot, myCts.Token);
+            if (generation != Volatile.Read(ref _projectLoadGeneration))
+                return;
+            var staleMetadataIds = result.StaleMetadataIds.ToHashSet();
+            foreach (var entry in entries)
+                entry.IsMetadataStale = staleMetadataIds.Contains(entry.Id);
             ReplaceScannedFiles(entries);
 
-            RaiseStatus(
-                $"Refreshed metadata for {result.AlreadyPresentIds.Count} media file(s).");
+            var refreshSummary = result.StaleMetadataIds.Count == 0
+                ? $"Measured metadata for {result.MetadataMeasuredIds.Count} media file(s)."
+                : $"Measured metadata for {result.MetadataMeasuredIds.Count} file(s); retained previous values for {result.StaleMetadataIds.Count} unchanged file(s) because FFprobe was unavailable or failed.";
+            RaiseStatus(refreshSummary);
+            var probeSummary = FormatProbeOutcomeSummary(result);
+            if (!string.IsNullOrEmpty(probeSummary))
+                RaiseStatus(probeSummary, StatusBarSeverity.Warning);
         }
         catch (OperationCanceledException)
         {
-            RaiseStatus("Metadata refresh was cancelled.");
+            if (generation == Volatile.Read(ref _projectLoadGeneration))
+                RaiseStatus("Metadata refresh was cancelled.");
         }
         catch (Exception ex)
         {
+            if (generation != Volatile.Read(ref _projectLoadGeneration))
+                return;
             _logger.LogError(ex, "Failed to refresh media metadata.");
             RaiseStatus($"Could not refresh media metadata: {ex.Message}");
         }
@@ -257,10 +301,127 @@ public partial class FolderBrowserViewModel : BaseViewModel
     {
         ScannedFiles.Clear();
         foreach (var entry in entries)
+        {
+            entry.IsLinked = _linkedClipIds.Contains(entry.Id);
             ScannedFiles.Add(entry);
+        }
 
         HasFiles = ScannedFiles.Count > 0;
         SelectedFile = null;
+        ApplyFileFilter();
+    }
+
+    private static string FormatProbeOutcomeSummary(FileScanResult result)
+    {
+        var descriptions = result.ProbeOutcomes.Values
+            .Where(outcome => outcome != ProbeOutcome.Succeeded)
+            .GroupBy(outcome => outcome)
+            .OrderBy(group => group.Key)
+            .Select(group => group.Key switch
+            {
+                ProbeOutcome.Unavailable => $"FFprobe unavailable for {group.Count()} file(s)",
+                ProbeOutcome.TimedOut => $"FFprobe timed out for {group.Count()} file(s)",
+                ProbeOutcome.InvalidOutput => $"FFprobe returned invalid output for {group.Count()} file(s)",
+                ProbeOutcome.Failed => $"FFprobe failed for {group.Count()} file(s)",
+                _ => string.Empty,
+            })
+            .Where(description => !string.IsNullOrEmpty(description))
+            .ToArray();
+
+        return string.Join("; ", descriptions);
+    }
+
+    private HashSet<Guid> _linkedClipIds = new();
+
+    /// <summary>
+    /// Supplies the ids of media files linked to any shot and updates every row's
+    /// <see cref="FileEntry.IsLinked"/> indicator (V1-29). Re-applies the linked/unlinked filter.
+    /// </summary>
+    public void SetLinkedClipIds(IEnumerable<Guid> linkedIds)
+    {
+        _linkedClipIds = linkedIds.ToHashSet();
+        foreach (var entry in ScannedFiles)
+            entry.IsLinked = _linkedClipIds.Contains(entry.Id);
+        ApplyFileFilter();
+    }
+
+    /// <summary>The media files shown in the list after the search and linked/unlinked filters (V1-30).</summary>
+    public ObservableCollection<FileEntry> FilteredFiles { get; } = new();
+
+    /// <summary>Case-insensitive file-name search over the media list.</summary>
+    [ObservableProperty]
+    private string _mediaSearchQuery = string.Empty;
+
+    partial void OnMediaSearchQueryChanged(string value) => ApplyFileFilter();
+
+    private bool _showLinked;
+    private bool _showUnlinked;
+
+    /// <summary>Filter: include linked media files. With neither option checked, all files show.</summary>
+    public bool ShowLinked
+    {
+        get => _showLinked;
+        set { if (_showLinked == value) return; _showLinked = value; OnPropertyChanged(); ApplyFileFilter(); }
+    }
+
+    /// <summary>Filter: include unlinked media files. With neither option checked, all files show.</summary>
+    public bool ShowUnlinked
+    {
+        get => _showUnlinked;
+        set { if (_showUnlinked == value) return; _showUnlinked = value; OnPropertyChanged(); ApplyFileFilter(); }
+    }
+
+    /// <summary>True when files exist but none match the search/filter.</summary>
+    public bool HasFilesAndNoMatches => HasFiles && FilteredFiles.Count == 0;
+
+    private void ApplyFileFilter()
+    {
+        var query = (MediaSearchQuery ?? string.Empty).Trim();
+        var selected = SelectedFile;
+        FilteredFiles.Clear();
+        foreach (var entry in ScannedFiles)
+        {
+            // Linked/unlinked: nothing or both checked = no restriction.
+            if (ShowLinked != ShowUnlinked && entry.IsLinked != ShowLinked)
+                continue;
+            if (query.Length > 0 && !entry.FileName.Contains(query, StringComparison.OrdinalIgnoreCase))
+                continue;
+            FilteredFiles.Add(entry);
+        }
+
+        if (selected is not null && FilteredFiles.Contains(selected))
+            SelectedFile = selected;
+        OnPropertyChanged(nameof(HasFilesAndNoMatches));
+    }
+
+    /// <summary>
+    /// Removes a media file from the project (V1-31): deletes its shot links explicitly (the
+    /// FileEntry to ShotClip relationship is Restrict), then the FileEntry row. Never touches the
+    /// file on disk. Returns the number of shot links removed, or -1 when the file was not found.
+    /// </summary>
+    public async Task<int> RemoveFileAsync(Guid fileId, DbContextOptions<ProductionContext> databaseOptions)
+    {
+        await using var context = new ProductionContext(databaseOptions);
+        var entry = await context.FileEntries.FirstOrDefaultAsync(f => f.Id == fileId);
+        if (entry is null)
+            return -1;
+
+        var links = await context.ShotClips.Where(sc => sc.ClipId == fileId).ToListAsync();
+        context.ShotClips.RemoveRange(links);
+        context.FileEntries.Remove(entry);
+        await context.SaveChangesAsync();
+
+        var row = ScannedFiles.FirstOrDefault(f => f.Id == fileId);
+        if (row is not null)
+        {
+            if (ReferenceEquals(SelectedFile, row))
+                SelectedFile = null;
+            ScannedFiles.Remove(row);
+        }
+
+        HasFiles = ScannedFiles.Count > 0;
+        ApplyFileFilter();
+        return links.Count;
     }
  
      /// <summary>

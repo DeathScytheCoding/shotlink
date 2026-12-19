@@ -31,23 +31,25 @@ public interface IProjectService
     Task<IProjectResult> CreateAsync(string? name, string? directory);
 
     /// <summary>
-    /// Opens an existing project from a <c>.shotlink</c> file path. On failure, the previous
-    /// project (if any) remains active.
+    /// Opens an existing project from a <c>.shotlink</c> file path. A legacy project remains
+    /// pending until upgraded. On failure, the previous project remains active.
     /// </summary>
     Task<IProjectResult> OpenAsync(string path);
 
     /// <summary>
-    /// Upgrades the active project's store in place to the current format version by re-stamping its
-    /// manifest (and applying pending migrations). The project stays open and becomes the active
-    /// session; its <see cref="IProjectSession.ProjectId"/> and path are preserved. Used by the D14
-    /// older-project upgrade flow, where the user confirms the upgrade after being warned that the
-    /// file will no longer be openable in older ShotLink versions.
+    /// Returns media folder paths recorded in the active project, derived from database values only.
+    /// This method must not test whether the folders or files exist.
+    /// </summary>
+    Task<IReadOnlyList<string>> GetStoredMediaRootsAsync(IProjectSession? session = null);
+
+    /// <summary>
+    /// Upgrades the pending legacy project, or the active project, in place. After migrations
+    /// and the manifest update succeed, activates the upgraded session with its ID and path intact.
     /// </summary>
     Task<IProjectResult> UpgradeAsync();
 
     /// <summary>
-    /// Reverts to the previously active project after a cancelled legacy-store open (the D14
-    /// warning path). A no-op when there is no prior project.
+    /// Discards a pending legacy project when the user cancels the upgrade.
     /// </summary>
     void RevertToPrevious();
 
@@ -66,7 +68,7 @@ public interface IProjectService
     /// Creates an independent copy of the active project at <paramref name="newPath"/> and switches
     /// the active session to the copy. The original project is left unchanged.
     /// </summary>
-    Task<IProjectResult> SaveAsAsync(string newPath);
+    Task<IProjectResult> SaveAsAsync(string newPath, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Creates an independent copy of the active project in a temp directory and switches to it.

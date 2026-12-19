@@ -45,6 +45,23 @@ internal static class FakeFfprobe
         return script;
     }
 
+    /// <summary>Creates a fake ffprobe that waits long enough for a short test timeout to fire.</summary>
+    public static string CreateSlow(string dir)
+    {
+        var name = $"ffprobe-slow-{Guid.NewGuid():N}";
+        if (OperatingSystem.IsWindows())
+        {
+            var path = Path.Combine(dir, name + ".bat");
+            File.WriteAllText(path, "@echo off\r\npowershell.exe -NoProfile -Command \"Start-Sleep -Seconds 30\"\r\n");
+            return path;
+        }
+
+        var script = Path.Combine(dir, name + ".sh");
+        File.WriteAllText(script, "#!/bin/sh\nsleep 30\n");
+        MakeExecutable(script);
+        return script;
+    }
+
     private static void MakeExecutable(string path)
     {
         try

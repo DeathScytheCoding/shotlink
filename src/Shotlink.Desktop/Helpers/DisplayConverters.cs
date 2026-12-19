@@ -150,24 +150,6 @@ public sealed class StatusToBadgeBrushConverter : IValueConverter
 }
 
 /// <summary>
-/// Converts a project path to a boolean indicating whether the file exists. Used to
-/// enable/disable recent-project submenu items based on whether their target file is
-/// still present on disk.
-/// </summary>
-public sealed class PathExistsToBooleanConverter : IValueConverter
-{
-    /// <inheritdoc/>
-    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-    {
-        return value is string path && !string.IsNullOrWhiteSpace(path) && File.Exists(path);
-    }
-
-    /// <inheritdoc/>
-    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => throw new NotSupportedException();
-}
-
-/// <summary>
 /// Toggles a button label between "Scan Folder" and "Cancel Scan" based on a
 /// boolean scan state. This drives the single toolbar button that replaces the
 /// overlapping two-button layout so the cancel affordance is always visible

@@ -1,0 +1,24 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:Shotlink.Desktop.Controls"
+        x:Class="Shotlink.Desktop.Views.Dialogs.ManifestPrivacyDialog"
+        Title="JSON export privacy"
+        CanResize="False"
+        Width="520"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner">
+    <controls:GlassCard>
+        <StackPanel Margin="20" Spacing="14">
+            <TextBlock Text="Choose what this JSON file will contain." FontSize="18" FontWeight="SemiBold"/>
+            <TextBlock TextWrapping="Wrap"
+                       Text="Sharing preset: omits shot notes, writes project-relative paths for media inside the project folder, and redacts paths outside it. Missing status stays visible."/>
+            <TextBlock TextWrapping="Wrap"
+                       Text="Full details: includes shot notes and absolute paths for every linked clip. Use when sharing with a trusted recipient or an integration that requires those fields."/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                <Button x:Name="CancelButton" Content="Cancel" IsCancel="True"/>
+                <Button x:Name="SharingButton" Content="Sharing preset" IsDefault="True"/>
+                <Button x:Name="FullButton" Content="Full details"/>
+            </StackPanel>
+        </StackPanel>
+    </controls:GlassCard>
+</Window>

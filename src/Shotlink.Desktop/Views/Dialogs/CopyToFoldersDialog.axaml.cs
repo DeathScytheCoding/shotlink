@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using Avalonia.Interactivity;
+using Shotlink.Core.Projects;
 
 namespace Shotlink.Desktop.Views.Dialogs;
 
@@ -37,6 +38,14 @@ public partial class CopyToFoldersDialog : Window
     /// </summary>
     public (string Title, string Folder)? Result { get; private set; }
 
+    /// <summary>Sets the metadata-only estimate displayed before the copy is confirmed.</summary>
+    public void SetPlan(ClipExportPlan plan)
+    {
+        EstimateText.Text = $"About {FormatBytes(plan.EstimatedBytes)} across {plan.LinkedClipCount:N0} linked clip(s). " +
+                            "Estimate uses saved file sizes; missing or changed media can make the actual copy smaller or larger.";
+        LargeCopyWarning.IsVisible = plan.EstimatedBytes >= 1024L * 1024 * 1024;
+    }
+
     private void OnTextChanged(object? sender, TextChangedEventArgs e)
     {
         RefreshCopyButtonState();
@@ -67,14 +76,14 @@ public partial class CopyToFoldersDialog : Window
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(Sanitize(title)))
+        if (string.IsNullOrWhiteSpace(WindowsFileName.Sanitize(title)))
         {
             ErrorMessage.Text = "Enter a title that contains at least one letter or number.";
             ErrorMessage.IsVisible = true;
             return;
         }
 
-        Result = (Sanitize(title), folder);
+        Result = (WindowsFileName.Sanitize(title), folder);
         Close();
     }
 
@@ -104,6 +113,19 @@ public partial class CopyToFoldersDialog : Window
     private static string NormalizePath(string path) =>
         path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
+    private static string FormatBytes(long bytes)
+    {
+        string[] units = ["B", "KB", "MB", "GB", "TB"];
+        double value = Math.Max(0, bytes);
+        var unit = 0;
+        while (value >= 1024 && unit < units.Length - 1)
+        {
+            value /= 1024;
+            unit++;
+        }
+        return $"{value:N1} {units[unit]}";
+    }
+
     private void RefreshDefaultLocation()
     {
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
@@ -115,13 +137,6 @@ public partial class CopyToFoldersDialog : Window
     {
         CopyBtn.IsEnabled = !string.IsNullOrWhiteSpace(TitleBox.Text)
             && !string.IsNullOrWhiteSpace(LocationBox.Text)
-            && !string.IsNullOrWhiteSpace(Sanitize(TitleBox.Text.Trim()));
-    }
-
-    private static string Sanitize(string name)
-    {
-        foreach (var c in Path.GetInvalidFileNameChars())
-            name = name.Replace(c, '_');
-        return name.Trim('.', ' ');
+            && !string.IsNullOrWhiteSpace(WindowsFileName.Sanitize(TitleBox.Text.Trim()));
     }
 }

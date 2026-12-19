@@ -9,6 +9,20 @@ namespace Shotlink.Tests.Import;
 public class CsvShotImporterTests
 {
     [Fact]
+    public void RepresentativeLargeShotListHonorsRowBoundary()
+    {
+        var csv = string.Join('\n', Enumerable.Range(0, CsvShotImporter.MaxRows)
+            .Select(i => $"Shot {i:D6},Production note,2"));
+        var (rows, error) = CsvShotImporter.Parse(csv);
+        Assert.Null(error);
+        Assert.Equal(CsvShotImporter.MaxRows, rows.Count);
+
+        var (overflow, overflowError) = CsvShotImporter.Parse(csv + "\nOne more,,1");
+        Assert.Empty(overflow);
+        Assert.NotNull(overflowError);
+    }
+
+    [Fact]
     public void ParsesSimpleThreeColumnRows()
     {
         var (rows, error) = CsvShotImporter.Parse("Alpha,notes,3\nBeta,,\n");
@@ -41,6 +55,40 @@ public class CsvShotImporterTests
         Assert.Null(error);
         Assert.Equal(2, rows.Count);
         Assert.Equal("Alpha", rows[0].Name);
+    }
+
+    [Fact]
+    public void HeaderlessFirstRowContainingClipWordIsNotDiscarded()
+    {
+        var (rows, error) = CsvShotImporter.Parse("Opening clip,,\nSecond,,1\n");
+
+        Assert.Null(error);
+        Assert.Equal(2, rows.Count);
+        Assert.Equal("Opening clip", rows[0].Name);
+        Assert.Equal("Second", rows[1].Name);
+        Assert.Equal("1", rows[1].RawMinimum);
+    }
+
+    [Fact]
+    public void Utf8BomDoesNotPreventHeaderRecognition()
+    {
+        var (rows, error) = CsvShotImporter.Parse("\uFEFFshot name,notes,minimum clips\nAlpha,,2\n");
+
+        Assert.Null(error);
+        Assert.Single(rows);
+        Assert.Equal("Alpha", rows[0].Name);
+    }
+
+    [Theory]
+    [InlineData("\"Alpha,notes,2")]
+    [InlineData("Al\"pha,notes,2")]
+    [InlineData("\"Alpha\"tail,notes,2")]
+    public void MalformedQuotesRejectTheEntireImport(string csv)
+    {
+        var (rows, error) = CsvShotImporter.Parse(csv);
+
+        Assert.Empty(rows);
+        Assert.NotNull(error);
     }
 
     [Fact]
@@ -211,5 +259,25 @@ public class CsvShotImporterTests
         Assert.Null(error);
         Assert.Single(rows);
         Assert.Equal(minimum, rows[0].RawMinimum);
+    }
+
+    [Fact]
+    public void RejectsInputOverConfiguredLimitWithoutReturningPartialRows()
+    {
+        var csv = new string('x', CsvShotImporter.MaxInputCharacters + 1);
+        var (rows, error) = CsvShotImporter.Parse(csv);
+
+        Assert.Empty(rows);
+        Assert.Contains("supported limit", error);
+    }
+
+    [Fact]
+    public void RejectsOversizedFieldWithoutReturningPartialRows()
+    {
+        var csv = $"Alpha,,\n{new string('x', CsvShotImporter.MaxFieldCharacters + 1)},,\n";
+        var (rows, error) = CsvShotImporter.Parse(csv);
+
+        Assert.Empty(rows);
+        Assert.Contains("field", error);
     }
 }

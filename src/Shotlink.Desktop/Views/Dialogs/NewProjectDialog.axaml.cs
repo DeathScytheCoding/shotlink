@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using Avalonia.Interactivity;
+using Shotlink.Core.Projects;
 
 namespace Shotlink.Desktop.Views.Dialogs;
 
@@ -60,7 +61,7 @@ public partial class NewProjectDialog : Window
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(Sanitize(name)))
+        if (string.IsNullOrWhiteSpace(WindowsFileName.Sanitize(name)))
         {
             ErrorMessage.Text = "Enter a project name that contains at least one letter or number.";
             ErrorMessage.IsVisible = true;
@@ -69,7 +70,7 @@ public partial class NewProjectDialog : Window
 
         // Build a <c>.shotlink</c> destination. Deriving the name from the dialog keeps
         // <see cref="Shotlink.Core.Projects.ProjectService.CreateAsync"/> in control of the naming rule.
-        var path = Path.GetFullPath(Path.Combine(location, Sanitize(name)));
+        var path = Path.GetFullPath(Path.Combine(location, WindowsFileName.Sanitize(name)));
         Close(path);
     }
 
@@ -110,13 +111,6 @@ public partial class NewProjectDialog : Window
     {
         CreateBtn.IsEnabled = !string.IsNullOrWhiteSpace(NameBox.Text)
             && !string.IsNullOrWhiteSpace(LocationBox.Text)
-            && !string.IsNullOrWhiteSpace(Sanitize(NameBox.Text.Trim()));
-    }
-
-    private static string Sanitize(string name)
-    {
-        foreach (var c in Path.GetInvalidFileNameChars())
-            name = name.Replace(c, '_');
-        return name.Trim('.', ' ');
+            && !string.IsNullOrWhiteSpace(WindowsFileName.Sanitize(NameBox.Text.Trim()));
     }
 }

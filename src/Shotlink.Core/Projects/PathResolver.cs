@@ -12,10 +12,13 @@ public sealed class PathResolution
     /// </summary>
     /// <param name="resolvedPath">The resolved absolute path.</param>
     /// <param name="exists">Whether a file exists at <paramref name="resolvedPath"/>.</param>
-    public PathResolution(string resolvedPath, bool exists)
+    public PathResolution(string resolvedPath, bool exists, bool isAccessBlocked = false,
+        bool isAmbiguous = false)
     {
         ResolvedPath = resolvedPath;
         Exists = exists;
+        IsAccessBlocked = isAccessBlocked;
+        IsAmbiguous = isAmbiguous;
     }
 
     /// <summary>
@@ -30,6 +33,12 @@ public sealed class PathResolution
     /// offer a re-point.
     /// </summary>
     public bool Exists { get; }
+
+    /// <summary>Gets whether resolution was withheld because the user has not approved its root.</summary>
+    public bool IsAccessBlocked { get; }
+
+    /// <summary>Gets whether multiple approved candidates exist and require the user's choice.</summary>
+    public bool IsAmbiguous { get; }
 }
 
 /// <summary>
@@ -41,6 +50,42 @@ public sealed class PathResolution
 /// </summary>
 public sealed class PathResolver
 {
+    private readonly MediaPathAccessPolicy _accessPolicy;
+    private readonly IMediaFileSystem _fileSystem;
+
+    /// <summary>Creates a resolver using the process-wide media approval policy.</summary>
+    public PathResolver() : this(MediaPathAccessPolicy.Shared, new MediaFileSystem()) { }
+
+    /// <summary>Creates a resolver using <paramref name="accessPolicy"/>.</summary>
+    public PathResolver(MediaPathAccessPolicy accessPolicy) : this(accessPolicy, new MediaFileSystem()) { }
+
+    internal PathResolver(MediaPathAccessPolicy accessPolicy, IMediaFileSystem fileSystem)
+    {
+        _accessPolicy = accessPolicy ?? throw new ArgumentNullException(nameof(accessPolicy));
+        _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
+    }
+
+    /// <summary>The approval policy shared by this resolver's callers.</summary>
+    public MediaPathAccessPolicy AccessPolicy => _accessPolicy;
+
+    internal IMediaFileSystem FileSystem => _fileSystem;
+
+    /// <summary>
+    /// Checks whether a path is within an approved root and has no existing reparse-point
+    /// component. This does not test whether the final file exists.
+    /// </summary>
+    public bool IsApprovedAndSafe(string path, string? projectScope = null)
+    {
+        try
+        {
+            return _accessPolicy.IsApproved(path, projectScope) && !HasReparsePointAncestor(path);
+        }
+        catch (Exception ex) when (IsInvalidPathException(ex) || ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>
     /// Resolves a file entry's stored path to an absolute filesystem path and reports whether the
     /// file exists at that location.
@@ -52,9 +97,56 @@ public sealed class PathResolver
     /// </param>
     public PathResolution Resolve(FileEntry entry, string? projectRoot)
     {
-        var absolute = ResolveToAbsolute(entry, projectRoot);
-        var exists = File.Exists(absolute);
-        return new PathResolution(absolute, exists);
+        if (string.IsNullOrWhiteSpace(entry.FilePath))
+            return new PathResolution(entry.FilePath ?? string.Empty, false, isAccessBlocked: true);
+
+        string? relative = null;
+        try
+        {
+            if (TryResolveRelative(entry, projectRoot, out var candidate))
+                relative = candidate;
+        }
+        catch (Exception ex) when (IsInvalidPathException(ex))
+        {
+            return new PathResolution(entry.FilePath, false, isAccessBlocked: true);
+        }
+
+        string original;
+        try
+        {
+            original = Path.GetFullPath(entry.FilePath);
+        }
+        catch (Exception ex) when (IsInvalidPathException(ex))
+        {
+            return new PathResolution(entry.FilePath, false, isAccessBlocked: true);
+        }
+
+        var candidates = relative is null || PathEquals(relative, original)
+            ? new[] { original }
+            : new[] { relative, original };
+        var existing = new List<string>();
+        var hasBlockedCandidates = false;
+        foreach (var candidatePath in candidates)
+        {
+            if (!IsApprovedAndSafe(candidatePath, projectRoot))
+            {
+                hasBlockedCandidates = true;
+                continue;
+            }
+
+            if (_fileSystem.FileExists(candidatePath))
+                existing.Add(candidatePath);
+        }
+
+        if (existing.Count > 1)
+            return new PathResolution(relative ?? original, false, isAmbiguous: true);
+        if (existing.Count == 1)
+            return new PathResolution(existing[0], true);
+
+        // Keep the preferred hinted location visible when both candidates are missing. It is the
+        // most useful location to show for a project moved together with its media.
+        return new PathResolution(relative ?? original, false,
+            isAccessBlocked: hasBlockedCandidates);
     }
 
     /// <summary>
@@ -63,10 +155,7 @@ public sealed class PathResolver
     /// </summary>
     public string ResolveToAbsolute(FileEntry entry, string? projectRoot)
     {
-        if (TryResolveRelative(entry, projectRoot, out var relative))
-            return relative;
-
-        return entry.FilePath;
+        return Resolve(entry, projectRoot).ResolvedPath;
     }
 
     /// <summary>
@@ -117,6 +206,43 @@ public sealed class PathResolver
         return true;
     }
 
+    private static bool PathEquals(string left, string right) => string.Equals(left, right,
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    private bool HasReparsePointAncestor(string path)
+    {
+        var current = Path.GetFullPath(path);
+        var components = new Stack<string>();
+        while (!string.IsNullOrWhiteSpace(current))
+        {
+            components.Push(current);
+            var parent = Path.GetDirectoryName(current);
+            if (string.IsNullOrEmpty(parent) || PathEquals(parent, current))
+                break;
+            current = parent;
+        }
+
+        // Inspect parents first so an existing link is never followed to inspect a child.
+        while (components.TryPop(out var component))
+        {
+            try
+            {
+                if ((_fileSystem.GetAttributes(component) & FileAttributes.ReparsePoint) != 0)
+                    return true;
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                // A missing component cannot be a reparse point.
+                break;
+            }
+        }
+
+        return false;
+    }
+
     private static string Normalize(string relative) =>
         relative.Replace('\\', '/');
+
+    private static bool IsInvalidPathException(Exception exception) => exception is ArgumentException
+        or NotSupportedException or PathTooLongException;
 }

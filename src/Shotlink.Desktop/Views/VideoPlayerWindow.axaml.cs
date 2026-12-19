@@ -44,10 +44,15 @@ public partial class VideoPlayerWindow : Window, IPlayerSurface
     /// </summary>
     private EmbeddedVideoView? _cachedVideoView;
 
+    /// <summary>Public parameterless constructor required by Avalonia's runtime XAML loader.</summary>
+    public VideoPlayerWindow() : this(NullLogger.Instance)
+    {
+    }
+
     /// <summary>
     /// Initializes a new instance of the <see cref="VideoPlayerWindow"/> class.
     /// </summary>
-    public VideoPlayerWindow(ILogger? logger = null)
+    public VideoPlayerWindow(ILogger? logger)
     {
         _logger = logger ?? NullLogger.Instance;
         InitializeComponent();

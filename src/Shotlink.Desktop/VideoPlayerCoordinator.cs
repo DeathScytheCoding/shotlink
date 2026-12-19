@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -32,12 +33,13 @@ namespace Shotlink.Desktop;
 /// to start/stop rendering and sets/clears the <see cref="Media"/> to switch clips. The window is a
 /// dumb host. No <see cref="Shotlink.Core"/> type is referenced beyond the UI-agnostic glue.
 /// </summary>
-public sealed class VideoPlayerCoordinator : IDisposable
+public sealed class VideoPlayerCoordinator : IDisposable, IAsyncDisposable
 {
-    private readonly LibVLC _libVlc;
+    private LibVLC? _libVlc;
     private readonly IActivePlayer _player;
     private readonly VideoMediaResolver _resolver;
     private readonly ILogger<VideoPlayerCoordinator> _logger;
+    private readonly Action<string>? _notifyUser;
     private readonly Dispatcher _ui;
     private readonly object _gate = new();
 
@@ -53,25 +55,37 @@ public sealed class VideoPlayerCoordinator : IDisposable
     // result is applied (Issue 1). Also read under _gate so Open()/OnPageChanged() observe a
     // consistent value with the assignment in OnSelectedClipChangedAsync.
     private int _requestSequence;
+    private int _mediaGeneration;
+    private EventHandler<EventArgs>? _playingHandler;
+    private EventHandler<EventArgs>? _pausedHandler;
+    private EventHandler<EventArgs>? _endedHandler;
+    private EventHandler<EventArgs>? _errorHandler;
+    private EventHandler<MediaPlayerPositionChangedEventArgs>? _positionHandler;
     // Tracks the fire-and-forget dispose of the shared MediaPlayer so Dispose() can complete any
     // in-flight dispose (from Close) before re-disposing, avoiding a double-dispose race.
     private Task? _disposeTask;
+    private readonly List<Task> _playerDisposeTasks = new();
+
+    // V1-28: LibVLC ignores Play()/Position once media has reached its end, so we remember the
+    // current media path and reload it when the user plays or seeks after end-of-media.
+    private string? _currentPath;
+    private volatile bool _ended;
+    private float? _pendingSeek;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="VideoPlayerCoordinator"/> class. The
-    /// <see cref="LibVLC"/> is constructed here as the single, app-lifetime native engine.
+    /// Initializes a new instance of the <see cref="VideoPlayerCoordinator"/> class. The native
+    /// <see cref="LibVLC"/> engine is created only when the user opens the player.
     /// </summary>
     public VideoPlayerCoordinator(
         IActivePlayer player,
         VideoMediaResolver resolver,
-        ILogger<VideoPlayerCoordinator> logger)
+        ILogger<VideoPlayerCoordinator> logger,
+        Action<string>? notifyUser = null)
     {
-        // enableDebugLogs:false keeps native libvlc log spam out of the console; the coordinator
-        // logs its own transitions through the injected logger.
-        _libVlc = new LibVLC(enableDebugLogs: false);
         _player = player;
         _resolver = resolver;
         _logger = logger;
+        _notifyUser = notifyUser;
         _ui = Dispatcher.UIThread;
 
         // Observe the single IActivePlayer (MainWindowViewModel): clip changes drive playback,
@@ -118,12 +132,32 @@ public sealed class VideoPlayerCoordinator : IDisposable
     {
         lock (_gate)
         {
-            if (_window is not null)
+            if (_disposed || _window is not null)
                 return;
 
             _logger.LogInformation("Opening video player window.");
 
-            _mediaPlayer = new MediaPlayer(_libVlc);
+            try
+            {
+                // A missing or broken native VLC runtime must not prevent project organization.
+                // Initialize it only after the user asks to open the player.
+                if (_libVlc is null)
+                {
+                    LibVLCSharp.Shared.Core.Initialize(InstalledVlc.GetDirectory());
+                    _libVlc = new LibVLC(false, PlaybackFormat.EngineOptions);
+                }
+                _mediaPlayer = new MediaPlayer(_libVlc);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Could not initialize native video playback.");
+                _notifyUser?.Invoke(ex is InstalledVlc.ConfigurationException
+                    ? ex.Message
+                    : "Video preview could not start. Check that VLC 3.x x64 is installed and that SHOTLINK_VLC_DIR points to its folder if you set it.");
+                _mediaPlayer = null;
+                _player.IsPlayerOpen = false;
+                return;
+            }
             WireEvents();
 
             var window = new VideoPlayerWindow(_logger);
@@ -166,8 +200,8 @@ public sealed class VideoPlayerCoordinator : IDisposable
             }
 
             _logger.LogInformation("Closing video player window. Player={Player}; Surface={Surface}.", _mediaPlayer is not null, _surface is not null);
+            _requestSequence++;
             SetMedia(null);
-            _mediaPlayer?.Stop();
             UnwireEvents();
 
             // Detach the shared player from the VideoView BEFORE disposing it. The player stays bound
@@ -185,17 +219,7 @@ public sealed class VideoPlayerCoordinator : IDisposable
 
             // Dispose LibVLC off the UI thread: its Dispose/Stop can deadlock or fault on the UI thread.
             if (player is not null)
-                _disposeTask = Task.Run(() =>
-                {
-                    try
-                    {
-                        player.Dispose();
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, "Error disposing shared MediaPlayer.");
-                    }
-                });
+                SchedulePlayerDispose(player);
 
             // Close the window so the OS releases it and the window's own Closed handler runs.
             // CloseFromCoordinator() sets the window's recursion guard so OnClosed does not call
@@ -227,6 +251,8 @@ public sealed class VideoPlayerCoordinator : IDisposable
             _lastProjectRoot = projectRoot;
             _requestSequence++;
             mySequence = _requestSequence;
+            if (_mediaPlayer is null)
+                return;
         }
 
         try
@@ -250,24 +276,14 @@ public sealed class VideoPlayerCoordinator : IDisposable
 
             // Discard a stale resolution: if a newer selection arrived while this one was resolving,
             // its result must not overwrite the new clip (Issue 1).
-            if (mySequence != _requestSequence)
-            {
-                _logger.LogInformation("Discarding stale clip {FileId} resolution (Issue 1).", file.Id);
-                return;
-            }
-
-            await PlayClipAsync(file, projectRoot, result);
+            await ApplyResolutionAsync(file, result, mySequence);
         }
         catch (Exception ex)
         {
             // async void: any throw (e.g. the ActivePage cast) is otherwise unhandled and can crash
             // the app. Log and surface a benign message so one bad selection never takes down the app.
             _logger.LogError(ex, "Failed to handle clip change for {FileId}.", file?.Id);
-            _ui.Post(() =>
-            {
-                _vm?.ClipLabel = "This clip could not be loaded.";
-                _vm?.HasMedia = false;
-            });
+            ReportLoadFailure(mySequence);
         }
     }
 
@@ -280,16 +296,10 @@ public sealed class VideoPlayerCoordinator : IDisposable
     {
         lock (_gate)
         {
-            if (page == AppPage.Link)
-            {
-                // Returning to Link: re-resolve the retained selection so the player resumes the
-                // clip instead of staying idle (Issue 2). The window may or may not be open — the
-                // replay handles both cases, and it is sequence-guarded so a newer selection wins.
-                _ = ReplaySelectionAsync();
-                return;
-            }
-
-            _logger.LogInformation("Stopping playback because the active page is {Page} (FR-6/FR-7).", page);
+            // MainWindowViewModel publishes the new page's selection after this event.
+            _requestSequence++;
+            _lastSelectedFile = null;
+            _lastProjectRoot = null;
             StopAndClear();
         }
     }
@@ -313,7 +323,7 @@ public sealed class VideoPlayerCoordinator : IDisposable
             replayFile = _lastSelectedFile;
             replayRoot = _lastProjectRoot;
             mySequence = _requestSequence;
-            onLinkPage = _player.ActivePage is AppPage.Link;
+            onLinkPage = _player.ActivePage is AppPage.Link or AppPage.Media;
         }
 
         // No retained selection, or the active page is not Link: this page never initiates playback
@@ -325,32 +335,12 @@ public sealed class VideoPlayerCoordinator : IDisposable
         {
             var result = await Task.Run(() => _resolver.Resolve(replayFile, replayRoot));
 
-            // Discard a stale replay: a newer selection arrived after the replay was queued
-            // (Issue 1).
-            if (mySequence != _requestSequence)
-                return;
-
-            if (result is null || !result.Exists)
-            {
-                _ui.Post(() =>
-                {
-                    _vm?.ClipLabel = "This clip could not be found.";
-                    _vm?.HasMedia = false;
-                });
-                SetMedia(null);
-                return;
-            }
-
-            await PlayClipAsync(replayFile, replayRoot, result);
+            await ApplyResolutionAsync(replayFile, result, mySequence);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to replay selection.");
-            _ui.Post(() =>
-            {
-                _vm?.ClipLabel = "This clip could not be loaded.";
-                _vm?.HasMedia = false;
-            });
+            ReportLoadFailure(mySequence);
         }
     }
 
@@ -361,6 +351,12 @@ public sealed class VideoPlayerCoordinator : IDisposable
     {
         lock (_gate)
         {
+            if (_ended && _currentPath is not null)
+            {
+                SetMedia(_currentPath); // restart from the beginning
+                return;
+            }
+
             _mediaPlayer?.Play();
         }
     }
@@ -425,62 +421,86 @@ public sealed class VideoPlayerCoordinator : IDisposable
     {
         lock (_gate)
         {
+            if (_ended && _currentPath is not null)
+            {
+                // Reload, then apply the seek once playback has actually started (OnPlaying).
+
+                SetMedia(_currentPath);
+                _pendingSeek = Math.Clamp(position, 0f, 1f);
+                return;
+            }
+
             _mediaPlayer?.Position = Math.Clamp(position, 0f, 1f);
         }
     }
 
     // --- Internals ---
 
-    /// <summary>
-    /// Resolves and plays <paramref name="file"/>. Resolution runs off the UI thread (NFR-3); UI
-    /// updates are posted to the dispatcher. When <paramref name="existingResult"/> is supplied it is
-    /// the already-resolved result from the caller (used to avoid resolving twice).
-    /// </summary>
-    private async Task PlayClipAsync(FileEntry file, string? projectRoot, PathResolution? existingResult = null)
+    private async Task ApplyResolutionAsync(FileEntry file, PathResolution? result, int sequence)
     {
-        var result = existingResult ?? await Task.Run(() => _resolver.Resolve(file, projectRoot));
-        if (result is null || !result.Exists)
+        await _ui.InvokeAsync(() =>
         {
-            _ui.Post(() =>
+            lock (_gate)
             {
-                _vm?.ClipLabel = "This clip could not be found.";
-                _vm?.HasMedia = false;
-            });
-            SetMedia(null);
-            return;
-        }
+                if (sequence != _requestSequence || _vm is not { } vm)
+                    return;
 
-        _logger.LogInformation("Playing clip {Path}", result.ResolvedPath);
-        SetMedia(result.ResolvedPath);
-        _ui.Post(() =>
-        {
-            _vm?.ClipLabel = file.FileName;
-            _vm?.HasMedia = true;
+                if (result is not { Exists: true })
+                {
+                    StopAndClear(result?.IsAccessBlocked == true
+                        ? "Approve the clip's media location to preview it."
+                        : result?.IsAmbiguous == true
+                            ? "Multiple files match this clip."
+                            : "This clip could not be found.");
+                    return;
+                }
+
+                if (PlaybackFormat.DemuxerForPath(result.ResolvedPath) is null)
+                {
+                    StopAndClear("This clip's format is not supported for preview.");
+                    return;
+                }
+
+                SetMedia(result.ResolvedPath);
+                vm.ClipLabel = file.FileName;
+                vm.HasMedia = true;
+            }
         });
     }
 
-    /// <summary>
-    /// Stops and clears playback but keeps the window open. Used when the user leaves the Link page
-    /// or deselects a clip.
-    /// </summary>
-    private void StopAndClear()
+    private void ReportLoadFailure(int sequence)
+    {
+        _ui.Post(() =>
+        {
+            lock (_gate)
+            {
+                if (sequence == _requestSequence && _vm is { } vm)
+                {
+                    vm.ClipLabel = "This clip could not be loaded.";
+                    vm.HasMedia = false;
+                }
+            }
+        });
+    }
+
+    private void StopAndClear(string message = "")
     {
         lock (_gate)
         {
             SetMedia(null);
-            _mediaPlayer?.Stop();
-            _ui.Post(() =>
-            {
-                _vm?.HasMedia = false;
-                _vm?.SetStopped(true);
-                _vm?.UpdatePlaybackPosition(0f);
-            });
+            if (_vm is not { } vm)
+                return;
+
+            vm.ClipLabel = message;
+            vm.HasMedia = false;
+            vm.SetStopped(true);
+            vm.UpdatePlaybackPosition(0f);
         }
     }
 
     /// <summary>
     /// Sets the media on the shared <see cref="MediaPlayer"/>. Setting <paramref name="path"/> to
-    /// <c>null</c> clears the media. The old media is disposed before the new one is assigned.
+    /// <c>null</c> clears the media. Stop the previous input before replacing it.
     /// </summary>
     private void SetMedia(string? path)
     {
@@ -489,10 +509,25 @@ public sealed class VideoPlayerCoordinator : IDisposable
             if (_mediaPlayer is null)
                 return;
 
-            _mediaPlayer.Media?.Dispose();
-            if (path is not null)
+            if (_currentPath is not null)
+                _mediaPlayer.Stop();
+            Interlocked.Increment(ref _mediaGeneration);
+            _mediaPlayer.Media = null;
+            _ended = false;
+            _pendingSeek = null;
+            _currentPath = path;
+            if (path is not null && _libVlc is { } libVlc)
             {
-                var media = new LibVLCSharp.Shared.Media(_libVlc, new Uri(path));
+                var demuxer = PlaybackFormat.DemuxerForPath(path);
+                if (demuxer is null)
+                {
+                    _mediaPlayer.Media = null;
+                    return;
+                }
+                // Force a supported container demuxer so a playlist with a video extension
+                // cannot redirect playback to another location.
+                using var media = new LibVLCSharp.Shared.Media(libVlc, path, FromType.FromPath,
+                    $":demux={demuxer}", PlaybackFormat.SoftwareDecodingOption);
                 _mediaPlayer.Media = media;
                 // Media only loads the resource; Play() is required to start rendering.
                 _mediaPlayer.Play();
@@ -510,23 +545,46 @@ public sealed class VideoPlayerCoordinator : IDisposable
         if (_mediaPlayer is null)
             return;
 
-        _mediaPlayer.Playing += OnPlaying;
-        _mediaPlayer.Paused += OnPaused;
-        _mediaPlayer.EndReached += OnEndReached;
-        _mediaPlayer.PositionChanged += OnPositionChanged;
-        _mediaPlayer.EncounteredError += OnError;
+        // LibVLCSharp sends the event manager as sender. Capture the player so
+        // queued UI updates can reject events from a player that has closed.
+        var player = _mediaPlayer;
+        _playingHandler = (_, e) => OnPlaying(player, e);
+        _pausedHandler = (_, e) => OnPaused(player, e);
+        _endedHandler = (_, e) => OnEndReached(player, e);
+        _positionHandler = (_, e) => OnPositionChanged(player, e);
+        _errorHandler = (_, e) => OnError(player, e);
+        player.Playing += _playingHandler;
+        player.Paused += _pausedHandler;
+        player.EndReached += _endedHandler;
+        player.PositionChanged += _positionHandler;
+        player.EncounteredError += _errorHandler;
     }
 
     /// <summary>Raises <see cref="VideoPlayerViewModel.PlayingChanged"/> when playback begins.</summary>
     private void OnPlaying(object? sender, EventArgs e)
     {
-        _ui.Post(() => _vm?.SetPlaying(true));
+        var generation = Volatile.Read(ref _mediaGeneration);
+        _ui.Post(() =>
+        {
+            if (generation != Volatile.Read(ref _mediaGeneration) || !ReferenceEquals(sender, _mediaPlayer)) return;
+            if (_pendingSeek is float seek && _mediaPlayer is { } mp)
+            {
+                _pendingSeek = null;
+                mp.Position = seek;
+            }
+            _vm?.SetPlaying(true);
+        });
     }
 
     /// <summary>Raises <see cref="VideoPlayerViewModel.PlayingChanged"/> when playback pauses.</summary>
     private void OnPaused(object? sender, EventArgs e)
     {
-        _ui.Post(() => _vm?.SetPlaying(false));
+        var generation = Volatile.Read(ref _mediaGeneration);
+        _ui.Post(() =>
+        {
+            if (generation == Volatile.Read(ref _mediaGeneration) && ReferenceEquals(sender, _mediaPlayer))
+                _vm?.SetPlaying(false);
+        });
     }
 
     /// <summary>
@@ -534,8 +592,11 @@ public sealed class VideoPlayerCoordinator : IDisposable
     /// </summary>
     private void OnEndReached(object? sender, EventArgs e)
     {
+        var generation = Volatile.Read(ref _mediaGeneration);
         _ui.Post(() =>
         {
+            if (generation != Volatile.Read(ref _mediaGeneration) || !ReferenceEquals(sender, _mediaPlayer)) return;
+            _ended = true;
             _vm?.SetStopped(true);
             _vm?.UpdatePlaybackPosition(0f);
         });
@@ -547,13 +608,26 @@ public sealed class VideoPlayerCoordinator : IDisposable
     /// </summary>
     private void OnPositionChanged(object? sender, MediaPlayerPositionChangedEventArgs e)
     {
-        _ui.Post(() => _vm?.UpdatePlaybackPosition(e.Position));
+        var generation = Volatile.Read(ref _mediaGeneration);
+        _ui.Post(() =>
+        {
+            if (generation == Volatile.Read(ref _mediaGeneration) && ReferenceEquals(sender, _mediaPlayer))
+                _vm?.UpdatePlaybackPosition(e.Position);
+        });
     }
 
     /// <summary>Logs a native playback error without throwing (NFR-5).</summary>
     private void OnError(object? sender, EventArgs e)
     {
         _logger.LogError("LibVLC playback error.");
+        var generation = Volatile.Read(ref _mediaGeneration);
+        _ui.Post(() =>
+        {
+            if (generation != Volatile.Read(ref _mediaGeneration) || !ReferenceEquals(sender, _mediaPlayer)) return;
+            _vm?.ClipLabel = "This clip could not be decoded for preview.";
+            _vm?.HasMedia = false;
+            _vm?.SetStopped(true);
+        });
     }
 
     /// <summary>Unsubscribes from the shared <see cref="MediaPlayer"/> events.</summary>
@@ -562,11 +636,13 @@ public sealed class VideoPlayerCoordinator : IDisposable
         if (_mediaPlayer is null)
             return;
 
-        _mediaPlayer.Playing -= OnPlaying;
-        _mediaPlayer.Paused -= OnPaused;
-        _mediaPlayer.EndReached -= OnEndReached;
-        _mediaPlayer.PositionChanged -= OnPositionChanged;
-        _mediaPlayer.EncounteredError -= OnError;
+        _mediaPlayer.Playing -= _playingHandler;
+        _mediaPlayer.Paused -= _pausedHandler;
+        _mediaPlayer.EndReached -= _endedHandler;
+        _mediaPlayer.PositionChanged -= _positionHandler;
+        _mediaPlayer.EncounteredError -= _errorHandler;
+        _playingHandler = _pausedHandler = _endedHandler = _errorHandler = null;
+        _positionHandler = null;
     }
 
     /// <summary>
@@ -575,18 +651,30 @@ public sealed class VideoPlayerCoordinator : IDisposable
     /// <see cref="LibVLC"/> alive across reopen (FR-12, NFR-6). The <see cref="LibVLC"/> native
     /// engine is released here on final disposal.
     ///
-    /// The shared MediaPlayer is disposed on a background task; call <see cref="DisposeTask"/> to
-    /// obtain that task (e.g. on shutdown, to complete Close()'s fire-and-forget dispose before
-    /// re-disposing). The LibVLC engine dispose itself is synchronous.
+    /// The shared MediaPlayer is disposed on worker tasks; await <see cref="DisposeAsync"/> during
+    /// application shutdown so the engine outlives every player.
     /// </summary>
     public void Dispose()
+    {
+        DisposeAsync().AsTask().GetAwaiter().GetResult();
+    }
+
+    /// <summary>Asynchronously disposes every player before releasing the native LibVLC engine.</summary>
+    public async ValueTask DisposeAsync()
     {
         if (_disposed)
             return;
 
-        Task disposeTask;
+        Task[] playerDisposeTasks;
+        LibVLC? libVlc;
         lock (_gate)
         {
+            if (_disposed)
+                return;
+
+            _player.SelectedClipChanged -= OnSelectedClipChangedAsync;
+            _player.PageChanged -= OnPageChanged;
+            _requestSequence++;
             UnwireEvents();
 
             // Detach the shared player from the surface before disposing it (same ordering as Close()).
@@ -596,42 +684,47 @@ public sealed class VideoPlayerCoordinator : IDisposable
 
             var player = _mediaPlayer;
             _mediaPlayer = null;
-
-            // If Close() started a fire-and-forget dispose, complete it before re-disposing so the
-            // two dispose tasks cannot race on the same shared MediaPlayer.
-            if (_disposeTask is not null)
-            {
-                var pending = _disposeTask;
-                _disposeTask = null;
-                pending.Wait();
-            }
-
-            // Dispose LibVLC off the UI thread; its Dispose/Stop can deadlock or fault on the UI thread.
             if (player is not null)
-            {
-                _disposeTask = Task.Run(() =>
-                {
-                    try
-                    {
-                        player.Dispose();
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, "Error disposing shared MediaPlayer.");
-                    }
-                });
-                disposeTask = _disposeTask;
-            }
-            else
-            {
-                disposeTask = Task.CompletedTask;
-            }
+                SchedulePlayerDispose(player);
 
-            _libVlc?.Dispose();
+            playerDisposeTasks = _playerDisposeTasks.ToArray();
+            _playerDisposeTasks.Clear();
+            _disposeTask = null;
+            libVlc = _libVlc;
+            _libVlc = null;
+            _disposed = true;
         }
+
+        // Do not block Avalonia's dispatcher: native player disposal can emit callbacks that need it.
+        await Task.WhenAll(playerDisposeTasks).ConfigureAwait(false);
+        try
+        {
+            libVlc?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error disposing native LibVLC engine.");
+        }
+
         _logger.LogDebug("VideoPlayerCoordinator.Dispose() complete.");
-        _disposed = true;
         GC.SuppressFinalize(this);
+    }
+
+    private void SchedulePlayerDispose(MediaPlayer player)
+    {
+        var task = Task.Run(() =>
+        {
+            try
+            {
+                player.Dispose();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error disposing shared MediaPlayer.");
+            }
+        });
+        _playerDisposeTasks.Add(task);
+        _disposeTask = Task.WhenAll(_playerDisposeTasks);
     }
 
     /// <summary>

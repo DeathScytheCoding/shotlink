@@ -1,23 +1,23 @@
 <UserControl xmlns="https://github.com/avaloniaui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:vm="using:Shotlink.Core.ViewModels"
-             xmlns:helpers="using:Shotlink.Desktop.Helpers"
-             xmlns:controls="clr-namespace:Shotlink.Desktop.Controls"
-             xmlns:avalonia="using:Avalonia.Controls"
-             x:Class="Shotlink.Desktop.Views.ShotListPane"
-             x:DataType="vm:ShotListViewModel">
+              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+              xmlns:vm="using:Shotlink.Core.ViewModels"
+              xmlns:helpers="using:Shotlink.Desktop.Helpers"
+              xmlns:controls="clr-namespace:Shotlink.Desktop.Controls"
+              xmlns:avalonia="using:Avalonia.Controls"
+              x:Class="Shotlink.Desktop.Views.ShotListPane"
+              x:DataType="vm:ShotListViewModel">
 
     <!-- The single shared shot-list panel. Its DataContext is the MainWindowViewModel.ShotList
          view model, so the Shot and Transfer pages both bind to the SAME Shots collection and
          SelectedShot selection (one live pane, never a copy). The ItemTemplate and the per-clip
          unlink handler mirror the Link page's shot list exactly. The page supplies its own
-         "Shots" header.
+         "Shots" header and its own search toolbar row above this pane.
          Glass: the whole pane is wrapped in a frosted GlassCard so it refracts the window
          backdrop and reads as a glass panel on the Shot page. -->
 
     <!-- Exposes the shared InverseBooleanConverter under the "InverseBoolToVis" key so the
-          empty-state IsVisible binding below can resolve it. This key was previously declared in
-          MainWindow/LauncherModal only, not in this pane's resource scope. -->
+         empty-state IsVisible binding below can resolve it. This key was previously declared in
+         MainWindow/LauncherModal only, not in this pane's resource scope. -->
     <UserControl.Resources>
         <helpers:InverseBooleanConverter x:Key="InverseBoolToVis"/>
         <!-- The shot-list item template paints the ShotStatus badge with this converter. It was
@@ -31,8 +31,8 @@
     <controls:GlassCard>
         <Border BorderThickness="0" CornerRadius="0">
             <Panel>
-                <ListBox ItemsSource="{Binding Shots}"
-                         SelectedItem="{Binding SelectedShot, Mode=TwoWay}">
+                <ListBox ItemsSource="{Binding FilteredShots}"
+                        SelectedItem="{Binding SelectedShot, Mode=TwoWay}">
                     <ListBox.Styles>
                         <Style Selector="ListBoxItem">
                             <Setter Property="Padding" Value="8,6"/>
@@ -40,13 +40,38 @@
                     </ListBox.Styles>
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:ShotItemViewModel">
-                            <StackPanel Spacing="4">
+                            <Grid ColumnDefinitions="*,Auto">
+                            <!-- Reorder arrows (V1-06): up/down side by side on the right of the row.
+                                 IsEnabled follows CanMoveUp/CanMoveDown so the first visible shot's
+                                 up arrow and the last visible shot's down arrow are disabled. -->
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2"
+                                        VerticalAlignment="Top" Margin="8,0,0,0">
+                                <Button Classes="Unlink" Padding="0" Width="24" Height="24"
+                                        ToolTip.Tip="Move shot up"
+                                        Command="{Binding MoveUpCommand}"
+                                        IsEnabled="{Binding CanMoveUp}">
+                                    <Path Data="M 2,8 L 6,3 L 10,8" Stretch="Uniform" Width="12" Height="12"
+                                          Stroke="White" StrokeThickness="1.5"/>
+                                </Button>
+                                <Button Classes="Unlink" Padding="0" Width="24" Height="24"
+                                        ToolTip.Tip="Move shot down"
+                                        Command="{Binding MoveDownCommand}"
+                                        IsEnabled="{Binding CanMoveDown}">
+                                    <Path Data="M 2,3 L 6,8 L 10,3" Stretch="Uniform" Width="12" Height="12"
+                                          Stroke="White" StrokeThickness="1.5"/>
+                                </Button>
+                            </StackPanel>
+                            <StackPanel Grid.Column="0" Spacing="4">
                                 <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
                                 <TextBlock Text="{Binding Notes}"
                                            FontSize="12"
                                            Opacity="0.75"
                                            TextWrapping="Wrap"
                                            IsVisible="{Binding HasNotes}"/>
+                                <TextBlock Text="{Binding MatchedClipNames, StringFormat='Matching clip: {}{0}'}"
+                                           FontSize="11" Opacity="0.85" Foreground="#FFD8B4FE"
+                                           TextWrapping="Wrap"
+                                           IsVisible="{Binding HasMatchedClips}"/>
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <Border CornerRadius="9" Padding="6,2"
                                             Background="{Binding Status, Converter={StaticResource StatusBadge}}"
@@ -54,6 +79,15 @@
                                         <TextBlock Text="{Binding Status}" FontSize="10" Foreground="White" HorizontalAlignment="Center"/>
                                     </Border>
                                     <TextBlock Text="{Binding ClipCount, StringFormat='{}{0} clip(s)'}" Opacity="0.7" VerticalAlignment="Center"/>
+                                    <TextBlock Text="⚠ Missing media" FontSize="11" Foreground="#FFDC2626"
+                                               VerticalAlignment="Center"
+                                               IsVisible="{Binding HasMissingMedia}"/>
+                                    <TextBlock Text="🔒 Media folder needs approval" FontSize="11" Foreground="#FFD97706"
+                                               VerticalAlignment="Center"
+                                               IsVisible="{Binding HasBlockedMedia}"/>
+                                    <TextBlock Text="⚠ Choose between media files" FontSize="11" Foreground="#FFD97706"
+                                               VerticalAlignment="Center"
+                                               IsVisible="{Binding HasAmbiguousMedia}"/>
                                     <TextBlock Text="{Binding MinimumClipsWanted, StringFormat='Min {}{0}'}"
                                                FontSize="11" Opacity="0.75" VerticalAlignment="Center"
                                                IsVisible="{Binding HasMinimum}"/>
@@ -62,11 +96,26 @@
                                 <!-- Linked clips with per-clip unlink. Hidden on the transfer and
                                      shot pages via the ShowLinkedClips flag; kept on the link page. -->
                                 <ItemsControl ItemsSource="{Binding LinkedClips}"
-                                              IsVisible="{Binding ShowLinkedClips}">
+                                               IsVisible="{Binding ShowLinkedClips}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="vm:LinkedClip">
                                             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2">
                                                 <TextBlock Text="{Binding FileName}" Opacity="0.9" VerticalAlignment="Center"/>
+                                                <TextBlock Text="(file missing)" FontSize="11" Foreground="#FFDC2626"
+                                                           VerticalAlignment="Center"
+                                                           IsVisible="{Binding IsActuallyMissing}"/>
+                                                <TextBlock Text="(folder approval required)" FontSize="11" Foreground="#FFD97706"
+                                                           VerticalAlignment="Center"
+                                                           IsVisible="{Binding IsAccessBlocked}"/>
+                                                <TextBlock Text="(choose media file)" FontSize="11" Foreground="#FFD97706"
+                                                           VerticalAlignment="Center"
+                                                           IsVisible="{Binding IsAmbiguous}"/>
+                                                <Button Classes="Unlink" Padding="6,0" Height="24"
+                                                        VerticalAlignment="Center"
+                                                        Content="Folder"
+                                                        FontSize="11"
+                                                        ToolTip.Tip="Show this clip in Windows Explorer"
+                                                        Click="OnOpenClipFolderClicked"/>
                                                 <Button Classes="Unlink" Padding="0" Width="24" Height="24"
                                                         VerticalAlignment="Center"
                                                         ToolTip.Tip="Unlink this clip from the shot"
@@ -92,13 +141,21 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                             </StackPanel>
+                            </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
 
-                <!-- Empty state: no shots -->
+                <!-- Empty state: no shots loaded at all -->
                 <TextBlock Text="No shots yet."
                            IsVisible="{Binding HasShots, Converter={StaticResource InverseBoolToVis}}"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Opacity="0.6"/>
+
+                <!-- Empty state: shots loaded but none match the search -->
+                <TextBlock Text="No shots found."
+                           IsVisible="{Binding HasShotsAndNoMatches}"
                            HorizontalAlignment="Center"
                            VerticalAlignment="Center"
                            Opacity="0.6"/>

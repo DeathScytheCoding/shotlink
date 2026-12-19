@@ -47,6 +47,12 @@
                                     <TextBlock Text="{Binding CodecText}"/>
                                     <TextBlock Text="{Binding FileSizeText}"/>
                                 </StackPanel>
+                                <TextBlock Text="Media folder needs approval" Foreground="#FFD97706" FontSize="11"
+                                           IsVisible="{Binding IsAccessBlocked}"/>
+                                <TextBlock Text="Multiple files match; relink to choose" Foreground="#FFD97706" FontSize="11"
+                                           IsVisible="{Binding IsAmbiguous}"/>
+                                <TextBlock Text="Media file is missing" Foreground="#FFDC2626" FontSize="11"
+                                           IsVisible="{Binding IsActuallyMissing}"/>
                             </StackPanel>
                         </Border>
                     </DataTemplate>

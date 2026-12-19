@@ -1,0 +1,24 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:Shotlink.Desktop.Controls"
+        x:Class="Shotlink.Desktop.Views.Dialogs.RelinkDialog"
+        Title="Relink Missing Media"
+        Width="760" Height="520"
+        WindowStartupLocation="CenterOwner">
+    <controls:GlassCard>
+        <Grid Margin="20" RowDefinitions="Auto,*,Auto" RowSpacing="12">
+            <TextBlock x:Name="SummaryText" TextWrapping="Wrap"/>
+            <ScrollViewer Grid.Row="1">
+                <StackPanel x:Name="RowsPanel" Spacing="10"/>
+            </ScrollViewer>
+            <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <TextBlock x:Name="ConflictText" Text="A replacement can be used only once. Choose a different file or leave one entry missing."
+                           TextWrapping="Wrap" VerticalAlignment="Center" IsVisible="False"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="CancelButton" Content="Cancel" Width="100" IsCancel="True"/>
+                    <Button x:Name="ApplyButton" Content="Relink" Width="100" IsDefault="True" IsEnabled="False"/>
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </controls:GlassCard>
+</Window>

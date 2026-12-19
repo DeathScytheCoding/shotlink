@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using Avalonia.Interactivity;
+using Shotlink.Core.Projects;
 
 namespace Shotlink.Desktop.Views.Dialogs;
 
@@ -25,7 +26,6 @@ public partial class SaveAsDialog : Window
 
     public SaveAsDialog(string defaultName)
     {
-        System.Diagnostics.Debug.WriteLine($"SaveAsDialog ctor called: {defaultName}");
         _defaultName = defaultName;
         InitializeComponent();
         NameBox.Text = defaultName;
@@ -78,7 +78,7 @@ public partial class SaveAsDialog : Window
             return;
         }
 
-        var safeName = Sanitize(name);
+        var safeName = WindowsFileName.Sanitize(name);
         if (string.IsNullOrWhiteSpace(safeName))
         {
             ErrorMessage.Text = "Project name must contain at least one valid character.";
@@ -102,13 +102,6 @@ public partial class SaveAsDialog : Window
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         _location = Path.Combine(appData, "Shotlink", "Projects");
         LocationBox.Text = _location;
-    }
-
-    private static string Sanitize(string name)
-    {
-        foreach (var c in Path.GetInvalidFileNameChars())
-            name = name.Replace(c, '_');
-        return name.Trim('.', ' ');
     }
 
 }

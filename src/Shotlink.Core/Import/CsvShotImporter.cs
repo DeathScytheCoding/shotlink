@@ -17,6 +17,9 @@ public sealed record CsvShotRow(string Name, string? Notes, string? RawMinimum);
 /// </summary>
 public static class CsvShotImporter
 {
+    public const int MaxInputCharacters = 5 * 1024 * 1024;
+    public const int MaxRows = 100_000;
+    public const int MaxFieldCharacters = 64 * 1024;
     /// <summary>
     /// Parses the raw CSV text into <see cref="CsvShotRow"/> values.
     /// </summary>
@@ -26,19 +29,27 @@ public static class CsvShotImporter
     /// A tuple of <c>(rows, error)</c>. <c>error</c> is null on success; otherwise a
     /// human-readable message and <c>rows</c> is empty.
     /// </returns>
-    public static (IReadOnlyList<CsvShotRow> Rows, string? Error) Parse(string content, bool skipHeader = true)
+    public static (IReadOnlyList<CsvShotRow> Rows, string? Error) Parse(string content, bool skipHeader = true,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(content);
+        if (content.Length > MaxInputCharacters)
+            return (Array.Empty<CsvShotRow>(), $"The CSV exceeds the supported limit of {MaxInputCharacters:N0} characters.");
+        content = content.TrimStart('\uFEFF');
 
         var rows = new List<CsvShotRow>();
         var firstNonEmpty = true;
 
         // Split into records while tracking quote state so that newlines embedded inside
         // quoted fields (valid in RFC 4180) do not prematurely end a record.
-        foreach (var record in SplitRecords(content))
+        foreach (var record in SplitRecords(content, cancellationToken))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(record))
                 continue;
+
+            if (!HasValidQuoteStructure(record))
+                return (Array.Empty<CsvShotRow>(), "A CSV row contains malformed quoting.");
 
             // Drop the first non-empty line if it looks like a header row.
             if (skipHeader && firstNonEmpty)
@@ -54,6 +65,8 @@ public static class CsvShotImporter
             var fields = SplitLine(record);
             if (fields.Count != 3)
                 return (Array.Empty<CsvShotRow>(), $"Each row must have exactly 3 columns (name, notes, minimum clips). Got {fields.Count}.");
+            if (fields.Any(field => field.Length > MaxFieldCharacters))
+                return (Array.Empty<CsvShotRow>(), $"A CSV field exceeds the supported limit of {MaxFieldCharacters:N0} characters.");
 
             var name = fields[0].Trim();
             var notes = fields[1].Trim();
@@ -68,6 +81,8 @@ public static class CsvShotImporter
                 return (Array.Empty<CsvShotRow>(), $"The minimum clips value '{rawMinimum}' is not a valid non-negative integer.");
 
             rows.Add(new CsvShotRow(name, string.IsNullOrWhiteSpace(notes) ? null : notes, string.IsNullOrWhiteSpace(rawMinimum) ? null : rawMinimum));
+            if (rows.Count > MaxRows)
+                return (Array.Empty<CsvShotRow>(), $"The CSV exceeds the supported limit of {MaxRows:N0} shots.");
         }
 
         return (rows, null);
@@ -78,7 +93,7 @@ public static class CsvShotImporter
     /// normalized to LF first. A record boundary is only honored when the parser is not inside a
     /// quoted field, so embedded newlines (valid in RFC 4180) are preserved within the record.
     /// </summary>
-    private static IEnumerable<string> SplitRecords(string content)
+    private static IEnumerable<string> SplitRecords(string content, CancellationToken cancellationToken)
     {
         var normalized = content.Replace("\r\n", "\n").Replace("\r", "\n");
 
@@ -91,6 +106,8 @@ public static class CsvShotImporter
         // unescape "" -> ".
         while (i < normalized.Length)
         {
+            if ((i & 4095) == 0)
+                cancellationToken.ThrowIfCancellationRequested();
             var c = normalized[i];
 
             if (c == '"')
@@ -190,53 +207,74 @@ public static class CsvShotImporter
     }
 
     /// <summary>
-    /// Returns true when the first line looks like a header rather than data. A row is treated as a
-    /// header when every field is non-numeric AND at least one field contains a header-like token
-    /// (name/notes/minimum/clip). This keeps a legitimate first-data row from being mistaken for a
-    /// header when the file has no header at all.
+    /// Returns true only when the first row exactly matches a supported column heading set.
     /// </summary>
     private static bool LooksLikeHeader(IReadOnlyList<string> cells)
     {
         if (cells.Count != 3)
             return false;
 
-        var anyHeaderToken = false;
-        foreach (var cell in cells)
-        {
-            var lower = cell.Trim().ToLowerInvariant();
-            if (string.IsNullOrEmpty(lower))
-                continue;
-
-            if (IsNumericLower(lower))
-                return false;
-
-            if (lower.Contains("name")
-                || lower.Contains("notes")
-                || lower.Contains("note")
-                || lower.Contains("min")
-                || lower.Contains("clip"))
-            {
-                anyHeaderToken = true;
-            }
-        }
-
-        return anyHeaderToken;
+        return IsHeader(cells[0], "name", "shot", "shot name")
+            && IsHeader(cells[1], "notes", "note", "description")
+            && IsHeader(cells[2], "minimum", "min", "minimum clips", "min clips",
+                "minimum clips wanted", "min clips wanted");
     }
 
-    /// <summary>
-    /// Returns true when <paramref name="value"/> is a plain numeric string (e.g. "3", "12").
-    /// </summary>
-    private static bool IsNumericLower(string value)
+    private static bool IsHeader(string value, params string[] accepted)
     {
-        if (string.IsNullOrEmpty(value))
-            return false;
+        var normalized = string.Join(' ', value.Trim().ToLowerInvariant().Split((char[]?)null,
+            StringSplitOptions.RemoveEmptyEntries));
+        return accepted.Contains(normalized, StringComparer.Ordinal);
+    }
 
-        foreach (var c in value)
+    private static bool HasValidQuoteStructure(string record)
+    {
+        var inQuotes = false;
+        var afterClosingQuote = false;
+        var atFieldStart = true;
+
+        for (var i = 0; i < record.Length; i++)
         {
-            if (!char.IsDigit(c))
-                return false;
+            var c = record[i];
+            if (inQuotes)
+            {
+                if (c != '"')
+                    continue;
+                if (i + 1 < record.Length && record[i + 1] == '"')
+                {
+                    i++;
+                    continue;
+                }
+                inQuotes = false;
+                afterClosingQuote = true;
+                continue;
+            }
+
+            if (afterClosingQuote)
+            {
+                if (c != ',')
+                    return false;
+                afterClosingQuote = false;
+                atFieldStart = true;
+                continue;
+            }
+
+            if (c == ',')
+            {
+                atFieldStart = true;
+                continue;
+            }
+            if (c == '"')
+            {
+                if (!atFieldStart)
+                    return false;
+                inQuotes = true;
+                atFieldStart = false;
+                continue;
+            }
+            atFieldStart = false;
         }
 
-        return true;
+        return !inQuotes;
     }
 }

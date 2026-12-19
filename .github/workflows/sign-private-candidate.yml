@@ -1,0 +1,113 @@
+name: Sign private Windows candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      review_run_id:
+        description: Successful private Windows review workflow run ID for this commit
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  sign:
+    if: github.event.repository.private == true && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    environment: release-signing
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          global-json-file: global.json
+      - name: Retrieve the reviewed artifact from this commit
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEW_RUN_ID: ${{ inputs.review_run_id }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if ($env:REVIEW_RUN_ID -notmatch '^[0-9]+$') { throw 'Invalid review run ID.' }
+          $runJson = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:REVIEW_RUN_ID"
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect review run.' }
+          $run = $runJson | ConvertFrom-Json
+          if ($run.path -ne '.github/workflows/review-candidate.yml' -or $run.event -ne 'workflow_dispatch' -or
+              $run.conclusion -ne 'success' -or $run.head_sha -ne $env:GITHUB_SHA -or $run.head_branch -ne $env:DEFAULT_BRANCH -or
+              $run.head_repository.full_name -ne $env:GITHUB_REPOSITORY) { throw 'Review run is not a successful trusted run for this commit.' }
+          gh run download $env:REVIEW_RUN_ID --repo $env:GITHUB_REPOSITORY --name unsigned-win-x64-review --dir artifacts/source-review
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot download reviewed artifact.' }
+          $commit = (Get-Content artifacts/source-review/commit.txt -Raw).Trim()
+          if ($commit -ne $env:GITHUB_SHA) { throw 'Artifact commit differs from the reviewed commit.' }
+          ./tools/Expand-VerifiedCandidate.ps1 -ZipPath artifacts/source-review/Shotlink-win-x64.zip -Checksums artifacts/source-review/files.sha256.csv -Destination artifacts/signing-work/candidate
+          ./tools/Test-PublishedSqlite.ps1 -Candidate artifacts/signing-work/candidate
+      - name: Sign and timestamp the reviewed executable
+        shell: pwsh
+        env:
+          RELEASE_PFX_BASE64: ${{ secrets.RELEASE_PFX_BASE64 }}
+          RELEASE_PFX_PASSWORD: ${{ secrets.RELEASE_PFX_PASSWORD }}
+          RELEASE_CERT_THUMBPRINT: ${{ vars.RELEASE_CERT_THUMBPRINT }}
+          RELEASE_TIMESTAMP_URL: ${{ vars.RELEASE_TIMESTAMP_URL }}
+        run: |
+          $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin'
+          $tools = @(Get-ChildItem -LiteralPath $kits -Directory | Sort-Object Name -Descending | ForEach-Object {
+            $path = Join-Path $_.FullName 'x64/signtool.exe'
+            if (Test-Path -LiteralPath $path -PathType Leaf) { $path }
+          })
+          if (!$tools.Count) { throw 'Windows SDK SignTool is unavailable.' }
+          ./tools/Sign-CandidateExecutable.ps1 -Candidate artifacts/signing-work/candidate -SignTool $tools[0] -TimestampUrl $env:RELEASE_TIMESTAMP_URL
+      - name: Package once and generate final evidence
+        shell: pwsh
+        env:
+          REVIEW_RUN_ID: ${{ inputs.review_run_id }}
+          RELEASE_PUBLISHER: ${{ vars.RELEASE_PUBLISHER }}
+        run: |
+          $out = 'artifacts/signed-review'
+          $candidate = 'artifacts/signing-work/candidate'
+          if (!$env:RELEASE_PUBLISHER) { throw 'Publisher name is required.' }
+          New-Item -ItemType Directory -Path $out | Out-Null
+          ./tools/Write-CandidateChecksums.ps1 -Candidate $candidate -Checksums "$out/files.sha256.csv"
+          ./tools/Test-SignedCandidateContinuity.ps1 -ReviewedChecksums artifacts/source-review/files.sha256.csv -SignedChecksums "$out/files.sha256.csv"
+          ./tools/Package-Candidate.ps1 -Candidate $candidate -Checksums "$out/files.sha256.csv" -ZipPath "$out/Shotlink-win-x64.zip" | Out-File "$out/zip-hash.txt"
+          dotnet tool install Microsoft.Sbom.DotNetTool --version 4.1.5 --tool-path "$env:RUNNER_TEMP/sbom"
+          if ($LASTEXITCODE -ne 0) { throw 'SBOM tool installation failed.' }
+          $tool = Join-Path $env:RUNNER_TEMP 'sbom/sbom-tool.exe'
+          New-Item -ItemType Directory -Path "$out/sbom" | Out-Null
+          & $tool generate -b $candidate -bc src/Shotlink.Desktop -m "$out/sbom" -pn Shotlink -pv 1.0.0 -ps $env:RELEASE_PUBLISHER -mi SPDX:2.2
+          if ($LASTEXITCODE -ne 0) { throw 'SBOM generation failed.' }
+          & $tool validate -b $candidate -m "$out/sbom/_manifest" -o "$out/sbom/validation.json" -mi SPDX:2.2 -n
+          if ($LASTEXITCODE -ne 0) { throw 'SBOM validation failed.' }
+          Copy-Item artifacts/source-review/third-party -Destination "$out/source-third-party" -Recurse
+          Copy-Item artifacts/source-review/vlc-upstream-correspondence.csv -Destination "$out/vlc-upstream-correspondence.csv"
+          $signature = Get-AuthenticodeSignature -LiteralPath "$candidate/Shotlink.Desktop.exe"
+          $provenance = [ordered]@{
+            commit = $env:GITHUB_SHA
+            reviewRun = $env:REVIEW_RUN_ID
+            signingRun = $env:GITHUB_RUN_ID
+            runner = "$env:RUNNER_OS $env:RUNNER_ARCH $env:ImageOS $env:ImageVersion"
+            sdk = (dotnet --version).Trim()
+            sourceZipSha256 = (Get-FileHash artifacts/source-review/Shotlink-win-x64.zip -Algorithm SHA256).Hash
+            signerThumbprint = $signature.SignerCertificate.Thumbprint
+            timestampThumbprint = $signature.TimeStamperCertificate.Thumbprint
+          }
+          $provenance | ConvertTo-Json | Set-Content "$out/provenance.json" -Encoding utf8
+          dotnet --info | Out-File "$out/dotnet-info.txt"
+      - name: Authenticate final file hashes
+        shell: pwsh
+        env:
+          RELEASE_PFX_BASE64: ${{ secrets.RELEASE_PFX_BASE64 }}
+          RELEASE_PFX_PASSWORD: ${{ secrets.RELEASE_PFX_PASSWORD }}
+          RELEASE_CERT_THUMBPRINT: ${{ vars.RELEASE_CERT_THUMBPRINT }}
+        run: |
+          ./tools/Write-ReleaseManifest.ps1 -Directory artifacts/signed-review
+          ./tools/Write-ReleaseManifest.ps1 -Directory artifacts/signed-review -Verify -Thumbprint $env:RELEASE_CERT_THUMBPRINT
+      - name: Store signed private rehearsal
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: signed-win-x64-rehearsal
+          path: artifacts/signed-review/
+          if-no-files-found: error
+          retention-days: 7

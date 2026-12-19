@@ -15,7 +15,7 @@ namespace Shotlink.Core.ViewModels;
 /// The active application page. This enum is UI-agnostic and is consumed by the Desktop layer's
 /// page-navigation <c>TabControl</c>.
 /// </summary>
-public enum AppPage { Shot = 0, Link = 1, Transfer = 2 }
+public enum AppPage { Shot = 0, Link = 1, Transfer = 2, Media = 3 }
 
 /// <summary>
 /// ViewModel for the main application window.
@@ -59,6 +59,9 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
       /// Gets the folder browser panel view model.
       /// </summary>
       public FolderBrowserViewModel FolderBrowser { get; }
+
+      /// <summary>Gets the Media tab's folder browser (V1-32).</summary>
+      public MediaBrowserViewModel MediaBrowser { get; }
 
       /// <summary>
       /// Gets the project bar view model that owns the project lifecycle commands (New/Open/Save/
@@ -208,11 +211,14 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
         _projectService = projectService;
         _logger = logger;
         _pathResolver = pathResolver;
-        ShotList = new ShotListViewModel(dbOptions, shotListLogger, projectService);
+        MediaBrowser = new MediaBrowserViewModel(pathResolver);
+        ShotList = new ShotListViewModel(dbOptions, shotListLogger, projectService, pathResolver);
         FolderBrowser = new FolderBrowserViewModel(serviceProvider, folderBrowserLogger);
         ProjectBar = new ProjectBarViewModel(projectService, projectBarLogger);
         TransferPane = new TransferPaneViewModel(dbOptions, transferPaneLogger, pathResolver, serviceProvider);
         TransferPane.ProjectRoot = _projectService.ActiveProject?.ProjectRoot;
+        TransferPane.ProjectName = _projectService.ActiveProject?.Name ?? string.Empty;
+        TransferPane.ProjectId = _projectService.ActiveProject?.ProjectId ?? Guid.Empty;
 
         // Keep the shot list pointed at the active project's store and refresh the title.
         _projectService.ProjectChanged += OnProjectChanged;
@@ -225,6 +231,11 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
 
         // Funnel child status messages into the single transient bottom-center status bar.
         ShotList.StatusChanged += ShowTransientStatus;
+        ShotList.LinksChanged += (_, _) => FolderBrowser.SetLinkedClipIds(ShotList.GetLinkedClipIds());
+        MediaBrowser.StatusChanged += ShowTransientStatus;
+        MediaBrowser.StatusSeverityChanged += ShowTransientStatus;
+        MediaBrowser.PropertyChanged += OnMediaBrowserChanged;
+        FolderBrowser.ScannedFiles.CollectionChanged += (_, _) => SyncMediaBrowserProjectPaths();
         FolderBrowser.StatusChanged += ShowTransientStatus;
 
         // Route child severity signals into the severity host. These do not set a message; they
@@ -257,7 +268,16 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
     private void OnSelectedPageChangedForPlayer(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(SelectedPage))
+        {
             PageChanged?.Invoke(SelectedPage);
+
+            // Link and Media both preview through the shared player but have separate selections;
+            // announce the entered page's selection so the player never replays the other page's clip.
+            if (SelectedPage == AppPage.Media)
+                SelectedClipChanged?.Invoke(MediaBrowser.SelectedFile, ProjectRoot);
+            else if (SelectedPage == AppPage.Link)
+                SelectedClipChanged?.Invoke(FolderBrowser.SelectedFile, ProjectRoot);
+        }
     }
 
     /// <summary>
@@ -334,17 +354,25 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
     /// </summary>
     public async Task SetProjectSessionAsync(IProjectSession? session)
     {
+        var options = session?.Options ?? _dbOptions;
+        ShotList.DbOptions = options;
+        ShotList.ProjectRoot = session?.ProjectRoot;
+        TransferPane.DbOptions = options;
+        TransferPane.ProjectRoot = session?.ProjectRoot;
+        TransferPane.ProjectName = session?.Name ?? string.Empty;
+        TransferPane.ProjectId = session?.ProjectId ?? Guid.Empty;
+
         if (session is null)
         {
             ShotList.ClearShots();
             FolderBrowser.ClearProjectFiles();
+            await TransferPane.LoadForSelectedShotAsync(null, null);
             return;
         }
 
         if (session.Options is null)
             return;
 
-        ShotList.DbOptions = session.Options;
         await Task.WhenAll(
             ShotList.LoadShotsAsync(),
             FolderBrowser.LoadProjectFilesAsync(session.Options, session.ProjectRoot));
@@ -404,10 +432,10 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
         // file path and app prefix are no longer exposed in the title.
         Title = session?.Name ?? "ShotLink";
         ProjectRoot = session?.ProjectRoot;
+        MediaBrowser.ProjectRoot = session?.ProjectRoot;
 
         // Re-point the transfer pane at the active store so its clip list reflects the current
         // project, mirroring how the shot list re-points its store.
-        TransferPane.DbOptions = session?.Options ?? _dbOptions;
         await SetProjectSessionAsync(session);
 
         // Reflect the clips for the currently selected shot in the transfer pane. ProjectRoot was
@@ -470,6 +498,8 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
             {
                 $"Copied {result.CopiedCount} clip{(result.CopiedCount == 1 ? "" : "s")} to {result.DestinationFolder}.",
             };
+            if (result.IsCancelled)
+                parts.Add($"Copy cancelled; {result.CancelledCount} clip(s) were not copied.");
             if (result.MissingCount > 0)
                 parts.Add($"{result.MissingCount} missing.");
             if (result.CollisionsCount > 0)
@@ -490,6 +520,30 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
     /// <summary>
     /// Refreshes the Link Clip enabled state when a panel selection property changes.
     /// </summary>
+    private void OnMediaBrowserChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        // Preview the selected file only while the Media tab is showing.
+        if (e.PropertyName == nameof(MediaBrowser.SelectedItem) && SelectedPage == AppPage.Media)
+            SelectedClipChanged?.Invoke(MediaBrowser.SelectedFile, ProjectRoot);
+    }
+
+    private void SyncMediaBrowserProjectPaths()
+        => MediaBrowser.SetProjectPaths(FolderBrowser.ScannedFiles.Select(f => f.FilePath));
+
+    /// <summary>
+    /// Adds the media browser's selected file to the project's media (V1-32). The scanner matches by
+    /// normalized path, so a file already in the project is reported rather than duplicated.
+    /// </summary>
+    [RelayCommand]
+    public async Task AddSelectedBrowserFileAsync()
+    {
+        if (MediaBrowser.SelectedItem is not { IsFile: true } item)
+            return;
+
+        await AddVideoFilesAsync(new[] { item.FullPath });
+        SyncMediaBrowserProjectPaths();
+    }
+
     private void OnPanelSelectionChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(ShotList.SelectedShot) or nameof(FolderBrowser.SelectedFile))
@@ -500,7 +554,7 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
 
         // Notify the Desktop player layer when the Link clip selection changes (FR-3). Runs on the
         // shot list's or folder browser's PropertyChanged, so it fires on both shot and clip changes.
-        if (e.PropertyName == nameof(FolderBrowser.SelectedFile))
+        if (e.PropertyName == nameof(FolderBrowser.SelectedFile) && SelectedPage != AppPage.Media)
             SelectedClipChanged?.Invoke(FolderBrowser.SelectedFile, ProjectRoot);
     }
 
@@ -516,6 +570,59 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
 
         return FolderBrowser.AddVideoFilesAsync(filePaths, project.ProjectRoot, project.Options);
     }
+
+    /// <summary>
+    /// Approves a folder selected by the user as a media location. Stored project paths remain
+    /// blocked until an explicit folder selection grants access to their root.
+    /// </summary>
+    public async Task ApproveMediaRootAsync(string root)
+    {
+        var project = _projectService.ActiveProject;
+        _pathResolver.AccessPolicy.ApproveRoot(root, project?.ProjectRoot);
+        if (project?.Options is null)
+            return;
+
+        await FolderBrowser.LoadProjectFilesAsync(project.Options, project.ProjectRoot);
+        await ShotList.LoadShotsAsync();
+        await TransferPane.LoadForSelectedShotAsync(ShotList.SelectedShot, project.ProjectRoot);
+
+        if (SelectedPage == AppPage.Link)
+            SelectedClipChanged?.Invoke(FolderBrowser.SelectedFile, ProjectRoot);
+        else if (SelectedPage == AppPage.Media)
+            SelectedClipChanged?.Invoke(MediaBrowser.SelectedFile, ProjectRoot);
+    }
+
+    /// <summary>Reports whether a root is already approved for the active project.</summary>
+    public bool IsMediaRootApproved(string root)
+        => _pathResolver.AccessPolicy.IsApproved(root, _projectService.ActiveProject?.ProjectRoot);
+
+    /// <summary>Replaces the active project's approvals with the roots selected in its review dialog.</summary>
+    public async Task ApplyMediaRootApprovalsAsync(IReadOnlyList<string> roots, string? projectScope = null,
+        Guid? projectId = null)
+    {
+        var project = _projectService.ActiveProject;
+        var scope = projectScope ?? project?.ProjectRoot;
+        if (project?.Options is null || !PathRootsEqual(project.ProjectRoot, scope)
+            || (projectId is not null && project.ProjectId != projectId.Value))
+            return;
+
+        _pathResolver.AccessPolicy.Clear(scope);
+        foreach (var root in roots)
+            _pathResolver.AccessPolicy.ApproveRoot(root, scope);
+
+        await FolderBrowser.LoadProjectFilesAsync(project.Options, project.ProjectRoot);
+        if (!ReferenceEquals(project, _projectService.ActiveProject)) return;
+        await ShotList.LoadShotsAsync();
+        if (!ReferenceEquals(project, _projectService.ActiveProject)) return;
+        await TransferPane.LoadForSelectedShotAsync(ShotList.SelectedShot, project.ProjectRoot);
+        if (SelectedPage == AppPage.Link)
+            SelectedClipChanged?.Invoke(FolderBrowser.SelectedFile, ProjectRoot);
+    }
+
+    private static bool PathRootsEqual(string? left, string? right)
+        => string.Equals(left, right, OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal);
 
     /// <summary>
     /// Refreshes the stored media metadata for files already in the active project. The toolbar
@@ -544,6 +651,12 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
       }
 
       /// <summary>
+      /// Optional UI hook that asks the user to confirm a destructive action
+      /// (title, message, confirm-button label). Returns true to proceed. Null = no prompt (tests).
+      /// </summary>
+      public Func<string, string, string, Task<bool>>? ConfirmAsync { get; set; }
+
+      /// <summary>
       /// Deletes the currently selected shot. Maps to the Edit menu's "Delete Shot" command.
       /// </summary>
       [RelayCommand]
@@ -552,7 +665,110 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
           var shot = ShotList.SelectedShot;
           if (shot is null) return;
 
+          // V1-26: destructive; ask first when the UI has supplied a confirmation callback.
+          if (ConfirmAsync is not null
+              && !await ConfirmAsync("Delete shot",
+                  $"Delete shot '{shot.Name}' and its clip links? Media files are not deleted.", "Delete"))
+              return;
+
           await ShotList.DeleteShotAsync(shot.ShotId);
+      }
+
+      /// <summary>
+      /// UI hook that shows the relink preview and returns the user's choices (file id to new path),
+      /// or null if cancelled (V1-11).
+      /// </summary>
+      public Func<IReadOnlyList<Projects.RelinkProposal>, Task<IReadOnlyDictionary<Guid, string>?>>? ShowRelinkPreviewAsync { get; set; }
+
+      /// <summary>
+      /// Relinks missing media found under <paramref name="searchFolder"/> (V1-10): previews matches,
+      /// applies the user's choices in place (identity and shot links preserved), then reloads the
+      /// media list and refreshes metadata for the relinked files (V1-12).
+      /// </summary>
+      public async Task RelinkMissingMediaAsync(string searchFolder)
+      {
+          var project = _projectService.ActiveProject;
+          if (project?.Options is null)
+          {
+              ShowTransientStatus("Open a project before relinking media.");
+              return;
+          }
+
+          try
+          {
+              _pathResolver.AccessPolicy.ApproveRoot(searchFolder, project.ProjectRoot);
+              var service = new Projects.RelinkService(_pathResolver);
+              var proposals = await service.PreviewAsync(project.Options, project.ProjectRoot, searchFolder);
+              if (!ReferenceEquals(project, _projectService.ActiveProject)) return;
+              if (proposals.Count == 0)
+              {
+                  ShowTransientStatus("No media files are missing.");
+                  return;
+              }
+
+              if (ShowRelinkPreviewAsync is null)
+                  return;
+              var choices = await ShowRelinkPreviewAsync(proposals);
+              if (!ReferenceEquals(project, _projectService.ActiveProject)) return;
+              if (choices is null || choices.Count == 0)
+              {
+                  ShowTransientStatus("Relink cancelled; nothing changed.");
+                  return;
+              }
+
+              var applied = await service.ApplyAsync(project.Options, project.ProjectRoot, choices);
+              if (!ReferenceEquals(project, _projectService.ActiveProject)) return;
+              if (applied.Count > 0)
+                  _projectService.MarkDirty();
+
+              await FolderBrowser.LoadProjectFilesAsync(project.Options, project.ProjectRoot);
+              if (!ReferenceEquals(project, _projectService.ActiveProject)) return;
+              if (applied.Count > 0)
+                  await FolderBrowser.RefreshMetadataAsync(project.ProjectRoot, project.Options, applied);
+              if (!ReferenceEquals(project, _projectService.ActiveProject)) return;
+              await ShotList.LoadShotsAsync(); // refresh missing-media indicators
+              ShowTransientStatus($"Relinked {applied.Count} of {proposals.Count} missing file(s).");
+          }
+          catch (Exception ex)
+          {
+              ShowTransientStatus($"Relink failed: {ex.Message}", StatusBarSeverity.Error);
+          }
+      }
+
+      /// <summary>
+      /// Removes the selected media file from the project (V1-31) after confirmation. Linked shot
+      /// clips are deleted explicitly; the file on disk is never touched.
+      /// </summary>
+      [RelayCommand]
+      public async Task RemoveSelectedMediaAsync()
+      {
+          var file = FolderBrowser.SelectedFile;
+          var project = _projectService.ActiveProject;
+          var options = project?.Options;
+          if (file is null || options is null) return;
+
+          if (ConfirmAsync is not null
+              && !await ConfirmAsync("Remove media file",
+                  file.IsLinked
+                      ? $"Remove '{file.FileName}' from the project? It is linked to one or more shots; those links will be removed. The file on disk is not deleted."
+                      : $"Remove '{file.FileName}' from the project? The file on disk is not deleted.",
+                  "Remove"))
+              return;
+
+          if (!ReferenceEquals(project, _projectService.ActiveProject)) return;
+          var removedLinks = await FolderBrowser.RemoveFileAsync(file.Id, options);
+          if (!ReferenceEquals(project, _projectService.ActiveProject)) return;
+          if (removedLinks < 0)
+          {
+              ShowTransientStatus("Media file not found.");
+              return;
+          }
+
+          _projectService.MarkDirty();
+          await ShotList.LoadShotsAsync(); // refresh clip counts / statuses
+          ShowTransientStatus(removedLinks > 0
+              ? $"Removed '{file.FileName}' and {removedLinks} shot link(s)."
+              : $"Removed '{file.FileName}'.");
       }
 
       /// <summary>

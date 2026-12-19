@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Collections.ObjectModel;
 using System.Threading.Tasks;
+using System.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.EntityFrameworkCore;
@@ -26,6 +27,8 @@ public partial class TransferPaneViewModel : BaseViewModel
     private readonly ILogger<TransferPaneViewModel> _logger;
     private readonly PathResolver _pathResolver;
     private readonly IServiceProvider? _serviceProvider;
+    private int _loadGeneration;
+    private int _exportGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TransferPaneViewModel"/> class.
@@ -78,7 +81,18 @@ public partial class TransferPaneViewModel : BaseViewModel
     public DbContextOptions<ProductionContext> DbOptions
     {
         get => _dbOptions;
-        set => _dbOptions = value;
+        set
+        {
+            if (ReferenceEquals(_dbOptions, value))
+                return;
+            _dbOptions = value;
+            Interlocked.Increment(ref _loadGeneration);
+            Interlocked.Increment(ref _exportGeneration);
+            Clips.Clear();
+            HasShot = HasClips = IsLoading = false;
+            IsExportInProgress = false;
+            ExportSummary = string.Empty;
+        }
     }
 
     /// <summary>
@@ -89,6 +103,12 @@ public partial class TransferPaneViewModel : BaseViewModel
     /// alongside <see cref="DbOptions"/> when the active project changes.
     /// </summary>
     public string? ProjectRoot { get; set; }
+
+    /// <summary>Project name captured alongside <see cref="DbOptions"/> for export metadata.</summary>
+    public string ProjectName { get; set; } = string.Empty;
+
+    /// <summary>Project id captured alongside <see cref="DbOptions"/> for export metadata.</summary>
+    public Guid ProjectId { get; set; }
 
     /// <summary>
     /// Gets the project exporters available for export, one entry per registered
@@ -142,31 +162,38 @@ public partial class TransferPaneViewModel : BaseViewModel
     /// </param>
     public async Task LoadForSelectedShotAsync(ShotItemViewModel? shot, string? projectRoot)
     {
+        var generation = Interlocked.Increment(ref _loadGeneration);
+        var options = _dbOptions;
+        var root = projectRoot;
         try
         {
             if (shot is null)
             {
                 Clips.Clear();
                 HasShot = HasClips = false;
+                IsLoading = false;
                 return;
             }
 
             HasShot = true;
             IsLoading = true;
 
-            await using var context = new ProductionContext(_dbOptions);
+            await using var context = new ProductionContext(options);
             var links = await context.ShotClips
                 .Where(sc => sc.ShotId == shot.ShotId)
                 .OrderBy(sc => sc.Order)
                 .Include(sc => sc.FileEntry)
                 .ToListAsync();
 
+            if (generation != Volatile.Read(ref _loadGeneration))
+                return;
+
             Clips.Clear();
             foreach (var link in links)
             {
                 if (link.FileEntry is { } fe)
                 {
-                    Clips.Add(new TransferClipViewModel(fe, _pathResolver.Resolve(fe, projectRoot)));
+                    Clips.Add(new TransferClipViewModel(fe, _pathResolver.Resolve(fe, root), _pathResolver, root));
                 }
             }
 
@@ -174,13 +201,16 @@ public partial class TransferPaneViewModel : BaseViewModel
         }
         catch (Exception ex)
         {
+            if (generation != Volatile.Read(ref _loadGeneration))
+                return;
             _logger.LogError(ex, "Failed to load clips for shot {ShotId}.", shot?.ShotId);
             Clips.Clear();
             HasShot = HasClips = false;
         }
         finally
         {
-            IsLoading = false;
+            if (generation == Volatile.Read(ref _loadGeneration))
+                IsLoading = false;
         }
     }
 
@@ -200,35 +230,47 @@ public partial class TransferPaneViewModel : BaseViewModel
     /// from its file/folder picker.
     /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    public async Task ExportAsync(IProjectFormatExporter exporter, string destinationPath, CancellationToken cancellationToken)
+    public async Task ExportAsync(IProjectFormatExporter exporter, string destinationPath,
+        CancellationToken cancellationToken, ManifestPrivacyMode? manifestPrivacyMode = null)
     {
         ArgumentNullException.ThrowIfNull(exporter);
 
+        var generation = Interlocked.Increment(ref _exportGeneration);
         IsExportInProgress = true;
         ExportSummary = string.Empty;
+        var options = _dbOptions;
+        var projectRoot = ProjectRoot;
+        var projectIdentity = new ManifestProjectIdentity(ProjectName,
+            ProjectId == Guid.Empty ? string.Empty : ProjectId.ToString());
 
         try
         {
-            var shots = await ExportQuery.LoadShotsAsync(
-                _dbOptions, ProjectRoot, cancellationToken);
+            var shots = await Task.Run(() => ExportQuery.LoadShotsAsync(
+                options, projectRoot, cancellationToken, _pathResolver), cancellationToken);
 
-            var result = await exporter.ExportAsync(
-                shots, destinationPath, cancellationToken, _exportProgress);
+            var result = exporter is ShotlinkBinManifestExporter manifestExporter
+                ? await manifestExporter.ExportWithPrivacyAsync(shots, destinationPath, cancellationToken,
+                    manifestPrivacyMode ?? ManifestPrivacyMode.Sharing, projectRoot, _exportProgress, projectIdentity)
+                : await exporter.ExportAsync(shots, destinationPath, cancellationToken, _exportProgress);
 
-            ExportSummary = BuildSummary(result);
+            if (generation == Volatile.Read(ref _exportGeneration))
+                ExportSummary = BuildSummary(result);
         }
         catch (OperationCanceledException)
         {
-            ExportSummary = "Export cancelled.";
+            if (generation == Volatile.Read(ref _exportGeneration))
+                ExportSummary = "Export cancelled.";
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Export failed to {Destination}.", destinationPath);
-            ExportSummary = $"Export failed: {ex.Message}";
+            if (generation == Volatile.Read(ref _exportGeneration))
+                ExportSummary = $"Export failed: {ex.Message}";
         }
         finally
         {
-            IsExportInProgress = false;
+            if (generation == Volatile.Read(ref _exportGeneration))
+                IsExportInProgress = false;
         }
     }
 

@@ -434,3 +434,7 @@ FodyWeavers.xsd
 .vscode/
 .roo/
 .dsh/
+# Local session notes
+PROJECT_CONTEXT.md
+# Local security review scratch data and generated fixtures
+/security-review/
