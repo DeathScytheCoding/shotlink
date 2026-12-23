@@ -87,13 +87,19 @@ $summary.Add("Other visible windows at startup (launcher): $(@($dialogs).Count)"
 foreach ($dialog in $dialogs) { $null = [ShotlinkLaunchWindows]::Close($dialog) }
 Start-Sleep -Seconds 3
 $process.Refresh()
-if (-not $process.HasExited) { Save-Screen 'after-launcher' }
-
 $closedCleanly = $false
+if ($process.HasExited) {
+    # By design, closing the launcher without choosing a project shuts Shotlink down.
+    $closedCleanly = $process.ExitCode -eq 0
+    $summary.Add("Closing the launcher shut Shotlink down (expected), exit code $($process.ExitCode).")
+} else {
+    Save-Screen 'after-launcher'
+}
+
 for ($attempt = 1; $attempt -le 3 -and -not $process.HasExited; $attempt++) {
     $accepted = $process.CloseMainWindow()
     if (-not $accepted) { $summary.Add("Close request $attempt was refused (main window disabled or gone).") }
-    if ($process.WaitForExit(10000)) { $closedCleanly = $true }
+    if ($process.WaitForExit(10000)) { $closedCleanly = $process.ExitCode -eq 0 }
     $process.Refresh()
 }
 if (-not $process.HasExited) {
@@ -102,7 +108,7 @@ if (-not $process.HasExited) {
     $process.WaitForExit()
     $summary.Add('Close: did not exit after three close requests; killed (see close-timeout.png).')
 } else {
-    $summary.Add("Close: exited with code $($process.ExitCode) after a close request.")
+    $summary.Add("Close: Shotlink exited with code $($process.ExitCode).")
 }
 
 $logs = Get-ChildItem -Path $logDir -File -ErrorAction SilentlyContinue | Where-Object LastWriteTime -ge $started.AddSeconds(-5)
@@ -121,6 +127,6 @@ if ($env:GITHUB_STEP_SUMMARY) {
     @('## Published app launch', '') + ($summary | ForEach-Object { "- $_" }) | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 }
 
-if (-not $closedCleanly) { throw 'Shotlink did not exit after a close request.' }
+if (-not $closedCleanly) { throw 'Shotlink did not exit cleanly after a close request.' }
 if (@($logs).Count -eq 0) { throw 'Shotlink did not write a log file.' }
 if (@($errors).Count -gt 0) { throw 'The Shotlink log contains errors.' }
