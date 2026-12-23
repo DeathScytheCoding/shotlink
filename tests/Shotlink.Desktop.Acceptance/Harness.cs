@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging;
@@ -157,7 +158,7 @@ internal sealed class Harness
                 Note($"Screenshot {name}: no frame was rendered.");
                 return;
             }
-            frame.Save(Path.Combine(ScreenshotDirectory, file));
+            frame.Save(Path.Combine(ScreenshotDirectory, file), PngBitmapEncoderOptions.Default);
             _pendingShots.Add("screenshots/" + file);
         }
         catch (Exception ex)

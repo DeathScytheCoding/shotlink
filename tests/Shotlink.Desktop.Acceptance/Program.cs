@@ -23,8 +23,7 @@ using static Shotlink.Desktop.Acceptance.Harness;
 using static AcceptanceRun;
 
 // Usage: Shotlink.Desktop.Acceptance --out <folder> [--fixtures <folder>] [--ffmpeg <exe>] [--expect-ffprobe]
-// The fixtures folder must not exist yet; it holds synthetic media and projects for this run only.
-return AcceptanceRun.Main(args);
+// The fixtures folder must be new or empty; it holds synthetic media and projects for this run only.
 
 internal static class AcceptanceRun
 {
