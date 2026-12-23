@@ -1,0 +1,121 @@
+name: Windows acceptance
+
+# Scripted pass over plans/v1-manual-test-checklist.md on a GitHub-hosted Windows machine.
+# Runs once when a pull request into main is opened, each time the "run-acceptance" label is added
+# to a pull request (remove and add it again for another run), and on demand from the Actions tab
+# ("Run workflow"; that button appears once this file is on main). It never runs on a plain push.
+# Results (report, screenshots, exported JSON, logs) are uploaded; the app build itself is not,
+# because this repository is public and the build is unsigned.
+
+on:
+  pull_request:
+    types: [opened, labeled]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Other labels start a run whose jobs are skipped; keep it from cancelling a real run.
+  group: windows-acceptance-${{ github.event.pull_request.number || github.ref }}-${{ github.event.action == 'labeled' && github.event.label.name || 'run' }}
+  cancel-in-progress: true
+
+jobs:
+  headless-checklist:
+    name: Checklist pass (real window, headless renderer)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.action == 'opened' ||
+      github.event.label.name == 'run-acceptance'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          global-json-file: global.json
+
+      - name: Install FFmpeg (provides FFprobe for metadata checks)
+        shell: pwsh
+        run: |
+          choco install ffmpeg -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $bin = Split-Path (Get-Command ffmpeg.exe -ErrorAction Stop).Source
+          "$bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          & (Join-Path $bin 'ffprobe.exe') -version | Select-Object -First 1
+
+      - name: Restore and build the acceptance runner
+        shell: pwsh
+        run: |
+          dotnet restore tests/Shotlink.Desktop.Acceptance/Shotlink.Desktop.Acceptance.csproj --locked-mode
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build tests/Shotlink.Desktop.Acceptance/Shotlink.Desktop.Acceptance.csproj -c Release --no-restore
+          exit $LASTEXITCODE
+
+      - name: Run the checklist
+        shell: pwsh
+        env:
+          AVALONIA_TELEMETRY_OPTOUT: '1'
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'acceptance-results'
+          # A fixture path with spaces and Unicode, outside the application folder.
+          $fixtures = Join-Path $env:RUNNER_TEMP 'Shotlink Acceptance ü\fixtures'
+          dotnet run --project tests/Shotlink.Desktop.Acceptance -c Release --no-build -- `
+            --out $out --fixtures $fixtures --ffmpeg (Get-Command ffmpeg.exe).Source --expect-ffprobe
+          $code = $LASTEXITCODE
+          if (Test-Path "$out/report.md") { Get-Content "$out/report.md" -Raw | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 }
+          exit $code
+
+      - name: Upload checklist results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: checklist-results
+          path: ${{ runner.temp }}/acceptance-results/
+          if-no-files-found: warn
+          retention-days: 7
+
+  packaged-launch:
+    name: Published app starts and exits
+    runs-on: windows-latest
+    timeout-minutes: 30
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.action == 'opened' ||
+      github.event.label.name == 'run-acceptance'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          global-json-file: global.json
+
+      - name: Publish the portable build (same settings as the review candidate)
+        shell: pwsh
+        run: |
+          dotnet restore src/Shotlink.Desktop/Shotlink.Desktop.csproj -r win-x64 --locked-mode
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Publish into a folder with spaces and Unicode, as the clean-profile check asks.
+          dotnet publish src/Shotlink.Desktop/Shotlink.Desktop.csproj -c Release -r win-x64 --self-contained true `
+            -p:Platform=x64 -p:DebugType=None -p:DebugSymbols=false -p:PublishSingleFile=false --no-restore `
+            -o "$env:RUNNER_TEMP/Shotlink Candidate ü"
+          exit $LASTEXITCODE
+
+      - name: Launch without VLC, capture the screen, then close
+        shell: pwsh
+        run: ./tests/tools/Test-PackagedLaunch.ps1 -Candidate "$env:RUNNER_TEMP/Shotlink Candidate ü" -OutputDirectory "$env:RUNNER_TEMP/launch-results"
+
+      - name: Upload launch results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: packaged-launch-results
+          path: ${{ runner.temp }}/launch-results/
+          if-no-files-found: warn
+          retention-days: 7
