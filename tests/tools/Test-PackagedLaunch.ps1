@@ -46,11 +46,53 @@ $summary.Add("Window title: '$($process.MainWindowTitle)'")
 $summary.Add("Working set after startup: $([math]::Round($process.WorkingSet64 / 1MB)) MB")
 Save-Screen 'startup'
 
-# Ask the window to close as a user would. The launcher is modal, so close it first if Windows
-# routes the request there, then give the app time to run its asynchronous shutdown.
+# The startup launcher is an owned modal window, so the main window is disabled and
+# Process.CloseMainWindow() refuses to send it a close request. Close the launcher first, the
+# way a user would dismiss it, then close the main window and allow time for async shutdown.
+if (-not ('ShotlinkLaunchWindows' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+public static class ShotlinkLaunchWindows
+{
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    public static List<IntPtr> VisibleWindows(int processId)
+    {
+        var found = new List<IntPtr>();
+        EnumWindows((hWnd, _) =>
+        {
+            uint owner;
+            GetWindowThreadProcessId(hWnd, out owner);
+            if (owner == (uint)processId && IsWindowVisible(hWnd)) found.Add(hWnd);
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    public static bool Close(IntPtr hWnd) => PostMessage(hWnd, 0x0010 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero);
+}
+'@
+}
+
+$main = $process.MainWindowHandle
+$dialogs = [ShotlinkLaunchWindows]::VisibleWindows($process.Id) | Where-Object { $_ -ne $main }
+$summary.Add("Other visible windows at startup (launcher): $(@($dialogs).Count)")
+foreach ($dialog in $dialogs) { $null = [ShotlinkLaunchWindows]::Close($dialog) }
+Start-Sleep -Seconds 3
+$process.Refresh()
+if (-not $process.HasExited) { Save-Screen 'after-launcher' }
+
 $closedCleanly = $false
 for ($attempt = 1; $attempt -le 3 -and -not $process.HasExited; $attempt++) {
-    $null = $process.CloseMainWindow()
+    $accepted = $process.CloseMainWindow()
+    if (-not $accepted) { $summary.Add("Close request $attempt was refused (main window disabled or gone).") }
     if ($process.WaitForExit(10000)) { $closedCleanly = $true }
     $process.Refresh()
 }
