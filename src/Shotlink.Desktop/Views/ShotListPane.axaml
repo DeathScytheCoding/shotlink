@@ -68,7 +68,7 @@
                                            Opacity="0.75"
                                            TextWrapping="Wrap"
                                            IsVisible="{Binding HasNotes}"/>
-                                <TextBlock Text="{Binding MatchedClipNames, StringFormat='Matching clip: {}{0}'}"
+                                <TextBlock Text="{Binding MatchedClipNames, StringFormat='Matching clip: {0}'}"
                                            FontSize="11" Opacity="0.85" Foreground="#FFD8B4FE"
                                            TextWrapping="Wrap"
                                            IsVisible="{Binding HasMatchedClips}"/>
@@ -88,7 +88,7 @@
                                     <TextBlock Text="⚠ Choose between media files" FontSize="11" Foreground="#FFD97706"
                                                VerticalAlignment="Center"
                                                IsVisible="{Binding HasAmbiguousMedia}"/>
-                                    <TextBlock Text="{Binding MinimumClipsWanted, StringFormat='Min {}{0}'}"
+                                    <TextBlock Text="{Binding MinimumClipsWanted, StringFormat='Min {0}'}"
                                                FontSize="11" Opacity="0.75" VerticalAlignment="Center"
                                                IsVisible="{Binding HasMinimum}"/>
                                 </StackPanel>
