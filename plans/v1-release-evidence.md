@@ -238,3 +238,34 @@ and project create/reopen, shot persistence and JSON export passed.
 The available host has VLC installed. A clean Windows profile with VLC
 physically absent, speaker audibility and the full manual checklist remain
 open. RC.2 has its own hashes and has not been submitted to VirusTotal.
+
+### RC.2 · Public GitHub prerelease
+
+On 2026-12-23 the maintainer published
+[`1.0.0-rc.2`](https://github.com/DeathScytheCoding/shotlink/releases/tag/1.0.0-rc.2)
+as a GitHub prerelease. The tag points at `3a34852`, the merge of PR #15. The
+release supersedes the private RC.2 ZIP described above. That ZIP was built on
+2026-12-15 from an earlier commit and has a different hash.
+
+Locked restores with NuGet audit enabled reported no vulnerable packages. All 375
+core tests passed, and the headless desktop smoke checks passed. The self-contained
+win-x64 publish has 244 files and 122,260,899 bytes. The executable reports
+`1.0.0-rc.2+3a34852a86f3251b0b611d9ab3c5b8b27fd2ecad`. The published SQLite
+3.55.0 passed the in-memory write check, and the candidate contains no native VLC
+files.
+
+The executable is signed with the self-signed `Shotlink RC Test Signing` certificate
+used for RC.1 (thumbprint `F6EBC2561AF2CE3FFC0A5C399680C96AF7571ED4`), with no
+timestamp. Authenticode reported an untrusted root. Only the executable was signed
+before checksums and packaging. `Package-Candidate.ps1` verified all 244 file hashes
+inside `Shotlink-1.0.0-rc.2-win-x64.zip` (54,210,986 bytes). SHA-256
+`6EBF6C846A2E650C0F2B981E0F4FE3F0760190F8CE1399189CE5DC1A2922F063`.
+An independent certutil hash and the GitHub asset digest match. The release assets
+are the ZIP and its `.sha256` file. The local evidence is in
+`artifacts/rc/public-rc2`, including `files.sha256.csv`, the public certificate and
+`commit.txt`.
+
+The packaging scripts ran under PowerShell 7.5.4 because they need APIs that
+Windows PowerShell 5.1 lacks. This build has not been submitted to VirusTotal. It
+has no SPDX manifest, third-party inventory or packaged acceptance run, and the
+release does not include the LibVLCSharp source archive as a separate asset.
