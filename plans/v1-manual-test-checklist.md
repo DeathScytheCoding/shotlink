@@ -11,6 +11,13 @@ fixtures. Run the checklist on the current portable candidate. Record
 the ZIP digest with the results and repeat acceptance for the exact approved
 public candidate if its bytes change. See [release evidence](v1-release-evidence.md).
 
+The [Windows acceptance workflow](../.github/workflows/windows-acceptance.yml) runs once when a
+pull request into `main` is opened, or on demand from the Actions tab. It runs a scripted pass over
+the functional items below on a GitHub-hosted Windows machine with
+`tests/Shotlink.Desktop.Acceptance` (real window and dialogs, headless renderer, screenshots), and
+starts and closes the published build with `tests/tools/Test-PackagedLaunch.ps1`. Its report lists
+the items it leaves for a person. It does not replace acceptance of the exact candidate ZIP.
+
 Record the candidate SHA-256 list, Windows version, architecture, account type, tester and date with each run. Keep the project and media fixtures outside the application folder. Use synthetic footage and record source hashes before and after each export.
 
 ## V1-20 / V1-21 / V1-22 · Packaged acceptance
