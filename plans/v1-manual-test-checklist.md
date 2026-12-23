@@ -12,7 +12,8 @@ the ZIP digest with the results and repeat acceptance for the exact approved
 public candidate if its bytes change. See [release evidence](v1-release-evidence.md).
 
 The [Windows acceptance workflow](../.github/workflows/windows-acceptance.yml) runs once when a
-pull request into `main` is opened, or on demand from the Actions tab. It runs a scripted pass over
+pull request into `main` is opened, each time the `run-acceptance` label is added to one, or on
+demand from the Actions tab. It runs a scripted pass over
 the functional items below on a GitHub-hosted Windows machine with
 `tests/Shotlink.Desktop.Acceptance` (real window and dialogs, headless renderer, screenshots), and
 starts and closes the published build with `tests/tools/Test-PackagedLaunch.ps1`. Its report lists

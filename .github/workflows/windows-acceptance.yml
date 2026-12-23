@@ -1,14 +1,15 @@
 name: Windows acceptance
 
 # Scripted pass over plans/v1-manual-test-checklist.md on a GitHub-hosted Windows machine.
-# Runs once when a pull request into main is opened, and on demand from the Actions tab
-# ("Run workflow"; that button appears once this file is on main). It does not run on every push.
+# Runs once when a pull request into main is opened, each time the "run-acceptance" label is added
+# to a pull request (remove and add it again for another run), and on demand from the Actions tab
+# ("Run workflow"; that button appears once this file is on main). It never runs on a plain push.
 # Results (report, screenshots, exported JSON, logs) are uploaded; the app build itself is not,
 # because this repository is public and the build is unsigned.
 
 on:
   pull_request:
-    types: [opened]
+    types: [opened, labeled]
     branches: [main]
   workflow_dispatch:
 
@@ -16,7 +17,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-acceptance-${{ github.event.pull_request.number || github.ref }}
+  # Other labels start a run whose jobs are skipped; keep it from cancelling a real run.
+  group: windows-acceptance-${{ github.event.pull_request.number || github.ref }}-${{ github.event.action == 'labeled' && github.event.label.name || 'run' }}
   cancel-in-progress: true
 
 jobs:
@@ -24,6 +26,10 @@ jobs:
     name: Checklist pass (real window, headless renderer)
     runs-on: windows-latest
     timeout-minutes: 30
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.action == 'opened' ||
+      github.event.label.name == 'run-acceptance'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -77,6 +83,10 @@ jobs:
     name: Published app starts and exits
     runs-on: windows-latest
     timeout-minutes: 30
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.action == 'opened' ||
+      github.event.label.name == 'run-acceptance'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
