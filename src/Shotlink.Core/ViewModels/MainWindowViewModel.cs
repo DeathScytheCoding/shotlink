@@ -237,6 +237,9 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
         MediaBrowser.PropertyChanged += OnMediaBrowserChanged;
         FolderBrowser.ScannedFiles.CollectionChanged += (_, _) => SyncMediaBrowserProjectPaths();
         FolderBrowser.StatusChanged += ShowTransientStatus;
+        ProjectBar.StatusChanged += ShowTransientStatus;
+        ProjectBar.StatusSeverityChanged += ShowTransientStatus;
+        ProjectBar.IsMediaScanRunning = () => FolderBrowser.IsScanning;
 
         // Route child severity signals into the severity host. These do not set a message; they
         // only update the displayed severity so the Desktop auto-clear timer can hold warnings and
@@ -387,7 +390,32 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
     /// Shows a message in the consolidated bottom-center transient status bar.
     /// Called by this view model and by child ViewModels via their StatusChanged events.
     /// </summary>
-    public void ShowTransientStatus(string message) => StatusBarMessage = message;
+    public void ShowTransientStatus(string message)
+    {
+        StatusBarMessage = message;
+        // A routine message must not inherit the previous message's error color.
+        StatusBarSeverityValue = StatusBarSeverity.Normal;
+    }
+
+    /// <summary>
+    /// Cancels running saves, exports, imports and scans before exit and waits for their cleanup.
+    /// Returns <c>false</c> when something did not stop within <paramref name="timeout"/>.
+    /// </summary>
+    public async Task<bool> StopRunningWorkAsync(TimeSpan timeout)
+    {
+        var operations = ProjectBar.Operations.StopAsync(timeout);
+        try
+        {
+            await FolderBrowser.CancelScanAsync().WaitAsync(timeout);
+        }
+        catch (TimeoutException)
+        {
+            await operations;
+            return false;
+        }
+
+        return await operations;
+    }
 
     /// <summary>
     /// Shows a message in the consolidated bottom-center transient status bar with the given

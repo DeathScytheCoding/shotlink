@@ -104,14 +104,15 @@ public sealed class ProjectBarViewModelTests
         session.IsDirty.Returns(true);
         var projectService = Substitute.For<IProjectService>();
         projectService.ActiveProject.Returns(session);
-        projectService.SaveAsAsync(@"C:\new.shotlink").Returns(IProjectResult.Ok(session, "Saved as."));
+        projectService.SaveAsAsync(@"C:\new.shotlink", Arg.Any<CancellationToken>())
+            .Returns(IProjectResult.Ok(session, "Saved as."));
 
         var vm = new ProjectBarViewModel(projectService, NullLogger<ProjectBarViewModel>.Instance);
         vm.SaveAsProjectHandler = () => Task.FromResult<string?>(@"C:\new.shotlink");
 
         await vm.SaveAs();
 
-        await projectService.Received(1).SaveAsAsync(@"C:\new.shotlink");
+        await projectService.Received(1).SaveAsAsync(@"C:\new.shotlink", Arg.Any<CancellationToken>());
         Assert.Equal("Saved as.", vm.StatusBarMessage);
     }
 

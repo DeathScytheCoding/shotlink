@@ -48,6 +48,7 @@ public partial class FolderBrowserViewModel : BaseViewModel
     /// Cancellation token for the in-progress scan. <see langword="null"/> when no scan is running.
     /// </summary>
     private CancellationTokenSource? _scanCts;
+    private Task _scanFinished = Task.CompletedTask;
     private int _projectLoadGeneration;
 
     /// <summary>
@@ -72,6 +73,7 @@ public partial class FolderBrowserViewModel : BaseViewModel
     /// Gets or sets a value indicating whether a scan is currently in progress.
     /// </summary>
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(CancelScanCommand))]
     private bool _isScanning;
 
     /// <summary>
@@ -101,7 +103,7 @@ public partial class FolderBrowserViewModel : BaseViewModel
         var generation = Interlocked.Increment(ref _projectLoadGeneration);
         var options = databaseOptions;
         var root = projectRoot;
-        Volatile.Read(ref _scanCts)?.Cancel();
+        _ = CancelScanAsync();
         try
         {
             var entries = await Scanner.LoadFilesAsync(options, root);
@@ -122,7 +124,7 @@ public partial class FolderBrowserViewModel : BaseViewModel
     public void ClearProjectFiles()
     {
         Interlocked.Increment(ref _projectLoadGeneration);
-        Volatile.Read(ref _scanCts)?.Cancel();
+        _ = CancelScanAsync();
         ReplaceScannedFiles(Array.Empty<FileEntry>());
     }
 
@@ -143,6 +145,8 @@ public partial class FolderBrowserViewModel : BaseViewModel
 
         var myCts = new CancellationTokenSource();
         var generation = Volatile.Read(ref _projectLoadGeneration);
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _scanFinished = finished.Task;
         _scanCts = myCts;
         IsScanning = true;
         CanScan = false;
@@ -200,13 +204,11 @@ public partial class FolderBrowserViewModel : BaseViewModel
         }
         finally
         {
-            var previous = Interlocked.CompareExchange(ref _scanCts, null, myCts);
-            if (ReferenceEquals(previous, myCts))
-            {
-                myCts.Dispose();
-                IsScanning = false;
-                CanScan = true;
-            }
+            Volatile.Write(ref _scanCts, null);
+            myCts.Dispose();
+            IsScanning = false;
+            CanScan = true;
+            finished.TrySetResult();
         }
     }
 
@@ -241,6 +243,8 @@ public partial class FolderBrowserViewModel : BaseViewModel
 
         var myCts = new CancellationTokenSource();
         var generation = Volatile.Read(ref _projectLoadGeneration);
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _scanFinished = finished.Task;
         _scanCts = myCts;
         IsScanning = true;
         CanScan = false;
@@ -287,13 +291,11 @@ public partial class FolderBrowserViewModel : BaseViewModel
         }
         finally
         {
-            var previous = Interlocked.CompareExchange(ref _scanCts, null, myCts);
-            if (ReferenceEquals(previous, myCts))
-            {
-                myCts.Dispose();
-                IsScanning = false;
-                CanScan = true;
-            }
+            Volatile.Write(ref _scanCts, null);
+            myCts.Dispose();
+            IsScanning = false;
+            CanScan = true;
+            finished.TrySetResult();
         }
     }
 
@@ -424,40 +426,28 @@ public partial class FolderBrowserViewModel : BaseViewModel
         return links.Count;
     }
  
-     /// <summary>
-     /// Cancels the in-progress scan, if any. Thread-safe: a concurrent re-entry guard
-     /// invocation is also routed through here. Raises a "Scan cancelled." status so the
-     /// consolidated status bar reports the outcome.
-     /// </summary>
-     [RelayCommand(CanExecute = nameof(CanCancel))]
-     public async Task CancelScanAsync()
+    /// <summary>
+    /// Cancels the in-progress scan, if any, and waits until it has stopped its FFprobe process and
+    /// discarded unsaved results. The scan itself reports the cancellation.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanCancel))]
+    public async Task CancelScanAsync()
     {
-        var cts = Interlocked.Exchange(ref _scanCts, null);
-        if (cts is null)
-        {
-            return;
-        }
-
-        IsScanning = false;
-        CanScan = true;
-        RaiseStatus("Scan cancelled.");
-
+        var finished = _scanFinished;
         try
         {
-            cts.Cancel();
+            Volatile.Read(ref _scanCts)?.Cancel();
         }
-        catch
+        catch (ObjectDisposedException)
         {
-            // Cancel() may throw if already cancelled; nothing further to do.
+            // The scan finished on its own first.
         }
-        finally
-        {
-            cts.Dispose();
-        }
+
+        await finished;
     }
 
     /// <summary>
     /// Gets a value indicating whether a scan is currently cancellable.
     /// </summary>
-    private bool CanCancel() => _scanCts is not null;
+    private bool CanCancel() => IsScanning;
 }

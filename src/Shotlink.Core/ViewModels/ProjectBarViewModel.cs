@@ -22,10 +22,30 @@ public partial class ProjectBarViewModel : BaseViewModel
     private readonly ILogger<ProjectBarViewModel> _logger;
 
     /// <summary>
-    /// Shows a message in the consolidated bottom-center transient status bar. Used by this view
-    /// model and by child ViewModels via their StatusChanged events.
+    /// Records the latest project message and raises it so the window's status bar shows it.
     /// </summary>
-    public void ShowTransientStatus(string message) => StatusBarMessage = message;
+    public void ShowTransientStatus(string message, StatusBarSeverity severity = StatusBarSeverity.Normal)
+    {
+        StatusBarMessage = message;
+        RaiseStatus(message, severity);
+    }
+
+    private void ShowResult(IProjectResult result, string fallback = "") =>
+        ShowTransientStatus(result.Message ?? fallback,
+            result.Success || result.Error is OperationCanceledException
+                ? StatusBarSeverity.Normal : StatusBarSeverity.Error);
+
+    /// <summary>Saves, exports and imports that must be cancelled or awaited on close and exit.</summary>
+    public OperationTracker Operations { get; } = new();
+
+    /// <summary>Reports whether a media scan is still writing to the active project.</summary>
+    public Func<bool>? IsMediaScanRunning { get; set; }
+
+    /// <summary>
+    /// Runs a save while the Desktop layer blocks editing and offers a Cancel button. Edits made
+    /// during the copy would otherwise stay in the old file. Null runs the save directly.
+    /// </summary>
+    public Func<Func<CancellationToken, Task<IProjectResult>>, Task<IProjectResult>>? RunSaveHandler { get; set; }
 
     /// <summary>
     /// Gets or sets the window title. This is the native OS title and the text shown in the custom
@@ -171,6 +191,8 @@ public partial class ProjectBarViewModel : BaseViewModel
 
     private void OnProjectChanged(IProjectSession? session)
     {
+        // Media access ends with the project, so a copy, export or import cannot finish correctly.
+        Operations.CancelProjectWork();
         ActiveProjectName = session?.Name ?? string.Empty;
         // The native window title and custom title bar show only the active project name; the
         // file path and app prefix are no longer exposed in the title.
@@ -228,7 +250,7 @@ public partial class ProjectBarViewModel : BaseViewModel
                     return;
                 }
 
-                ShowTransientStatus(result.Message ?? "Could not create the project.");
+                ShowResult(result, "Could not create the project.");
                 return;
             }
 
@@ -285,8 +307,7 @@ public partial class ProjectBarViewModel : BaseViewModel
     [RelayCommand(CanExecute = nameof(CanSave))]
     public async Task Save()
     {
-        var result = await _projectService.SaveAsync();
-        ShowTransientStatus(result.Message ?? string.Empty);
+        ShowResult(await _projectService.SaveAsync());
     }
 
     /// <summary>
@@ -307,25 +328,43 @@ public partial class ProjectBarViewModel : BaseViewModel
             return;
         }
 
+        if (ReportUnfinishedProjectWork())
+            return;
+
         IsBusy = true;
         try
         {
             var path = await SaveAsProjectHandler();
-            if (string.IsNullOrWhiteSpace(path))
+            if (string.IsNullOrWhiteSpace(path) || ReportUnfinishedProjectWork())
                 return;
 
-            var result = await _projectService.SaveAsAsync(path);
-            ShowTransientStatus(result.Message ?? string.Empty);
+            Task<IProjectResult> SaveAsync(CancellationToken token) => Operations.RunAsync(
+                saveToken => _projectService.SaveAsAsync(path, saveToken), belongsToProject: false, token);
+            ShowResult(RunSaveHandler is null
+                ? await SaveAsync(CancellationToken.None)
+                : await RunSaveHandler(SaveAsync));
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Save As command failed.");
-            ShowTransientStatus("Error saving project.");
+            ShowTransientStatus("Error saving project.", StatusBarSeverity.Error);
         }
         finally
         {
             IsBusy = false;
         }
+    }
+
+    // Save As switches to the copy, which would miss rows a scan or import has yet to write and
+    // would cancel a running delivery.
+    private bool ReportUnfinishedProjectWork()
+    {
+        if (!Operations.HasProjectWork && IsMediaScanRunning?.Invoke() != true)
+            return false;
+
+        ShowTransientStatus("Wait for the current import, export or media scan to finish, or cancel it, before using Save As.",
+            StatusBarSeverity.Warning);
+        return true;
     }
 
     /// <summary>
@@ -471,7 +510,7 @@ public partial class ProjectBarViewModel : BaseViewModel
                     legacyMediaRoots = Array.Empty<string>();
                 }
 
-                result = await _projectService.UpgradeAsync();
+                result = await Operations.RunAsync(_ => _projectService.UpgradeAsync(), belongsToProject: false);
             }
 
             // The project file was moved or deleted: OpenAsync can succeed while the store's media
@@ -503,13 +542,14 @@ public partial class ProjectBarViewModel : BaseViewModel
 
             ShowTransientStatus(mediaReviewFailed
                 ? $"{result.Message} Media access remains blocked until you choose folders in the Media tab."
-                : result.Message ?? string.Empty);
+                : result.Message ?? string.Empty,
+                result.Success ? StatusBarSeverity.Normal : StatusBarSeverity.Error);
             return result.Success;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Open Project command failed for {Path}.", path);
-            ShowTransientStatus($"Error opening project: {ex.Message}");
+            ShowTransientStatus($"Error opening project: {ex.Message}", StatusBarSeverity.Error);
             return false;
         }
         finally
