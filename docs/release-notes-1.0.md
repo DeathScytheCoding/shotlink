@@ -17,12 +17,12 @@ Draft for maintainer review. Public distribution is on hold pending packaged Win
 
 ## Requirements and limitations
 
-The candidate targets 64-bit Windows. The supported Windows versions and final publisher identity require maintainer confirmation. FFprobe is optional and must be configured separately for measured metadata. RC.2 uses an optional separate VLC 3.x x64 installation. The portable ZIP contains multiple files and must be extracted as a unit.
+Shotlink 1.0 supports Windows 11 25H2 or newer on x64. Windows 10 22H2 should work on a best-effort basis, but fixes for it aren't promised. Version 1.0 ships without a trusted publisher signature, so Windows may warn before it runs. FFprobe is optional and must be configured separately for measured metadata. RC.2 uses an optional separate VLC 3.x x64 installation. The portable ZIP contains multiple files and must be extracted as a unit.
 
 Open **View → Player** after installing VLC. For a custom VLC folder, set `SHOTLINK_VLC_DIR` and restart Shotlink. Preview supports MP4, MOV, M4V, MKV, WebM and AVI when the installed codecs support the file. MXF remains available for organization and export. Preview uses software decoding.
 
 ## Verification and rollback
 
-Use the maintainer-authenticated checksum and publisher information for the exact approved package. Preserve the prior working package and back up closed project files and their separate media before upgrading. If an upgrade fails, retain the reported recovery copy and reopen the previous project with the prior working version.
+Compare the ZIP with the SHA-256 checksum published on the release page. Preserve the prior working package and back up closed project files and their separate media before upgrading. If an upgrade fails, retain the reported recovery copy and reopen the previous project with the prior working version.
 
 RC.2 uses the same self-signed test certificate as RC.1. Windows can still warn about publisher trust. The ZIP hash and test results are recorded in the [release evidence](../plans/v1-release-evidence.md).

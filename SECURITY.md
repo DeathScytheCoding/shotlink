@@ -16,4 +16,4 @@ Projects contain notes, paths and media metadata. Media remains separate. Review
 
 Logs may be written to `%LOCALAPPDATA%\Shotlink\logs`; recent project history is stored under `%APPDATA%\Shotlink`. FFprobe is optional and runs from the configured executable path or an absolute directory on `PATH`. Preview uses LibVLC. Avoid opening unfamiliar projects or media on your normal workstation.
 
-Obtain builds from the official release page and verify the expected publisher and authenticated SHA-256 checksum before running them. If verification information is unavailable or does not match, wait for the maintainer to confirm the build.
+Obtain builds from the official release page and compare the SHA-256 checksum with the one published for that release before running them. Version 1.0 has no trusted publisher signature. If verification information is unavailable or does not match, wait for the maintainer to confirm the build.

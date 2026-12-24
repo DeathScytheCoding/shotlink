@@ -40,6 +40,8 @@ Keep the previous working ZIP and project backups for rollback. Promote only the
 
 ## Private signing rehearsal
 
+Version 1.0 ships without trusted signing, so this workflow is not part of the 1.0 release. It is kept for a later signed release.
+
 The `Sign private Windows candidate` workflow takes the run ID of a successful
 `Review Windows candidate` run on the same default-branch commit. It checks the
 run identity, verifies the downloaded file hashes before extraction, signs and

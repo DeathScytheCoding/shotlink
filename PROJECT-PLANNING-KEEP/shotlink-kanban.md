@@ -10,7 +10,7 @@ The [1.0 release evidence](../plans/v1-release-evidence.md) tracks verification 
 
 | ID | Backlog item | Detail |
 |---|---|---|
-| V1-23 | Validate Windows v1 distribution | Portable win-x64 ZIP selected for GitHub. Verify distribution, version, publisher and side-by-side upgrades. |
+| V1-23 | Validate Windows v1 distribution | Portable win-x64 ZIP selected for GitHub. Verify distribution, version, checksum and side-by-side upgrades. |
 | V1-24 | Smoke-test first run and upgrade | Fresh install, create project, restart, upgrade while preserving user data. |
 | FUT-01 | Add Linux build and support | Future target after packaging, playback, dialogs, migrations validated. |
 | FUT-02 | Add AAF export | Select target NLE/version and validate representative imports. |
@@ -44,7 +44,7 @@ Milestones and acceptance criteria are in the [roadmap](shotlink-roadmap.md#vers
 | R2 | Validate projects before activation and gate media access | Read-only inspection and staged legacy upgrade implemented; injected migration failure preserves original bytes. Approval-aware media resolution, explicit grants, metadata-only root review, decline-to-inspect flow, same-folder grant revocation and blocked/missing/ambiguous UI states are implemented. Recent-project menu performs no filesystem probe. Recording-filesystem proof across all consumers and manual reparse-point coverage remain. Evidence: [v1-release-evidence.md](../plans/v1-release-evidence.md). |
 | R3 | Bound imports, history, project reads and probe processes | CSV/history/project limits are implemented. FFprobe now reports success, unavailable, timeout, invalid output or failure per file; packaged process observation and broader UI cancellation checks remain. Evidence: [v1-release-evidence.md](../plans/v1-release-evidence.md). |
 | R4 | Make exports private, contained and recoverable | Sharing preset and sanitized exclusive writes implemented; deterministic collision-race regression passes. Reparse-point and packaged UX checks remain. Evidence: [v1-release-evidence.md](../plans/v1-release-evidence.md). |
-| R6 | Refresh and lock release dependencies | EF Core 10, current compatible Avalonia/SQLite updates, SDK pin and lock files implemented; package inventory, license notices and LibVLCSharp source match are reviewed, and the clean CI review now runs on pull requests. Remaining: signing identity, supported Windows versions and a build that ships the notices. Evidence: [v1-release-evidence.md](../plans/v1-release-evidence.md). |
+| R6 | Refresh and lock release dependencies | EF Core 10, current compatible Avalonia/SQLite updates, SDK pin and lock files implemented; package inventory, license notices and LibVLCSharp source match are reviewed, and the clean CI review now runs on pull requests. Decided 2026-12-24: no trusted signing for 1.0, Windows 11 25H2+ supported, Windows 10 22H2 best effort. Remaining: a release build that ships the notices. Evidence: [v1-release-evidence.md](../plans/v1-release-evidence.md). |
 
 ## Blocked / needs decision
 

@@ -13,8 +13,8 @@ Use the [roadmap](../PROJECT-PLANNING-KEEP/shotlink-roadmap.md) for product scop
 | Optional V1-08 preferred take and V1-09 clip notes | Planned for 2.0. Preserve existing data in 1.0. | Settled 2026-12-24. |
 | Received projects and nonlocal media | Start unfamiliar projects in review mode. Require explicit approval for media roots. Support local files first. Keep automatic network access off. | Before R2 UI acceptance, decide whether network shares are supported at all. |
 | JSON sharing | Default to a privacy-preserving preset. Keep explicit full export for existing integrations. | Confirm field semantics and version in R4. |
-| Windows delivery V1-23 | Ship the self-contained, multi-file win-x64 ZIP on GitHub. Extract each release into a separate folder and keep projects and media outside it. Defer the installed option to a Microsoft Store MSIX after the initial GitHub release. | Confirm supported Windows versions and publisher before R6 sign-off. |
-| Publishing and support | Maintainer supplies signing identity or approved authenticated distribution alternative, private reporting channel, supported versions and response targets. | Start arrangements early. Required before publication. |
+| Windows delivery V1-23 | Ship the self-contained, multi-file win-x64 ZIP on GitHub. Extract each release into a separate folder and keep projects and media outside it. Defer the installed option to a Microsoft Store MSIX after the initial GitHub release. | Decided 2026-12-24: support Windows 11 25H2 or newer. Windows 10 22H2 is best effort. |
+| Publishing and support | Maintainer supplies signing identity or approved authenticated distribution alternative, private reporting channel, supported versions and response targets. | Decided 2026-12-24: ship 1.0 without trusted signing and publish SHA-256 checksums. The private reporting channel and response targets are still open. |
 
 These are proposals where the roadmap leaves decisions open. Record decisions in the roadmap and release evidence. Defer Linux, timeline editing, EDL/XML/AAF/DRB, proxies, accounts, cloud sync and auto-update. Avoid unrelated UI rewrites.
 

@@ -301,5 +301,7 @@ legal advice.
 
 `Review Windows candidate` could not run while the repository was public because it
 required a private one. It now runs in public without storing the build. The signing
-rehearsal still requires a private repository. Its design depends on the signing
-decision.
+rehearsal still requires a private repository.
+
+On 2026-12-24 the maintainer decided to ship 1.0 without trusted signing, and to
+support Windows 11 25H2 or newer with Windows 10 22H2 on a best-effort basis.
