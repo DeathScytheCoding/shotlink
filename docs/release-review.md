@@ -29,7 +29,7 @@ The files in `licenses/third-party` are published into the ZIP's `licenses` fold
 
 The check compares every package, version and declared license, and confirms that notices supplied by the packages reach the ZIP. It can't detect a new embedded font or a new library compiled into a native DLL. Review those by hand.
 
-LibVLCSharp is LGPL, so each release needs its matching source beside the ZIP. Recreate the archive from the commit recorded in the package metadata.
+LibVLCSharp is LGPL, so each release needs its matching source beside the ZIP. Published releases here are immutable. Create a draft, attach the ZIP, its checksum and the source archive, check all three, and only then publish. Recreate the archive from the commit recorded in the package metadata.
 
 ```powershell
 git clone https://code.videolan.org/videolan/LibVLCSharp.git

@@ -286,7 +286,8 @@ SHA-256 matches the value above.
   `C035B9DF25D45ECB18F9F70172CF0D65803005B5B9AF00439E7D63CE81B4C727`.
 - **Gap in the published ZIP.** RC.2 contains no third-party notices or license
   texts, including the LGPL text for LibVLCSharp and the font licenses. The release
-  also has no LibVLCSharp source archive.
+  also has no LibVLCSharp source archive. GitHub rejected an approved upload of both
+  on 2026-12-24 because the release is immutable. The next release must carry them.
 - **Fix for later builds.** The build now publishes `LICENSE.txt` and a `licenses`
   folder. A local publish of this change had the same file list as RC.2 plus those
   22 files. `Test-ThirdPartyNotices.ps1` found all 42 packages covered.
