@@ -269,3 +269,37 @@ The packaging scripts ran under PowerShell 7.5.4 because they need APIs that
 Windows PowerShell 5.1 lacks. This build has not been submitted to VirusTotal. It
 has no SPDX manifest, third-party inventory or packaged acceptance run, and the
 release does not include the LibVLCSharp source archive as a separate asset.
+
+### RC.2 · License and provenance review
+
+Reviewed on 2026-12-24 against the public ZIP, downloaded again from GitHub. Its
+SHA-256 matches the value above.
+
+- **Inventory.** The 244 files come from 42 NuGet packages, including the .NET
+  runtime pack. 239 files match a restored package file by SHA-256. The other five
+  are Shotlink's own outputs. The ZIP contains no native VLC files.
+- **LibVLCSharp source.** The shipped `LibVLCSharp.dll` is byte-identical to the
+  `net10.0` file in the 3.10.2 NuGet package. The DLL and the package metadata both
+  name commit `3082c09ca955131c705fc4767fde03e9c4a14999`, which is the upstream
+  `3.10.2` tag. `libvlcsharp-3.10.2-source.tar.gz` was made from that commit using
+  VideoLAN's GitHub mirror. SHA-256
+  `C035B9DF25D45ECB18F9F70172CF0D65803005B5B9AF00439E7D63CE81B4C727`.
+- **Gap in the published ZIP.** RC.2 contains no third-party notices or license
+  texts, including the LGPL text for LibVLCSharp and the font licenses. The release
+  also has no LibVLCSharp source archive.
+- **Fix for later builds.** The build now publishes `LICENSE.txt` and a `licenses`
+  folder. A local publish of this change had the same file list as RC.2 plus those
+  22 files. `Test-ThirdPartyNotices.ps1` found all 42 packages covered.
+- **Licenses.** MIT, Apache-2.0, BSD-3-Clause, LGPL-2.1-or-later for LibVLCSharp,
+  and public-domain SQLite. Sora, Work Sans and Inter are embedded fonts under the
+  SIL Open Font License 1.1.
+
+The components compiled into `av_libglesv2.dll` were identified from strings in the
+binary and ANGLE's build files at the package's commit. No upstream build log was
+available, so that list may be incomplete. This is a maintainer's review and not
+legal advice.
+
+`Review Windows candidate` could not run while the repository was public because it
+required a private one. It now runs in public without storing the build. The signing
+rehearsal still requires a private repository. Its design depends on the signing
+decision.

@@ -94,4 +94,4 @@ See the [roadmap](PROJECT-PLANNING-KEEP/shotlink-roadmap.md) for scope and the [
 
 ## License
 
-Shotlink source is distributed under the [MIT License](LICENSE). The Windows ZIP includes third-party notices. The LibVLCSharp source archive accompanies RC.2 as a separate release asset.
+Shotlink source is distributed under the [MIT License](LICENSE). Shotlink includes third-party components under their own licenses, listed in the [third-party notices](licenses/third-party/THIRD-PARTY-NOTICES.md). Builds after RC.2 carry the notices and license texts in their `licenses` folder. The RC.2 ZIP was published without them.

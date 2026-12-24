@@ -133,9 +133,11 @@ foreach ($row in $rows | Sort-Object Package, Version) {
     }
     [void]$notice.AppendLine()
 }
-[void]$notice.AppendLine('## Native VLC components')
-[void]$notice.AppendLine()
-[void]$notice.AppendLine('The VideoLAN package declaration does not establish the terms for every plugin or codec. Review the matching files and applicable source and replacement obligations. Upstream source is available at https://download.videolan.org/videolan/vlc/3.0.24/ . Confirm that the corresponding build sources and instructions cover the redistributed binaries.')
+if ($rows | Where-Object Package -like 'VideoLAN.LibVLC*') {
+    [void]$notice.AppendLine('## Native VLC components')
+    [void]$notice.AppendLine()
+    [void]$notice.AppendLine('The VideoLAN package declaration does not establish the terms for every plugin or codec. Review the matching files and applicable source and replacement obligations. Upstream source is available at https://download.videolan.org/videolan/vlc/3.0.24/ . Confirm that the corresponding build sources and instructions cover the redistributed binaries.')
+}
 $notice.ToString() | Set-Content -LiteralPath (Join-Path $output 'THIRD-PARTY-NOTICES.md') -Encoding utf8
 @'
 # Third-party review inventory
