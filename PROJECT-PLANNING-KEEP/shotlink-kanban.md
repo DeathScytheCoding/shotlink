@@ -36,7 +36,7 @@ Milestones and acceptance criteria are in the [roadmap](shotlink-roadmap.md#vers
 
 | ID | Backlog item | Detail |
 |---|---|---|
-| R6 | Refresh and lock release dependencies | EF Core 10, current compatible Avalonia/SQLite updates, SDK pin and lock files implemented; package inventory, license notices and LibVLCSharp source match are reviewed, and the clean CI review now runs on pull requests. Decided 2026-12-24: no trusted signing for 1.0, Windows 11 25H2+ supported, Windows 10 22H2 best effort. Remaining: a release build that ships the notices. Evidence: [v1-release-evidence.md](../plans/v1-release-evidence.md). |
+| R6 | Refresh and lock release dependencies | EF Core 10, current compatible Avalonia/SQLite updates, SDK pin and lock files implemented; package inventory, license notices and LibVLCSharp source match are reviewed, and the clean CI review now runs on pull requests. Decided 2026-12-24: no trusted signing for 1.0, Windows 11 25H2+ supported, Windows 10 22H2 best effort. RC.3 ships the notices and source. Remaining: packaged acceptance of RC.3. Evidence: [v1-release-evidence.md](../plans/v1-release-evidence.md). |
 
 ## Blocked / needs decision
 
