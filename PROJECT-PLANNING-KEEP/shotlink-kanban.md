@@ -1,6 +1,6 @@
 # Shotlink Project Kanban
 
-The [1.0 release evidence](../plans/v1-release-evidence.md) tracks verification of the current Windows x64 candidate, `1.0.0-rc.2`. It is published as a GitHub prerelease in a portable ZIP, with Microsoft Store MSIX planned after stable 1.0. All 1.0 features are implemented. Hardening, release preparation, V1-24 and full packaged acceptance remain open.
+The [1.0 release evidence](../plans/v1-release-evidence.md) tracks verification of the current Windows x64 candidate, `1.0.0-rc.3`. It follows `1.0.0-rc.2` as a GitHub prerelease in a portable ZIP, with Microsoft Store MSIX planned after stable 1.0. All 1.0 features are implemented. Hardening, release preparation, V1-24 and full packaged acceptance remain open.
 
 > Keep this planning folder. It contains the project roadmap and release planning records.
 >

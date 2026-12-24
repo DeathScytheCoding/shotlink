@@ -127,7 +127,7 @@ Launch `Shotlink.Desktop.exe` from the extracted candidate for packaged acceptan
 - [ ] Transfer page Export menu: placeholder items are labelled "(not in v1.0)".
 
 ## V1-25 Version and About
-- [ ] Help > About shows the tested build's version (for example, `1.0.0-rc.2`) and explains that projects reference external media. Confirm the dialog fits on screen.
+- [ ] Help > About shows the tested build's version (for example, `1.0.0-rc.3`) and explains that projects reference external media. Confirm the dialog fits on screen.
 - [ ] Changing `<Version>` in `Directory.Build.props` and rebuilding changes About.
 
 ## Interrupted work
