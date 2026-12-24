@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.EntityFrameworkCore;
@@ -9,9 +10,11 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Shotlink.Core.Database;
 using Shotlink.Core.Entities;
 using Shotlink.Core.Projects;
+using Shotlink.Core.Projects.Export;
 using Shotlink.Core.Services;
 using Shotlink.Core.ViewModels;
 using Shotlink.Desktop;
+using Shotlink.Desktop.Views.Dialogs;
 
 internal static class Program
 {
@@ -46,6 +49,8 @@ internal static class Program
             }
 
             AppBuilder.Configure<App>().UseHeadless(new AvaloniaHeadlessPlatformOptions()).SetupWithoutStarting();
+            // The desktop lifetime normally does this, so awaited UI code resumes on this thread.
+            SynchronizationContext.SetSynchronizationContext(new AvaloniaSynchronizationContext());
             var options = new DbContextOptionsBuilder<ProductionContext>()
                 .UseSqlite($"Data Source={Path.Combine(fixture, "unused.db")}").Options;
             var services = new ServiceCollection();
@@ -95,6 +100,8 @@ internal static class Program
                 pageSearch.SetCurrentValue(TextBox.TextProperty, string.Empty);
                 Dispatcher.UIThread.RunJobs();
             }
+            VerifyBlockingOperations(window, vm);
+            VerifyPrivacyDialog(window);
             window.Close();
             Dispatcher.UIThread.RunJobs();
 
@@ -114,6 +121,56 @@ internal static class Program
                 !Path.GetFileName(full).StartsWith("shotlink-desktop-smoke-", StringComparison.Ordinal))
                 throw new InvalidOperationException("Unexpected smoke fixture path.");
             if (Directory.Exists(full)) Directory.Delete(full, recursive: true);
+        }
+    }
+
+    private static void VerifyBlockingOperations(MainWindow window, MainWindowViewModel vm)
+    {
+        Require(window.RunBlockingAsync("Quick", _ => Task.FromResult(1)).GetAwaiter().GetResult() == 1 && window.IsEnabled,
+            "A quick operation did not restore the window.");
+
+        var token = CancellationToken.None;
+        var cleanup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var saving = window.RunBlockingAsync("Saving project...", async operationToken =>
+        {
+            token = operationToken;
+            await cleanup.Task;
+            return 2;
+        });
+        Require(!window.IsEnabled, "Editing stayed enabled during a save.");
+        PumpUntil(() => window.OwnedWindows.OfType<OperationProgressDialog>().Any());
+        var dialog = window.OwnedWindows.OfType<OperationProgressDialog>().Single();
+        Dispatcher.UIThread.RunJobs();
+        dialog.Close();
+        Dispatcher.UIThread.RunJobs();
+        Require(token.IsCancellationRequested && dialog.IsVisible && !saving.IsCompleted,
+            "Closing the progress dialog did not cancel the save and wait for its cleanup.");
+        cleanup.SetResult();
+        PumpTask(saving);
+        PumpUntil(() => !dialog.IsVisible && window.IsEnabled);
+
+        var button = window.FindControl<Button>("CancelScanButton")!;
+        Require(!button.IsVisible, "Cancel Scan was visible with no scan running.");
+        vm.FolderBrowser.IsScanning = true;
+        Dispatcher.UIThread.RunJobs();
+        Require(button.IsVisible && button.IsEffectivelyEnabled, "Cancel Scan was not available during a scan.");
+        vm.FolderBrowser.IsScanning = false;
+        Dispatcher.UIThread.RunJobs();
+        Require(!button.IsVisible, "Cancel Scan stayed visible after the scan.");
+    }
+
+    private static void VerifyPrivacyDialog(Window owner)
+    {
+        foreach (var (buttonName, expected) in new (string, ManifestPrivacyMode?)[]
+                 { ("CancelButton", null), ("SharingButton", ManifestPrivacyMode.Sharing),
+                   ("FullButton", ManifestPrivacyMode.Full) })
+        {
+            var dialog = new ManifestPrivacyDialog();
+            var choice = dialog.ShowDialog<ManifestPrivacyMode?>(owner);
+            Dispatcher.UIThread.RunJobs();
+            dialog.FindControl<Button>(buttonName)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            PumpTask(choice);
+            Require(choice.Result == expected, $"The JSON privacy dialog returned {choice.Result} for {buttonName}.");
         }
     }
 

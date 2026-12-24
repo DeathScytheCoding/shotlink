@@ -90,14 +90,6 @@ public sealed class ClipFolderExporter
         EnsureNotReparsePoint(destinationRoot);
         title = WindowsFileName.Sanitize(title);
 
-        // Resolve a free title folder before copying so an existing folder is never overwritten.
-        var titleFolder = ResolveAvailableTitleFolder(destinationRoot, title);
-        EnsureContained(destinationRoot, titleFolder);
-        EnsureNotReparsePoint(titleFolder);
-        Directory.CreateDirectory(titleFolder);
-        EnsureContained(destinationRoot, titleFolder);
-        EnsureNotReparsePoint(titleFolder);
-
         var errors = new List<string>();
         var copied = 0;
         var missing = 0;
@@ -128,6 +120,17 @@ public sealed class ClipFolderExporter
         // Total work items is the number of clip links across all shots. Missing links still count
         // as work so the progress bar advances even when a clip's media is absent.
         var totalClips = await context.ShotClips.CountAsync(cancellationToken);
+
+        // Resolve a free title folder before copying so an existing folder is never overwritten.
+        // Created only after the project has been read, so an unreadable project or an early
+        // cancellation leaves no empty delivery folder behind.
+        cancellationToken.ThrowIfCancellationRequested();
+        var titleFolder = ResolveAvailableTitleFolder(destinationRoot, title);
+        EnsureContained(destinationRoot, titleFolder);
+        EnsureNotReparsePoint(titleFolder);
+        Directory.CreateDirectory(titleFolder);
+        EnsureContained(destinationRoot, titleFolder);
+        EnsureNotReparsePoint(titleFolder);
 
         // Track processed links so the progress dialog can advance toward completion.
         var processed = 0;
@@ -343,14 +346,14 @@ public sealed class ClipFolderExporter
     private static string ResolveAvailableTitleFolder(string destinationRoot, string title)
     {
         var candidate = Path.Combine(destinationRoot, title);
-        if (!Directory.Exists(candidate))
+        if (!Path.Exists(candidate))
             return candidate;
 
         var index = 1;
         while (true)
         {
             var next = Path.Combine(destinationRoot, $"{title} - {index}");
-            if (!Directory.Exists(next))
+            if (!Path.Exists(next))
                 return next;
             index++;
         }

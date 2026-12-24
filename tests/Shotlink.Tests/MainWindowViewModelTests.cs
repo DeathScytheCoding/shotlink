@@ -142,7 +142,7 @@ public class MainWindowViewModelTests
         }
     }
 
-    private static MainWindowViewModel CreateViewModel(DbContextOptions<ProductionContext> options,
+    internal static MainWindowViewModel CreateViewModel(DbContextOptions<ProductionContext> options,
         IProjectService? projectService = null, PathResolver? pathResolver = null)
     {
         if (projectService is null)

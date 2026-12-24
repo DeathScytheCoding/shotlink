@@ -1,0 +1,18 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:Shotlink.Desktop.Controls"
+        x:Class="Shotlink.Desktop.Views.Dialogs.OperationProgressDialog"
+        Title="Shotlink"
+        CanResize="False"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        Width="420">
+    <controls:GlassCard>
+        <StackPanel Margin="24" Spacing="16">
+            <TextBlock x:Name="TitleText" FontSize="18" FontWeight="Bold"/>
+            <ProgressBar IsIndeterminate="True" Height="24"/>
+            <Button x:Name="CancelButton" Content="Cancel" Width="120"
+                    HorizontalAlignment="Center"/>
+        </StackPanel>
+    </controls:GlassCard>
+</Window>

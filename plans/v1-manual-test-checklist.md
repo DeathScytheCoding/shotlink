@@ -130,6 +130,14 @@ Launch `Shotlink.Desktop.exe` from the extracted candidate for packaged acceptan
 - [ ] Help > About shows the tested build's version (for example, `1.0.0-rc.2`) and explains that projects reference external media. Confirm the dialog fits on screen.
 - [ ] Changing `<Version>` in `Directory.Build.props` and rebuilding changes About.
 
+## Interrupted work
+Use a project with enough footage that copying takes at least a minute.
+- [ ] Start Copy to Folders, then close the project. The status bar reports how many clips were copied and how many were not. Every file in the destination plays or matches its source size.
+- [ ] Start Copy to Folders, then exit Shotlink. It closes within about 10 seconds and leaves no partial file.
+- [ ] Add many videos with FFprobe installed and press Cancel Scan in the status bar. The scan reports it was cancelled, no `ffprobe.exe` stays in Task Manager, and a second scan works.
+- [ ] Use Save As over an existing project that is open in a second Shotlink window. Neither project is damaged.
+- [ ] Use Save As into a folder you cannot write to. The status bar explains the failure and the original project stays open.
+
 ## Regression sweep
 - [ ] V1-06 reorder arrows still work on all three pages, and exports follow the order.
 - [ ] Status pill filters, search, link/unlink, Save, Save As and reopen all still work.

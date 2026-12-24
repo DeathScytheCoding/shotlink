@@ -106,19 +106,9 @@ public sealed class ProjectService : IProjectService
             var options = BuildOptions(path);
             var projectId = Guid.NewGuid();
 
-            await using (var seed = new ProductionContext(options))
-            {
-                // Establish schema + migration history on the brand-new file.
-                await seed.Database.MigrateAsync();
-                await seed.SaveChangesAsync();
-            }
-
-            // Stamp the project-file manifest (id, name, timestamps, source-path hint, relative
-            // root) so the file is self-describing and its clips can be located after a move.
-            // Stamp directly on the freshly created file rather than CopyAndStamp(path, path): a
-            // self-overlapping VACUUM INTO would delete the source before writing the destination,
-            // leaving an empty store with no manifest (D14 legacy detection would then misfire).
-            _exporter.StampManifest(path, projectId, DisplayName(path));
+            // The exporter applies the schema and stamps the manifest (id, name, timestamps,
+            // source-path hint, relative root) before the file appears at its final path.
+            await Task.Run(() => _exporter.CreateProject(path, projectId, DisplayName(path)));
 
             var session = new ProjectSession(projectId, path, DisplayName(path), options);
             await _recentStore.AddAsync(projectId, session.Name, path);
@@ -308,11 +298,12 @@ public sealed class ProjectService : IProjectService
         {
             // Upgrade a staged snapshot. The prior file remains untouched until the new schema
             // and manifest validate; the exporter retains a recovery copy after promotion.
-            if (!_exporter.UpgradeProject(path, session.ProjectId, session.Name))
+            var upgrade = await Task.Run(() => _exporter.Upgrade(path, session.ProjectId, session.Name));
+            var recovery = upgrade.RecoveryPath;
+            if (!upgrade.Success)
             {
-                var recovery = _exporter.RecoveryPath;
                 return IProjectResult.Fail(recovery is null
-                    ? "Could not upgrade the project. The original project remains available."
+                    ? $"Could not upgrade the project. {upgrade.Failure ?? "The original project remains available."}"
                     : $"Could not upgrade the project. Restore the original from '{recovery}'.");
             }
 
@@ -322,13 +313,12 @@ public sealed class ProjectService : IProjectService
 
             if (pending is not null)
                 await _recentStore.AddAsync(session.ProjectId, session.Name, path);
+            var recoveryNote = recovery is null ? string.Empty : $" The pre-upgrade recovery copy is '{recovery}'.";
             if (!TryActivate(transition, session))
-                return Superseded();
+                return IProjectResult.Fail($"Upgraded project '{session.Name}', but another project change took place before it could be opened.{recoveryNote}");
 
-            var recoveryPath = _exporter.RecoveryPath;
-            return IProjectResult.Ok(session, recoveryPath is null
-                ? $"Upgraded project '{session.Name}' to the current format."
-                : $"Upgraded project '{session.Name}' to the current format. The pre-upgrade recovery copy is '{recoveryPath}'.");
+            return IProjectResult.Ok(session,
+                $"Upgraded project '{session.Name}' to the current format.{recoveryNote}");
         }
         catch (Exception ex)
         {
@@ -395,15 +385,14 @@ public sealed class ProjectService : IProjectService
             // SQLite online backup (VACUUM INTO): produces a coherent copy of the open WAL database
             // without copy-and-overwrite races. The exporter also stamps a fresh manifest (new
             // source-path hint and relative root) so the copy is self-contained.
-            if (!_exporter.CopyAndStamp(
-                    sessionToSave.ProjectPath!,
-                    newPath,
-                    sessionToSave.ProjectId,
-                    DisplayName(newPath), cancellationToken))
+            // Large projects take seconds to copy, so keep the work off the caller's (UI) thread.
+            var copy = await Task.Run(() => _exporter.SaveCopy(sessionToSave.ProjectPath!, newPath,
+                sessionToSave.ProjectId, DisplayName(newPath), cancellationToken), cancellationToken);
+            var recovery = copy.RecoveryPath;
+            if (!copy.Success)
             {
-                var recovery = _exporter.RecoveryPath;
                 return IProjectResult.Fail(recovery is null
-                    ? "Could not save project: the file could not be copied. The original project remains active."
+                    ? $"Could not save project: {copy.Failure ?? "the file could not be copied."} The original project remains active."
                     : $"Could not save project. The original project remains active. The previous destination is at '{recovery}'.");
             }
 
@@ -411,17 +400,18 @@ public sealed class ProjectService : IProjectService
             var session = new ProjectSession(sessionToSave.ProjectId, newPath, DisplayName(newPath), options);
 
             await _recentStore.AddAsync(session.ProjectId, session.Name, newPath);
+            var retainedNote = recovery is null ? string.Empty : $" The previous destination was retained at '{recovery}'.";
             if (!TryActivate(transition, session, isSaveAs: true))
-                return IProjectResult.Fail($"The copy was saved to '{newPath}', but another project change took place before it could be opened.");
+            {
+                _exporter.RevokeApprovals(copy, session.ProjectRoot);
+                return IProjectResult.Fail($"The copy was saved to '{newPath}', but another project change took place before it could be opened.{retainedNote}");
+            }
 
-            var retainedBackup = _exporter.RecoveryPath;
-            return IProjectResult.Ok(session, retainedBackup is null
-                ? $"Saved project as '{session.Name}'."
-                : $"Saved project as '{session.Name}'. The previous destination was retained at '{retainedBackup}'.");
+            return IProjectResult.Ok(session, $"Saved project as '{session.Name}'.{retainedNote}");
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
         {
-            return IProjectResult.Fail("Save As was cancelled. The original project remains active.");
+            return IProjectResult.Fail("Save As was cancelled. The original project remains active.", ex);
         }
         catch (Exception ex)
         {
@@ -450,11 +440,9 @@ public sealed class ProjectService : IProjectService
             Directory.CreateDirectory(dir);
             var tempPath = Path.Combine(dir, "autosave.shotlink");
 
-            if (!_exporter.CopyAndStamp(
-                    sessionToSave.ProjectPath!,
-                    tempPath,
-                    sessionToSave.ProjectId,
-                    DisplayName(tempPath)))
+            var copy = await Task.Run(() => _exporter.SaveCopy(sessionToSave.ProjectPath!, tempPath,
+                sessionToSave.ProjectId, DisplayName(tempPath)));
+            if (!copy.Success)
             {
                 return IProjectResult.Fail("Could not save a temporary copy: the file could not be copied.");
             }
@@ -462,7 +450,10 @@ public sealed class ProjectService : IProjectService
             var options = BuildOptions(tempPath);
             var session = new ProjectSession(sessionToSave.ProjectId, tempPath, DisplayName(tempPath), options);
             if (!TryActivate(transition, session))
+            {
+                _exporter.RevokeApprovals(copy, session.ProjectRoot);
                 return Superseded();
+            }
 
             return IProjectResult.Ok(session, "Saved a temporary copy of the project.");
         }

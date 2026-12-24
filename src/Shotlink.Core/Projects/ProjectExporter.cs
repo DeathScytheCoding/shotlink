@@ -21,6 +21,10 @@ public sealed class ProjectExporter
     private readonly Action<string>? _stageHook;
     private readonly object _replacementGate = new();
 
+    // Guarded by _replacementGate; copied into each ProjectWriteResult before the gate is released.
+    private string? _failure;
+    private IReadOnlyList<string> _addedApprovals = Array.Empty<string>();
+
     internal string? RecoveryPath { get; private set; }
 
     /// <summary>
@@ -52,15 +56,60 @@ public sealed class ProjectExporter
     /// <returns><c>true</c> when the copy succeeded; otherwise <c>false</c>.</returns>
     public bool CopyAndStamp(string sourcePath, string newPath, Guid projectId, string name,
         CancellationToken cancellationToken = default)
+        => SaveCopy(sourcePath, newPath, projectId, name, cancellationToken).Success;
+
+    /// <summary>
+    /// Performs <see cref="CopyAndStamp"/> and returns the outcome of this call, so overlapping
+    /// operations cannot report each other's recovery path.
+    /// </summary>
+    internal ProjectWriteResult SaveCopy(string sourcePath, string newPath, Guid projectId, string name,
+        CancellationToken cancellationToken = default)
     {
         lock (_replacementGate)
-            return CopyAndStampCore(sourcePath, newPath, projectId, name, cancellationToken);
+        {
+            ResetOutcome();
+            var success = CopyAndStampCore(sourcePath, newPath, projectId, name, cancellationToken);
+            return new ProjectWriteResult(success, RecoveryPath, _failure, _addedApprovals);
+        }
+    }
+
+    /// <summary>Withdraws media grants made for a copy that never became the active project.</summary>
+    internal void RevokeApprovals(ProjectWriteResult result, string? destinationRoot)
+    {
+        foreach (var path in result.AddedApprovals)
+            _pathResolver.AccessPolicy.RevokeFile(path, destinationRoot);
+    }
+
+    private void ResetOutcome()
+    {
+        RecoveryPath = null;
+        _failure = null;
+        _addedApprovals = Array.Empty<string>();
+    }
+
+    /// <summary>
+    /// Creates an empty project at <paramref name="path"/>. The file is built beside the destination
+    /// and moved into place when complete, so a failure never leaves a half-made project behind.
+    /// </summary>
+    internal void CreateProject(string path, Guid projectId, string name)
+    {
+        var absolute = Path.GetFullPath(path);
+        var tempPath = CreateTempFileInDirectory(absolute);
+        try
+        {
+            StampManifest(tempPath, projectId, name, null, absolute);
+            SettleSidecarFiles(absolute);
+            File.Move(tempPath, absolute, overwrite: false);
+        }
+        finally
+        {
+            DeleteStagedFiles(tempPath);
+        }
     }
 
     private bool CopyAndStampCore(string sourcePath, string newPath, Guid projectId, string name,
         CancellationToken cancellationToken)
     {
-        RecoveryPath = null;
         var absoluteNew = Path.GetFullPath(newPath);
         string? tempPath = null;
         var destinationRoot = Path.GetDirectoryName(absoluteNew);
@@ -92,7 +141,7 @@ public sealed class ProjectExporter
             tempPath = CreateTempFileInDirectory(absoluteNew);
             _stageHook?.Invoke("snapshot");
             cancellationToken.ThrowIfCancellationRequested();
-            Copy(sourcePath, tempPath);
+            Copy(sourcePath, tempPath, cancellationToken);
             StampManifest(tempPath, projectId, name, approvedSources, absoluteNew);
             _stageHook?.Invoke("validation");
             cancellationToken.ThrowIfCancellationRequested();
@@ -105,6 +154,7 @@ public sealed class ProjectExporter
                 return false;
 
             promoted = true;
+            _addedApprovals = addedApprovals;
             return true;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -114,6 +164,7 @@ public sealed class ProjectExporter
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to export project from {Source} to {Target}.", sourcePath, newPath);
+            _failure = (ex as ProjectDestinationException)?.Message;
             return false;
         }
         finally
@@ -123,15 +174,8 @@ public sealed class ProjectExporter
                     _pathResolver.AccessPolicy.RevokeFile(path, destinationRoot);
 
             // Remove the temporary copy unless ReplaceDestination moved it onto the destination.
-            try
-            {
-            if (tempPath is not null && !string.Equals(tempPath, absoluteNew, StringComparison.OrdinalIgnoreCase) && File.Exists(tempPath))
-                    File.Delete(tempPath);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Could not remove temporary export file {Temp}.", tempPath);
-            }
+            if (tempPath is not null)
+                DeleteStagedFiles(tempPath);
         }
     }
 
@@ -141,14 +185,20 @@ public sealed class ProjectExporter
     /// is retained after promotion for recovery.
     /// </summary>
     public bool UpgradeProject(string path, Guid projectId, string name)
+        => Upgrade(path, projectId, name).Success;
+
+    internal ProjectWriteResult Upgrade(string path, Guid projectId, string name)
     {
         lock (_replacementGate)
-            return UpgradeProjectCore(path, projectId, name);
+        {
+            ResetOutcome();
+            var success = UpgradeProjectCore(path, projectId, name);
+            return new ProjectWriteResult(success, RecoveryPath, _failure, _addedApprovals);
+        }
     }
 
     private bool UpgradeProjectCore(string path, Guid projectId, string name)
     {
-        RecoveryPath = null;
         var absolutePath = Path.GetFullPath(path);
         string? tempPath = null;
 
@@ -172,21 +222,75 @@ public sealed class ProjectExporter
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to upgrade project {Path} from its staged copy.", path);
+            _failure = (ex as ProjectDestinationException)?.Message;
             return false;
         }
         finally
         {
+            if (tempPath is not null)
+                DeleteStagedFiles(tempPath);
+        }
+    }
+
+    private void DeleteStagedFiles(string tempPath)
+    {
+        foreach (var path in new[] { tempPath, tempPath + "-wal", tempPath + "-shm", tempPath + "-journal" })
+        {
             try
             {
-                if (tempPath is not null && File.Exists(tempPath))
-                    File.Delete(tempPath);
+                if (File.Exists(path))
+                    File.Delete(path);
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Could not remove staged upgrade file {Temp}.", tempPath);
+                _logger.LogWarning(ex, "Could not remove staged project file {Temp}.", path);
             }
         }
     }
+
+    /// <summary>
+    /// Folds a crashed session's leftover write-ahead log or rollback journal into the project it
+    /// belongs to. SQLite matches these files by name only, so leaving one beside a newly promoted
+    /// project would apply the previous project's pages to it.
+    /// </summary>
+    private static void SettleSidecarFiles(string projectPath)
+    {
+        if (!HasUnsettledSidecar(projectPath))
+            return;
+
+        if (File.Exists(projectPath))
+        {
+            try
+            {
+                var builder = new SqliteConnectionStringBuilder
+                {
+                    DataSource = projectPath,
+                    Mode = SqliteOpenMode.ReadWrite,
+                    Pooling = false,
+                    DefaultTimeout = 5,
+                };
+                using var connection = new SqliteConnection(builder.ConnectionString);
+                connection.Open();
+                using var command = connection.CreateCommand();
+                // The read recovers a rollback journal; the checkpoint empties the write-ahead log.
+                command.CommandText = "SELECT COUNT(*) FROM sqlite_master; PRAGMA wal_checkpoint(TRUNCATE);";
+                command.ExecuteNonQuery();
+            }
+            catch (SqliteException ex)
+            {
+                throw new ProjectDestinationException(
+                    "The existing file at that location is in use or has unfinished changes. Close it in other apps or choose another name.", ex);
+            }
+        }
+
+        if (HasUnsettledSidecar(projectPath))
+            throw new ProjectDestinationException(
+                "Unfinished database files from another project are at that location. Choose another name.");
+    }
+
+    private static bool HasUnsettledSidecar(string projectPath) =>
+        new[] { "-wal", "-journal" }.Select(suffix => new FileInfo(projectPath + suffix))
+            .Any(file => file.Exists && file.Length > 0);
 
     /// <summary>
     /// Chooses a uniquely named staging file beside <paramref name="absoluteNew"/> so promotion
@@ -214,6 +318,7 @@ public sealed class ProjectExporter
     private bool ReplaceDestination(string tempPath, string absoluteNew, bool retainBackup = false,
         string backupLabel = ".backup-")
     {
+        SettleSidecarFiles(absoluteNew);
         var backupPath = absoluteNew + backupLabel + Guid.NewGuid().ToString("N");
         var didBackup = false;
         var promoted = false;
@@ -345,12 +450,11 @@ public sealed class ProjectExporter
             : StringComparison.Ordinal);
 
     /// <summary>
-    /// <summary>
     /// Copies the source store at <paramref name="sourcePath"/> to <paramref name="newPath"/> via
     /// an online SQLite backup. The copy is byte-faithful; no manifest is written. Used by
     /// operations that must not otherwise alter the schema.
     /// </summary>
-    public void Copy(string sourcePath, string newPath)
+    public void Copy(string sourcePath, string newPath, CancellationToken cancellationToken = default)
     {
         var absoluteNew = Path.GetFullPath(newPath);
 
@@ -371,7 +475,18 @@ public sealed class ProjectExporter
         source.Open();
         using var command = source.CreateCommand();
         command.CommandText = $"VACUUM INTO '{Escape(absoluteNew)}'";
-        command.ExecuteNonQuery();
+        // SqliteCommand.Cancel does nothing, so interrupt the native statement to stop a long copy.
+        using (cancellationToken.Register(() => SQLitePCL.raw.sqlite3_interrupt(source.Handle)))
+        {
+            try
+            {
+                command.ExecuteNonQuery();
+            }
+            catch (SqliteException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw new OperationCanceledException(cancellationToken);
+            }
+        }
         source.Close();
     }
 
@@ -593,6 +708,18 @@ public sealed class ProjectExporter
 
     private static string Escape(string path) => path.Replace("'", "''");
 }
+
+/// <summary>The outcome of one Save As or upgrade.</summary>
+/// <param name="Success">Whether the new file is in place.</param>
+/// <param name="RecoveryPath">Where the previous file was kept, when it was.</param>
+/// <param name="Failure">A user-facing reason, when one is known.</param>
+/// <param name="AddedApprovals">Media files newly approved for the destination folder.</param>
+internal sealed record ProjectWriteResult(bool Success, string? RecoveryPath, string? Failure,
+    IReadOnlyList<string> AddedApprovals);
+
+/// <summary>The destination cannot be replaced safely. The message is suitable for the user.</summary>
+internal sealed class ProjectDestinationException(string message, Exception? inner = null)
+    : IOException(message, inner);
 
 internal interface IProjectFileOperations
 {

@@ -165,6 +165,17 @@ public partial class App : Application
             {
                 try
                 {
+                    // Exiting mid-copy would otherwise leave a truncated file that looks complete.
+                    if (!await vm.StopRunningWorkAsync(TimeSpan.FromSeconds(10)))
+                        logger.LogWarning("Some work was still running when Shotlink closed.");
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Error stopping running work during shutdown.");
+                }
+
+                try
+                {
                     playerCoordinator.Close();
                 }
                 catch (Exception ex)

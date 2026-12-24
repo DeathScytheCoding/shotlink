@@ -24,6 +24,21 @@ Working record for [the public release plan](v1-public-release.md). Status appli
 
 ## Latest verification
 
+### 2026-12-24 · Interrupted saves, exports and scans
+
+Four defects were reproduced with failing tests and fixed:
+
+- Save As over a project left by a crash could return the old project's data. SQLite matches leftover `-wal` and `-journal` files by name, so the old pages were applied to the new file. Leftovers are now folded into the project they belong to first, and Save As stops if that is not possible.
+- Project messages, including failed saves and recovery-copy paths, never reached the status bar.
+- Cancelling a scan reported an internal error.
+- Closing a project during Save As left media approvals behind for the copy's folder.
+
+Code review also found that exiting during a copy did not wait for partial-file cleanup, and that closing a project during a copy left the remaining clips blocked. Both now cancel the copy, and exit waits up to 10 seconds. Save As and JSON export can be cancelled. Creating a project is staged, so a failure leaves no partial project.
+
+`InterruptedOperationTests` covers these cases plus cancellation at each Save As stage, closing during an upgrade and a read failure during a copy. `ReparsePointTests` uses real directory links for copy destinations, media and relink folders. The desktop smoke checks cover the progress dialog, Cancel Scan and the JSON privacy dialog.
+
+Not covered: power loss, interruption inside the Windows file replacement, FFprobe process observation, and the packaged app. These need the [manual checklist](v1-manual-test-checklist.md).
+
 The moved-project and stale-hint integration cases construct the main view model before opening, then check Transfer, JSON and folder-copy results. They also caught an export using a different resolver instance. The Save As byte-identity test and centralized path resolution are now checked in the plan. The broader session and recovery matrix remains open.
 
 The probe restricts protocols and demuxers. Local synthetic MP4, MOV, MKV, WebM, AVI and MXF fixtures probed successfully. A concat playlist disguised as MP4 was rejected. These checks do not establish real playback or network behavior.
