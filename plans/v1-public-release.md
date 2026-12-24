@@ -10,7 +10,7 @@ Use the [roadmap](../PROJECT-PLANNING-KEEP/shotlink-roadmap.md) for product scop
 
 | Decision | Working recommendation | When to settle |
 |---|---|---|
-| Optional V1-08 preferred take and V1-09 clip notes | Defer both. Preserve existing data. If included, add migration, UI, persistence, privacy and export tests before freezing formats. | Maintainer confirms scope before schema freeze. Continue independent fixes now. |
+| Optional V1-08 preferred take and V1-09 clip notes | Planned for 2.0. Preserve existing data in 1.0. | Settled 2026-12-24. |
 | Received projects and nonlocal media | Start unfamiliar projects in review mode. Require explicit approval for media roots. Support local files first. Keep automatic network access off. | Before R2 UI acceptance, decide whether network shares are supported at all. |
 | JSON sharing | Default to a privacy-preserving preset. Keep explicit full export for existing integrations. | Confirm field semantics and version in R4. |
 | Windows delivery V1-23 | Ship the self-contained, multi-file win-x64 ZIP on GitHub. Extract each release into a separate folder and keep projects and media outside it. Defer the installed option to a Microsoft Store MSIX after the initial GitHub release. | Confirm supported Windows versions and publisher before R6 sign-off. |

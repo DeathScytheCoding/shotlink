@@ -10,20 +10,27 @@ The [1.0 release evidence](../plans/v1-release-evidence.md) tracks verification 
 
 | ID | Backlog item | Detail |
 |---|---|---|
-| V1-08 | Optional preferred-take marking | Decide scope; must remain optional and persist. |
-| V1-09 | Optional per-clip note | Confirm need; persist and include in project/manifest. |
 | V1-23 | Validate Windows v1 distribution | Portable win-x64 ZIP selected for GitHub. Verify distribution, version, publisher and side-by-side upgrades. |
 | V1-24 | Smoke-test first run and upgrade | Fresh install, create project, restart, upgrade while preserving user data. |
 | FUT-01 | Add Linux build and support | Future target after packaging, playback, dialogs, migrations validated. |
 | FUT-02 | Add AAF export | Select target NLE/version and validate representative imports. |
 | FUT-03 | Revisit DaVinci Resolve DRB export | Resume with repeatable import validation for a named Resolve version. |
 | FUT-04 | Add other NLE interchange formats | Select based on demand and validate named editor versions. |
-| FUT-05 | Add keyboard shortcuts | Search, navigation, linking/unlinking, shot movement; respect text input. |
-| FUT-06 | Add safe batch clip operations | Multi-select and batch operations with preview/recovery. |
 | FUT-07 | Add proxy generation | Define codec, destination, relinking, and storage controls first. |
 | FUT-08 | Add timeline editing | Reassess only if product direction expands. |
 | FUT-09 | Add cloud collaboration and permissions | Define sync, conflicts, accounts, and permissions first. |
 | FUT-10 | Add automatic updates | Decide distribution channel and signing/update strategy. |
+
+## Planned for 2.0
+
+Milestones and acceptance criteria are in the [roadmap](shotlink-roadmap.md#version-20-backlog). Format work starts after stable 1.0 ships.
+
+| ID | Backlog item | Detail |
+|---|---|---|
+| V1-08 | Optional preferred-take marking | Milestone 1. One optional mark per shot; needs project format version 3. |
+| V1-09 | Optional per-clip note | Milestone 1. Editable note; Full details manifest only. |
+| FUT-06 | Add safe batch clip operations | Milestone 2. Multi-select link, unlink and remove with preview and one-step undo. |
+| FUT-05 | Add keyboard shortcuts | Milestone 2. Search, navigation, linking/unlinking, shot movement; respect text input. |
 
 ## In progress
 

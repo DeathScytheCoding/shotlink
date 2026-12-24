@@ -1,12 +1,12 @@
 # Shotlink Backlog and Release Roadmap
 
-This is the working product backlog for Shotlink. Items are written as deliverable features or release tasks with user-facing acceptance criteria. Status is one of **Implemented**, **Needs validation**, **Planned for 1.0**, or **Deferred**.
+This is the working product backlog for Shotlink. Items are written as deliverable features or release tasks with user-facing acceptance criteria. Status is one of **Implemented**, **Needs validation**, **Planned for 1.0**, **Planned for 2.0**, or **Deferred**.
 
 ## Product definition
 
 Shotlink bridges filming and editing by connecting a shot list to real media files. Editors use it to find clips in shot order without searching folders manually and to review which planned shots still need footage. A shot may have multiple useful clips; users with take-based workflows may optionally distinguish takes, but the workflow must not require it.
 
-Version 1.0 supports Windows. Its supported exports are the Shotlink JSON manifest and Copy to Folders. The JSON manifest is a general-purpose, human-readable and scriptable handoff record; it is not a native timeline interchange format. Linux, AAF, and renewed DRB work are post-1.0.
+Version 1.0 supports Windows. Its supported exports are the Shotlink JSON manifest and Copy to Folders. The JSON manifest is a general-purpose, human-readable and scriptable handoff record; it is not a native timeline interchange format. Linux, AAF, and renewed DRB work are deferred beyond 2.0.
 
 ## Shipped feature inventory
 
@@ -39,10 +39,8 @@ Version 1.0 supports Windows. Its supported exports are the Shotlink JSON manife
 | V1-03 | Filter shots by status (multi-select dropdown) | Implemented (2026-11-21) | A status filter dropdown to the right of the search box offers Missing, Incomplete, and Complete checkboxes. Any combination is active at once (for example, Missing + Incomplete), and the selection ANDs with the name/notes search. Selecting no option shows all shots. The dropdown button shows a "Filter" label; each option renders as a colored pill header (rounded border in the status badge color — red / amber / green — with white centered status text), not a per-filter count. Writable ShowMissing/ShowIncomplete/ShowComplete back the pill checkboxes; per-status counts derive from the live Shots collection and notify on collection change and after link/unlink. See V1-05 for per-shot row counts. |
 | V1-04 | Filter shots with missing media | Implemented (awaiting manual verification) | Extends the same status dropdown with a Missing-Media option that shows shots containing at least one unavailable linked file; the missing clip is identifiable in the result. Implemented as an additional checkbox in the dropdown, not a separate control. |
 | V1-05 | Show per-shot linked clip count | Implemented (awaiting manual verification) | Every shot row shows its current linked clip count, updating after link/unlink and project reload. |
-| V1-06 | Preserve shot order as the editor's browsing order | Implemented (2026-12-09), needs manual UI check | Each shot row has up/down arrows. The first visible shot's up arrow and the last visible shot's down arrow are disabled. `Shot.Order` (migration `005_Shot_Order`, seeded from creation order) persists across reopen and drives the shot list, JSON manifest and Copy to Folders. New and CSV-imported shots append to the end. Keyboard shortcuts are deferred to FUT-05. |
+| V1-06 | Preserve shot order as the editor's browsing order | Implemented (2026-12-09), needs manual UI check | Each shot row has up/down arrows. The first visible shot's up arrow and the last visible shot's down arrow are disabled. `Shot.Order` (migration `005_Shot_Order`, seeded from creation order) persists across reopen and drives the shot list, JSON manifest and Copy to Folders. New and CSV-imported shots append to the end. Keyboard shortcuts are planned for 2.0 in FUT-05. |
 | V1-07 | Open a linked clip's containing folder | Implemented (awaiting manual verification) | A clip action opens its resolved file location in Windows Explorer; unavailable clips show a clear status instead of opening a wrong location. |
-| V1-08 | Add optional preferred-take marking | Planned for 1.0, scope decision required | A user can mark one linked clip as preferred for a shot and clear/change the mark. Other clips remain valid and no take labels are required. The marker persists after reopen. |
-| V1-09 | Add optional per-clip note | Planned for 1.0, confirm user need | A user can enter and edit a short note on a linked clip (for example, “clean audio”); the note persists and appears in the project and JSON manifest. |
 | V1-26 | Surface a visible Delete Shot action | Implemented (awaiting manual verification) | Delete is implemented (Edit menu + Delete key via ShotListViewModel.DeleteShotAsync) but not discoverable; add a visible Delete Shot button in the shot-list toolbar so it is not hidden in the menu. |
 | V1-27 | Show new and imported shots immediately | Implemented (awaiting manual verification) | With search and filters cleared, the shot list immediately shows shots imported from CSV or added to an empty or populated project. Active filters narrow the list. Regression tests cover load, import, add and delete. See the [Windows acceptance checklist](../plans/v1-manual-test-checklist.md#v1-27-shots-visible-without-toggling-a-filter). |
 | V1-28 | Fix video player not replaying after reaching the end (bug) | Implemented (awaiting manual verification) | After playback ends, pressing Play restarts from the beginning; after ending and then seeking the playhead back, Play resumes from the new position. Also verify the same after stop, clip switch, and seek-while-ended. Covered under V1-21 verification on real media. |
@@ -87,16 +85,31 @@ Version 1.0 supports Windows. Its supported exports are the Shotlink JSON manife
 | V1-24 | Smoke-test first run and upgrade | Planned for 1.0 | Verify fresh install, project creation, app restart, upgrade over a prior build with existing projects, and preservation of user data. |
 | V1-25 | Set release version from one source | Implemented (awaiting manual verification) | Product version shown in About/build metadata comes from release configuration rather than a stale hardcoded value. |
 
-## Post-1.0 backlog
+## Version 2.0 backlog
+
+Version 2.0 makes linking and reviewing footage faster. Work on the new project format starts after stable 1.0 ships. The new project format is why this release is 2.0: projects from 1.0 upgrade to it, but 1.0 cannot open a project once it is saved in the 2.0 format. No editor handoff is included.
+
+| ID | Backlog item | Status | Acceptance criteria |
+|---|---|---|---|
+| V1-08 | Add optional preferred-take marking | Planned for 2.0 | A user can mark one linked clip as preferred for a shot and clear/change the mark. Other clips remain valid and no take labels are required. The marker persists after reopen, is cleared when the clip is unlinked, and appears in the JSON manifest. |
+| V1-09 | Add optional per-clip note | Planned for 2.0 | A user can enter and edit a short note on a linked clip (for example, “clean audio”); the note persists and appears in the project. The JSON manifest includes it in Full details and omits it from the Sharing preset. |
+| FUT-05 | Add keyboard shortcuts for common organizer actions | Planned for 2.0 | Define and document shortcuts for search, navigation, linking/unlinking, and shot movement; ensure they work without stealing text-field input. |
+| FUT-06 | Add safe batch clip operations | Planned for 2.0 | Allow multi-select and batch link, unlink and remove with a clear preview and one-step undo. Linking 50 clips to a shot takes one action and can be undone in one step. |
+
+### Milestones
+
+1. **New project format.** Add V1-08 and V1-09, project format version 3, and the manifest update. A 1.0 project upgrades with every shot, link and order intact, and its original is kept as a recovery copy. The upgrade prompt and release notes say that 1.0 cannot open the upgraded project.
+2. **Faster linking.** Add FUT-05 and FUT-06. This needs no format change, so it can be built alongside milestone 1.
+3. **Release.** Pass the Windows checklist and the upgrade test from 1.0 on the exact release ZIP.
+
+## Later backlog
 
 | ID | Backlog item | Status | Acceptance criteria / exit condition |
 |---|---|---|---|
 | FUT-01 | Add Linux build and support | Deferred | Add a supported Linux target only after packaging, media playback, file dialogs, and project migration workflows are validated there. |
 | FUT-02 | Add AAF export | Deferred | Choose target NLE/version, define shot/clip mapping, and pass import validation with representative media before advertising support. |
-| FUT-03 | Revisit DaVinci Resolve DRB export | Deferred | Resume only with a testable Resolve version and repeatable import validation; preserve the current v1 format scope until then. |
+| FUT-03 | Revisit DaVinci Resolve DRB export | Deferred | Resume only with a testable Resolve version and repeatable import validation; preserve the current export scope until then. Test a script that builds bins inside Resolve before writing DRB files. |
 | FUT-04 | Add other NLE interchange formats | Deferred | Select a format based on user demand and validate import in named editor versions. |
-| FUT-05 | Add keyboard shortcuts for common organizer actions | Deferred | Define and document shortcuts for search, navigation, linking/unlinking, and shot movement; ensure they work without stealing text-field input. |
-| FUT-06 | Add safe batch clip operations | Deferred | Allow multi-select and batch link/unlink or organization actions with clear preview and undo/recovery behavior. |
 | FUT-07 | Add proxy generation | Deferred | Proceed only if editor workflows show a need; define codec, destination, relinking, and storage controls first. |
 | FUT-08 | Add timeline editing | Deferred | Reassess only if product direction expands beyond shot/media organization. |
 | FUT-09 | Add cloud collaboration and team permissions | Deferred | Define sync/conflict, account, and permission requirements before implementation. |
@@ -110,4 +123,4 @@ Version 1.0 is ready when:
 2. Every item marked **Needs validation** has a recorded outcome and any known limitation is documented.
 3. README and in-app guidance match the Windows-only platform scope and the two supported exports.
 4. A clean Windows installation can complete the editor workflow acceptance scenario without developer-only setup.
-5. The roadmap is reviewed and post-1.0 items remain clearly deferred.
+5. The roadmap is reviewed and 2.0 and later items remain clearly outside the 1.0 commitment.

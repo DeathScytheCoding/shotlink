@@ -137,4 +137,4 @@ Launch `Shotlink.Desktop.exe` from the extracted candidate for packaged acceptan
 
 ## Scope
 
-V1-08 and V1-09 are deferred pending the maintainer's scope decision. Record the packaged checks above against the exact candidate before release.
+V1-08 and V1-09 are planned for 2.0 and are outside this checklist. Record the packaged checks above against the exact candidate before release.
