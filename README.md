@@ -7,11 +7,11 @@
 
 Shotlink is a Windows desktop app that connects your shot list to the video files that cover it. It helps you see which shots still need footage, find clips in shot order, and hand off your coverage as a JSON record or a folder of media copies.
 
-The current release candidate, **`1.0.0-rc.2`**, targets Windows x64 and is packaged as a portable ZIP. The 1.0 stable release is still in preparation. A Microsoft Store MSIX is planned after the initial GitHub release. See the [release notes](docs/release-notes-1.0.md) and [Windows test checklist](plans/v1-manual-test-checklist.md).
+The current release candidate, **`1.0.0-rc.2`**, targets Windows x64 and is packaged as a portable ZIP. The 1.0 stable release is still in preparation, and its features are complete. See [What's next](#whats-next) for the work left in 1.0 and the plan for 2.0. See the [release notes](docs/release-notes-1.0.md) and [Windows test checklist](plans/v1-manual-test-checklist.md).
 
 ## Installation
 
-1. When available, download the Windows x64 ZIP and its SHA-256 checksum from [GitHub Releases](https://github.com/DeathScytheCoding/shotlink/releases). Compare the ZIP's SHA-256 against the checksum published for that exact release. RC.2 uses a self-signed test certificate, so Windows may show a publisher warning.
+1. Download the Windows x64 ZIP and its SHA-256 checksum from [GitHub Releases](https://github.com/DeathScytheCoding/shotlink/releases). Compare the ZIP's SHA-256 against the checksum published for that exact release. RC.2 uses a self-signed test certificate, so Windows may show a publisher warning.
 2. Extract the entire ZIP, then run **`Shotlink.Desktop.exe`** from the extracted folder. Keep the other files beside it. The ZIP includes the .NET runtime and SQLite, so running the app requires neither an installer nor the .NET SDK.
 3. To use **View → Player**, install [VLC 3.x for Windows x64](https://www.videolan.org/vlc/download-windows.html) separately. You can create projects, link clips, and export without VLC.
 4. To read duration, resolution, and codec, install FFprobe separately. Media can still be added and linked with those metadata fields blank. See the [FFprobe setup guide](docs/ffprobe.md).
@@ -64,6 +64,13 @@ A `.shotlink` project is an SQLite database containing shots, notes, links, medi
 - **Update** by extracting the new ZIP into a separate folder. Keep the previous build and a project backup until you've checked the update. If a project upgrade fails, keep any recovery copy Shotlink reports and open it with the previous compatible version.
 
 Save projects and footage outside the app folder. Shotlink stores recent project history in `%APPDATA%\Shotlink\recent-projects.json` and logs in `%LOCALAPPDATA%\Shotlink\logs` when logging is available. Review project files, manifests, and logs before sharing them.
+
+## What's next
+
+- **1.0 (in preparation):** no new features are planned. The remaining work is finishing and testing failure handling, Windows acceptance of the packaged app, and release preparation such as license notices and signing. A Microsoft Store package can follow the GitHub release.
+- **2.0 (planned):** mark a preferred take for each shot, add notes to individual clips, link, unlink or remove several clips at once with undo, and use keyboard shortcuts for common actions.
+
+Version 2.0 will use a new project format. Projects from 1.0 will upgrade to it, but 1.0 will not be able to open them afterward. Neither version creates a native editor timeline or bin. The [roadmap](PROJECT-PLANNING-KEEP/shotlink-roadmap.md) has the full scope and acceptance criteria.
 
 ## Testing and feedback
 
