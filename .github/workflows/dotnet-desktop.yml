@@ -47,5 +47,6 @@ jobs:
         shell: pwsh
         run: |
           ./tests/tools/Test-ThirdPartyInventory.ps1
+          ./tests/tools/Test-NoticeCoverage.ps1
           ./tests/tools/Test-ReleaseSigning.ps1
 

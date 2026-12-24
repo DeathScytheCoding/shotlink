@@ -11,7 +11,9 @@ The current release candidate, **`1.0.0-rc.2`**, targets Windows x64 and is pack
 
 ## Installation
 
-1. Download the Windows x64 ZIP and its SHA-256 checksum from [GitHub Releases](https://github.com/DeathScytheCoding/shotlink/releases). Compare the ZIP's SHA-256 against the checksum published for that exact release. RC.2 uses a self-signed test certificate, so Windows may show a publisher warning.
+Shotlink 1.0 supports **Windows 11 25H2 or newer on x64**. Windows 10 22H2 should also work on a best-effort basis, but fixes for it aren't promised.
+
+1. Download the Windows x64 ZIP and its SHA-256 checksum from [GitHub Releases](https://github.com/DeathScytheCoding/shotlink/releases). Compare the ZIP's SHA-256 against the checksum published for that exact release. Version 1.0 ships without a trusted publisher signature, so Windows may warn you before it runs. The checksum confirms that your download matches the release page.
 2. Extract the entire ZIP, then run **`Shotlink.Desktop.exe`** from the extracted folder. Keep the other files beside it. The ZIP includes the .NET runtime and SQLite, so running the app requires neither an installer nor the .NET SDK.
 3. To use **View → Player**, install [VLC 3.x for Windows x64](https://www.videolan.org/vlc/download-windows.html) separately. You can create projects, link clips, and export without VLC.
 4. To read duration, resolution, and codec, install FFprobe separately. Media can still be added and linked with those metadata fields blank. See the [FFprobe setup guide](docs/ffprobe.md).
@@ -67,7 +69,7 @@ Save projects and footage outside the app folder. Shotlink stores recent project
 
 ## What's next
 
-- **1.0 (in preparation):** no new features are planned. The remaining work is finishing and testing failure handling, Windows acceptance of the packaged app, and release preparation such as license notices and signing. A Microsoft Store package can follow the GitHub release.
+- **1.0 (in preparation):** no new features are planned. The remaining work is finishing and testing failure handling, Windows acceptance of the packaged app, and release preparation. A Microsoft Store package can follow the GitHub release.
 - **2.0 (planned):** mark a preferred take for each shot, add notes to individual clips, link, unlink or remove several clips at once with undo, and use keyboard shortcuts for common actions.
 
 Version 2.0 will use a new project format. Projects from 1.0 will upgrade to it, but 1.0 will not be able to open them afterward. Neither version creates a native editor timeline or bin. The [roadmap](PROJECT-PLANNING-KEEP/shotlink-roadmap.md) has the full scope and acceptance criteria.
@@ -94,4 +96,4 @@ See the [roadmap](PROJECT-PLANNING-KEEP/shotlink-roadmap.md) for scope and the [
 
 ## License
 
-Shotlink source is distributed under the [MIT License](LICENSE). The Windows ZIP includes third-party notices. The LibVLCSharp source archive accompanies RC.2 as a separate release asset.
+Shotlink source is distributed under the [MIT License](LICENSE). Shotlink includes third-party components under their own licenses, listed in the [third-party notices](licenses/third-party/THIRD-PARTY-NOTICES.md). Builds after RC.2 carry the notices and license texts in their `licenses` folder. The RC.2 ZIP was published without them.

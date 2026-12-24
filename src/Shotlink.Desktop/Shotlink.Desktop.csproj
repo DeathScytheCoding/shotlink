@@ -28,6 +28,12 @@
     <PackageReference Include="LibVLCSharp" Version="3.10.2" />
   </ItemGroup>
 
+  <!-- License texts travel with every published build. -->
+  <ItemGroup>
+    <None Include="..\..\LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\licenses\third-party\**" Link="licenses\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Shotlink.Core\Shotlink.Core.csproj" />
     <InternalsVisibleTo Include="Shotlink.Desktop.SmokeTests" />

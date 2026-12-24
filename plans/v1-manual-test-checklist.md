@@ -33,7 +33,7 @@ Record the candidate SHA-256 list, Windows version, architecture, account type, 
 
 ## V1-23 / V1-24 · Distribution and clean profile
 
-- [ ] Verify the candidate checksum list and expected publisher using authenticated release information. Record the exact ZIP hash and supported Windows version.
+- [ ] Verify the ZIP against the published SHA-256 checksum. Record the exact ZIP hash and Windows version. Use Windows 11 25H2 or newer for the supported run. Windows 10 22H2 is optional.
 - [ ] On a clean standard-user profile without the SDK or FFprobe, extract the ZIP into a folder with spaces and Unicode. Create, close and reopen a project. Confirm organization works without FFprobe.
 - [ ] With VLC absent, open **View → Player** and confirm Shotlink displays the setup message and can still create projects and export. Install VLC 3.x x64, restart Shotlink and check embedded video and speaker audio. Also try an absolute VLC folder override and an invalid override using `SHOTLINK_VLC_DIR`.
 - [ ] Install a trusted external FFprobe, refresh metadata, and verify failure and timeout messages with a controlled executable.

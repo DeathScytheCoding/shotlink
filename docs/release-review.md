@@ -1,8 +1,8 @@
 # Windows candidate review
 
-The `Review Windows candidate` workflow is a manual rehearsal for a private repository. It runs only on the default branch and uses the `release-candidate` environment. Configure required reviewers and restrict deployment branches in that environment before running it. Keep the normal pull request workflow read only.
+The `Review Windows candidate` workflow rebuilds the release on a clean GitHub-hosted Windows machine. It runs on pull requests that change dependencies, license notices or release tools, and on demand from the default branch. On-demand runs use the `release-candidate` environment. Configure required reviewers and restrict deployment branches in that environment. Pull request runs have read-only access and no environment.
 
-The job performs locked restores with a dependency audit, runs the tests, publishes a self contained win-x64 build, checks its files, packages the ZIP and validates an SPDX file manifest. It stores an **unsigned review artifact** with the commit, runner details, checksums and SBOM for seven days. The SBOM package detector can include Debug-only dependencies; reconcile package and native asset licenses against the actual Release files.
+The job performs locked restores with a dependency audit, runs the tests, publishes a self contained win-x64 build, checks its files, packages the ZIP and validates an SPDX file manifest. While the repository is public it stores the commit, runner details, checksums, SBOM and third-party inventory for 30 days, without the build. In a private repository it stores an **unsigned review artifact** that also includes the ZIP, for seven days. The signing rehearsal needs that ZIP, so it works only in a private repository. The SBOM package detector can include Debug-only dependencies; reconcile package and native asset licenses against the actual Release files.
 
 The rehearsal does not sign or publish a release. Before public distribution, the maintainer must select the supported Windows versions and publisher identity, complete license and source review, configure the signing or authenticated distribution method, and run the [packaged acceptance checklist](../plans/v1-manual-test-checklist.md). Sign and timestamp the executable before generating the final inventory and ZIP. Authenticate the final ZIP checksum and record provenance. Any rebuild or signature change requires fresh validation and acceptance of the resulting artifact.
 
@@ -19,9 +19,28 @@ The inventory records package declarations from the Release dependency manifest 
 
 The output includes a draft notice document and canonical license texts. Review unmatched files, VLC plugins and scripts, embedded fonts, native libraries and missing license texts individually. Package metadata and signatures require a separate review of source availability, replacement rights and redistribution terms before the notices can be approved for distribution.
 
+## Notices in the ZIP
+
+The files in `licenses/third-party` are published into the ZIP's `licenses` folder, and Shotlink's own license becomes `LICENSE.txt`. After changing a dependency, update `licenses/third-party/THIRD-PARTY-NOTICES.md` and the matching texts, then check a published candidate against its inventory.
+
+```powershell
+./tools/Test-ThirdPartyNotices.ps1 -Candidate <candidate> -Inventory <inventory-directory>
+```
+
+The check compares every package, version and declared license, and confirms that notices supplied by the packages reach the ZIP. It can't detect a new embedded font or a new library compiled into a native DLL. Review those by hand.
+
+LibVLCSharp is LGPL, so each release needs its matching source beside the ZIP. Published releases here are immutable. Create a draft, attach the ZIP, its checksum and the source archive, check all three, and only then publish. Recreate the archive from the commit recorded in the package metadata.
+
+```powershell
+git clone https://code.videolan.org/videolan/LibVLCSharp.git
+git -C LibVLCSharp archive --format=tar.gz --prefix=libvlcsharp-3.10.2/ -o libvlcsharp-3.10.2-source.tar.gz 3082c09ca955131c705fc4767fde03e9c4a14999
+```
+
 Keep the previous working ZIP and project backups for rollback. Promote only the exact artifact accepted by the maintainer. Public tagging, upload and announcement require explicit release authorization.
 
 ## Private signing rehearsal
+
+Version 1.0 ships without trusted signing, so this workflow is not part of the 1.0 release. It is kept for a later signed release.
 
 The `Sign private Windows candidate` workflow takes the run ID of a successful
 `Review Windows candidate` run on the same default-branch commit. It checks the
