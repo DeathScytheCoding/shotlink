@@ -43,7 +43,6 @@ public partial class MainWindow : Window
     public MainWindow(ILogger<MainWindow> logger)
     {
         InitializeComponent();
-        Closed += (_, _) => _csvImportCts?.Cancel();
 
         // Build the caption button glyphs as Segoe MDL2 Assets icon fonts. These glyphs are drawn
         // for the title-bar chrome so they stay centered, unlike the raw Unicode used before.
@@ -162,6 +161,7 @@ public partial class MainWindow : Window
         vm.ProjectBar.NewProjectHandler = () => dialogService.ShowNewProjectDialogAsync(this);
         vm.ProjectBar.OpenProjectHandler = () => dialogService.ShowOpenProjectDialogAsync(this);
         vm.ProjectBar.SaveAsProjectHandler = () => dialogService.ShowSaveAsDialogAsync(this);
+        vm.ProjectBar.RunSaveHandler = save => RunBlockingAsync("Saving project...", save);
         vm.ProjectBar.ShowLegacyProjectWarning = OnLegacyProjectWarningAsync;
         vm.ProjectBar.ReviewMediaRootsAsync = roots =>
             new Views.Dialogs.MediaRootsApprovalDialog(roots, vm.IsMediaRootApproved)
@@ -210,7 +210,9 @@ public partial class MainWindow : Window
         if (_lastStatusShownAt is not { } lastShown)
             return;
 
-        if (DateTime.UtcNow - lastShown < TimeSpan.FromSeconds(10))
+        // Warnings and errors can name a recovery file, so give the user longer to read them.
+        var visibleFor = TimeSpan.FromSeconds(vm.StatusBarSeverityValue == StatusBarSeverity.Normal ? 10 : 30);
+        if (DateTime.UtcNow - lastShown < visibleFor)
             return;
 
         // Clearing goes through the same funnel and does not re-arm the timer.
@@ -240,9 +242,12 @@ public partial class MainWindow : Window
         // file operations, so running it here keeps the UI responsive and lets the progress dialog
         // update as each clip is copied. Progress<int> captures the UI SynchronizationContext, so
         // ReportProgress runs on the UI thread even though the export runs on a background thread.
-        var exportTask = Task.Run(() => exporter.ExportAsync(
-            vm.TransferPane.DbOptions, folder, title,
-            progressDialog.CancellationToken, progress));
+        // The options and token are read here because the dialog may close, and the project may
+        // change, before the background work starts.
+        var projectOptions = vm.TransferPane.DbOptions;
+        var exportTask = vm.ProjectBar.Operations.RunAsync(
+            token => Task.Run(() => exporter.ExportAsync(projectOptions, folder, title, token, progress), token),
+            belongsToProject: true, progressDialog.CancellationToken);
 
         // Show the progress dialog without blocking the UI thread, so progress reports can be
         // marshalled back and displayed while the copy runs.
@@ -259,7 +264,8 @@ public partial class MainWindow : Window
         }
         catch (OperationCanceledException)
         {
-            // User cancelled; the Core command treats null as a no-op.
+            // Cancelled before the first file; the Core command treats null as a no-op.
+            vm.ShowTransientStatus("Copy cancelled; nothing was copied.");
             return null!;
         }
         finally
@@ -333,7 +339,11 @@ public partial class MainWindow : Window
 
         try
         {
-            await vm.TransferPane.ExportAsync(exporter, destination, CancellationToken.None, manifestPrivacyMode);
+            await RunBlockingAsync("Exporting...", token => vm.ProjectBar.Operations.RunAsync(async exportToken =>
+            {
+                await vm.TransferPane.ExportAsync(exporter, destination, exportToken, manifestPrivacyMode);
+                return true;
+            }, belongsToProject: true, token));
             if (!ReferenceEquals(projectOptions, vm.TransferPane.DbOptions))
                 return;
             var summary = vm.TransferPane.ExportSummary;
@@ -348,6 +358,31 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             vm.ShowTransientStatus($"Export failed: {ex.Message}", StatusBarSeverity.Error);
+        }
+    }
+
+    // Runs work that must not overlap with editing. The window is disabled at once; a dialog with a
+    // Cancel button appears only when the work takes long enough to notice.
+    internal async Task<T> RunBlockingAsync<T>(string title, Func<CancellationToken, Task<T>> operation)
+    {
+        using var cancellation = new CancellationTokenSource();
+        IsEnabled = false;
+        Views.Dialogs.OperationProgressDialog? dialog = null;
+        try
+        {
+            var running = operation(cancellation.Token);
+            if (await Task.WhenAny(running, Task.Delay(TimeSpan.FromMilliseconds(400))) != running && IsVisible)
+            {
+                dialog = new Views.Dialogs.OperationProgressDialog(title, cancellation.Cancel);
+                _ = dialog.ShowDialog(this);
+            }
+
+            return await running;
+        }
+        finally
+        {
+            dialog?.Finish();
+            IsEnabled = true;
         }
     }
 
@@ -625,8 +660,9 @@ public partial class MainWindow : Window
         ImportCsvMenuItem.IsEnabled = false;
         try
         {
-            var (success, message) = await mainVm.ShotList.ImportShotsFromCsvAsync(
-                files[0].Path.LocalPath, cancellation.Token);
+            var (success, message) = await mainVm.ProjectBar.Operations.RunAsync(
+                token => mainVm.ShotList.ImportShotsFromCsvAsync(files[0].Path.LocalPath, token),
+                belongsToProject: true, cancellation.Token);
             if (success || cancellation.IsCancellationRequested)
                 mainVm.StatusBarMessage = message;
             else

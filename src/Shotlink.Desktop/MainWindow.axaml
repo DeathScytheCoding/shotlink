@@ -970,7 +970,13 @@
                           Text="{Binding StatusBarMessage}"
                           HorizontalAlignment="Center"
                           VerticalAlignment="Center"
+                          TextWrapping="Wrap"
                           Padding="8" />
+               <Button Grid.Column="2" x:Name="CancelScanButton"
+                       Content="Cancel Scan"
+                       Margin="4"
+                       Command="{Binding FolderBrowser.CancelScanCommand}"
+                       IsVisible="{Binding FolderBrowser.IsScanning}" />
            </Grid>
        </Border>
     </Grid>

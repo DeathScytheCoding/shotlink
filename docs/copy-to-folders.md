@@ -28,5 +28,6 @@ If two clips in one shot folder share a file name (or two shots sanitize to the 
 - Clips whose media cannot be found are **skipped and counted** as missing. Media access may also be blocked until you approve its location.
 - A copy failure for one file is recorded in the error list and does **not** stop the rest of the export.
 - A summary reports copied, missing, collision and error counts. Cancelling retains completed copies and reports the remaining items as cancelled. Partial files created by the operation are cleaned up when possible.
+- Closing the project, opening another one or exiting Shotlink cancels a running copy in the same way.
 
 This export is a media copy, not a timeline. For a data record of shots and clips, use the [JSON manifest](manifest-schema.md).
