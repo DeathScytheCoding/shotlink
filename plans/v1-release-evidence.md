@@ -321,3 +321,25 @@ rehearsal still requires a private repository.
 
 On 2026-12-24 the maintainer decided to ship 1.0 without trusted signing, and to
 support Windows 11 25H2 or newer with Windows 10 22H2 on a best-effort basis.
+
+### RC.3 · Public GitHub prerelease
+
+On 2026-12-24 the maintainer asked for
+[`1.0.0-rc.3`](https://github.com/DeathScytheCoding/shotlink/releases/tag/1.0.0-rc.3)
+to be published as a GitHub prerelease. The tag points at
+`5d8e6031667fd7470b6b360905d573e70e2d88dc`. It adds the hardening fixes from PR #19 and
+the license notices from PR #18. The release is immutable.
+
+The ZIP was built on Windows from a clean clone of that commit with SDK 10.0.405.
+Locked restores with NuGet audit passed. All 395 core tests and the headless smoke
+checks passed. The candidate has 266 files and 122,606,844 bytes. The published SQLite
+3.55.0 passed its write check, all 42 package signatures verified, and the notices
+covered all 42 packages. The executable is unsigned and the ZIP has no native VLC files.
+
+`Shotlink-1.0.0-rc.3-win-x64.zip` is 54,312,720 bytes. SHA-256
+`A1629C3F293F9EE57030452D116FAC3FEAC1F60B89296EF074C10A4919DCE3A8`. A separate download
+from the public page matches it. The release also has the `.sha256` file and
+`libvlcsharp-3.10.2-source.tar.gz`, whose hash matches the RC.2 review above.
+
+No hands-on test of the packaged app was recorded before publication. The full Windows
+checklist remains open, and this build has not been submitted to VirusTotal.

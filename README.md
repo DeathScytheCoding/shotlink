@@ -7,7 +7,7 @@
 
 Shotlink is a Windows desktop app that connects your shot list to the video files that cover it. It helps you see which shots still need footage, find clips in shot order, and hand off your coverage as a JSON record or a folder of media copies.
 
-The current release candidate, **`1.0.0-rc.2`**, targets Windows x64 and is packaged as a portable ZIP. The 1.0 stable release is still in preparation, and its features are complete. See [What's next](#whats-next) for the work left in 1.0 and the plan for 2.0. See the [release notes](docs/release-notes-1.0.md) and [Windows test checklist](plans/v1-manual-test-checklist.md).
+The current release candidate, **`1.0.0-rc.3`**, targets Windows x64 and is packaged as a portable ZIP. The 1.0 stable release is still in preparation, and its features are complete. See [What's next](#whats-next) for the work left in 1.0 and the plan for 2.0. See the [release notes](docs/release-notes-1.0.md) and [Windows test checklist](plans/v1-manual-test-checklist.md).
 
 ## Installation
 
@@ -96,4 +96,4 @@ See the [roadmap](PROJECT-PLANNING-KEEP/shotlink-roadmap.md) for scope and the [
 
 ## License
 
-Shotlink source is distributed under the [MIT License](LICENSE). Shotlink includes third-party components under their own licenses, listed in the [third-party notices](licenses/third-party/THIRD-PARTY-NOTICES.md). Builds after RC.2 carry the notices and license texts in their `licenses` folder. The RC.2 ZIP was published without them.
+Shotlink source is distributed under the [MIT License](LICENSE). Shotlink includes third-party components under their own licenses, listed in the [third-party notices](licenses/third-party/THIRD-PARTY-NOTICES.md). The ZIP carries them, with the license texts, in its `licenses` folder. The matching LibVLCSharp source archive is attached to the same release. RC.2 was published without either.

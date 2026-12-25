@@ -1,6 +1,6 @@
 # Shotlink 1.0 MVP public release plan
 
-**`1.0.0-rc.2` is the current candidate for private testing.** The initial GitHub release will use the portable Windows x64 ZIP. A Microsoft Store MSIX is follow-up work. See the [release evidence](v1-release-evidence.md) for outstanding acceptance checks.
+**`1.0.0-rc.3` is the current candidate.** It replaces RC.2, which was published without license notices or the LibVLCSharp source. The initial GitHub release will use the portable Windows x64 ZIP. A Microsoft Store MSIX is follow-up work. See the [release evidence](v1-release-evidence.md) for outstanding acceptance checks.
 
 ## Scope and decisions
 
@@ -20,8 +20,9 @@ These are proposals where the roadmap leaves decisions open. Record decisions in
 
 ## First GitHub prerelease
 
-- Use `1.0.0-rc.2` as the proposed GitHub prerelease tag and app version. The portable RC uses a separate VLC 3.x x64 installation for optional preview.
-- Use the RC.2 ZIP for private testing with the [Windows checklist](v1-manual-test-checklist.md). Compare its SHA-256 to the value in the [release evidence](v1-release-evidence.md), extract all files and launch `Shotlink.Desktop.exe`.
+- Use `1.0.0-rc.3` as the GitHub prerelease tag and app version. The portable RC uses a separate VLC 3.x x64 installation for optional preview.
+- Use the RC.3 ZIP for hands-on testing with the [Windows checklist](v1-manual-test-checklist.md). Compare its SHA-256 to the value in the [release evidence](v1-release-evidence.md), extract all files and launch `Shotlink.Desktop.exe`.
+- Published releases are immutable, so attach the ZIP, checksum and source archive while the release is still a draft.
 - Before a public prerelease, include the final notices and attach the exact managed LibVLCSharp source archive alongside the ZIP. Record the approved distribution and verification method, source commit and final artifact digest. Publish the exact approved bytes and check the downloaded copy against that digest. The native VLC redistribution review applies to older candidates that include the engine and plugins.
 - If adding notices, signing or rebuilding changes the ZIP, assign a fresh candidate hash. Run package integrity checks, refresh the scan for the new bytes and test the actual candidate. Use the full R7 checklist to decide whether to promote to stable 1.0.
 
@@ -134,4 +135,4 @@ dotnet publish src/Shotlink.Desktop/Shotlink.Desktop.csproj -c Release -r win-x6
 
 Record the last verified task, changed files, branch and commit, commands and results, known failures, pending decisions and the next exact action. Mark a release task complete only after linking evidence. Preserve the original review as a historical baseline.
 
-Use the [release evidence](v1-release-evidence.md#rc2--portable-zip-with-optional-installed-vlc) for the RC.2 digest, results, and limits. Run the full packaged checklist on a clean standard-user Windows profile and complete the notices and authenticated distribution review before publication.
+Use the [release evidence](v1-release-evidence.md#rc2--portable-zip-with-optional-installed-vlc) for candidate digests, results, and limits. Run the full packaged checklist on a clean standard-user Windows profile before promoting to stable 1.0.

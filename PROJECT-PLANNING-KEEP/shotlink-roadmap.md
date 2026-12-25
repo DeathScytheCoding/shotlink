@@ -30,7 +30,7 @@ Version 1.0 supports Windows. Its supported exports are the Shotlink JSON manife
 
 ## Version 1.0 backlog
 
-All 1.0 features are implemented as of 2026-12-24. `1.0.0-rc.2` is published as a GitHub prerelease. The remaining work is hardening, Windows acceptance of the packaged app, and release preparation, tracked on the [board](shotlink-kanban.md).
+All 1.0 features are implemented as of 2026-12-24. `1.0.0-rc.3` is the current candidate. It adds the hardening fixes and license notices missing from `1.0.0-rc.2`. The remaining work is Windows acceptance of the packaged app and the stable release, tracked on the [board](shotlink-kanban.md).
 
 ### Core organizer workflow
 
@@ -83,7 +83,7 @@ All 1.0 features are implemented as of 2026-12-24. `1.0.0-rc.2` is published as 
 | V1-20 | Run end-to-end editor workflow acceptance | Needs validation | On a representative Windows project, create/open/save, import shots, scan, link/unlink, find empty shots, close/reopen, relocate media, relink, and run both supported exports. Record OS, app build, test media, and outcomes. |
 | V1-21 | Verify video player on real media | Needs validation | Test playback, pause, seek, volume/mute, missing/unsupported media behavior, and close/reopen on the supported Windows setup using representative formats. Record limitations. |
 | V1-22 | Verify Transfer page metadata | Needs validation | Compare displayed values for several representative files to FFprobe/source properties; confirm missing metadata is presented clearly. |
-| V1-23 | Validate Windows v1 distribution | Planned for 1.0 | The portable self-contained win-x64 ZIP is published on GitHub as the `1.0.0-rc.2` prerelease. Before stable 1.0, verify app identity, launch without developer tools, and side-by-side updates. Microsoft Store MSIX follows the initial GitHub release. |
+| V1-23 | Validate Windows v1 distribution | Planned for 1.0 | The portable self-contained win-x64 ZIP is distributed on GitHub as a prerelease, currently `1.0.0-rc.3`. Before stable 1.0, verify app identity, launch without developer tools, and side-by-side updates. Microsoft Store MSIX follows the initial GitHub release. |
 | V1-24 | Smoke-test first run and upgrade | Planned for 1.0 | Verify fresh install, project creation, app restart, upgrade over a prior build with existing projects, and preservation of user data. |
 | V1-25 | Set release version from one source | Implemented (awaiting manual verification) | Product version shown in About/build metadata comes from release configuration rather than a stale hardcoded value. |
 

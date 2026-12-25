@@ -418,7 +418,7 @@
           "Microsoft.Extensions.DependencyInjection": "[10.0.16, )",
           "Microsoft.Extensions.Logging": "[10.0.16, )",
           "Microsoft.Extensions.Logging.Debug": "[10.0.16, )",
-          "Shotlink.Core": "[1.0.0-rc.2, )"
+          "Shotlink.Core": "[1.0.0-rc.3, )"
         }
       }
     },
