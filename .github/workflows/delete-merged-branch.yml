@@ -43,4 +43,12 @@ jobs:
               echo "Open pull requests target this branch; keeping it."
               exit 0
           fi
-          gh api -X DELETE "repos/$REPO/git/refs/heads/$ref"
+          # Someone may delete the branch between the check above and this call.
+          if ! response=$(gh api -X DELETE "repos/$REPO/git/refs/heads/$ref" 2>&1); then
+              if [[ "$response" == *"Reference does not exist"* ]]; then
+                  echo "Branch was already deleted; nothing to do."
+                  exit 0
+              fi
+              echo "$response" >&2
+              exit 1
+          fi
