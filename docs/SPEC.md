@@ -5,7 +5,7 @@
 | **Purpose** | The source of truth for what this project is, what it must do, and how we know it works |
 | **Version** | 1.0 |
 | **Date** | 2026-12-26 |
-| **Status** | In development (this text is Proposed, D-002) |
+| **Status** | In development |
 
 ## How to use this document
 
