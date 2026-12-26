@@ -26,4 +26,4 @@ Open **View → Player** after installing VLC. For a custom VLC folder, set `SHO
 
 Compare the ZIP with the SHA-256 checksum published on the release page. Preserve the prior working package and back up closed project files and their separate media before upgrading. If an upgrade fails, retain the reported recovery copy and reopen the previous project with the prior working version.
 
-The ZIP includes third-party notices in its `licenses` folder, and the LibVLCSharp source archive is attached to the release. The ZIP hash and test results are recorded in the [release evidence](../plans/v1-release-evidence.md).
+The ZIP includes third-party notices in its `licenses` folder, and the LibVLCSharp source archive is attached to the release. The ZIP hash and test results are recorded in the [release evidence](./v1-release-evidence.md).

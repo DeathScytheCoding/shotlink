@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Scripted pass over the functional items in plans/v1-manual-test-checklist.md.
+    Scripted pass over the functional items in docs/v1-manual-test-checklist.md.
     Drives the real MainWindow, dialogs and view models on Avalonia's headless platform with Skia
     rendering, so every step can save a screenshot. Run by .github/workflows/windows-acceptance.yml.
     It is not part of Shotlink.slnx so the main CI restore and build stay unchanged.

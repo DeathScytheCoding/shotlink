@@ -438,3 +438,8 @@ FodyWeavers.xsd
 PROJECT_CONTEXT.md
 # Local security review scratch data and generated fixtures
 /security-review/
+
+# Local environment files
+.env
+.env.*
+!.env.example

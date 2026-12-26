@@ -1,6 +1,6 @@
 name: Windows acceptance
 
-# Scripted pass over plans/v1-manual-test-checklist.md on a GitHub-hosted Windows machine.
+# Scripted pass over docs/v1-manual-test-checklist.md on a GitHub-hosted Windows machine.
 # Runs once when a pull request into main is opened, each time the "run-acceptance" label is added
 # to a pull request (remove and add it again for another run), and on demand from the Actions tab
 # ("Run workflow"; that button appears once this file is on main). It never runs on a plain push.
