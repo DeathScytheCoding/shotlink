@@ -7,7 +7,7 @@
 
 Shotlink is a Windows desktop app that connects your shot list to the video files that cover it. It helps you see which shots still need footage, find clips in shot order, and hand off your coverage as a JSON record or a folder of media copies.
 
-The current release candidate, **`1.0.0-rc.3`**, targets Windows x64 and is packaged as a portable ZIP. The 1.0 stable release is still in preparation, and its features are complete. See [What's next](#whats-next) for the work left in 1.0 and the plan for 2.0. See the [release notes](docs/release-notes-1.0.md) and [Windows test checklist](plans/v1-manual-test-checklist.md).
+The current release candidate, **`1.0.0-rc.3`**, targets Windows x64 and is packaged as a portable ZIP. The 1.0 stable release is still in preparation, and its features are complete. See [What's next](#whats-next) for the work left in 1.0 and the plan for 2.0. See the [release notes](docs/release-notes-1.0.md) and [Windows test checklist](docs/v1-manual-test-checklist.md).
 
 ## Installation
 
@@ -76,9 +76,9 @@ Version 2.0 will use a new project format. Projects from 1.0 will upgrade to it,
 
 ## Testing and feedback
 
-For RC testing, follow the [Windows test checklist](plans/v1-manual-test-checklist.md) and record the exact ZIP checksum. For a bug report, include the version shown in **Help → About Shotlink**, your Windows version, what you expected, and steps to reproduce. For playback problems, include the VLC version and the clip's container and codec if known. Use synthetic media or a project you can share.
+For RC testing, follow the [Windows test checklist](docs/v1-manual-test-checklist.md) and record the exact ZIP checksum. For a bug report, include the version shown in **Help → About Shotlink**, your Windows version, what you expected, and steps to reproduce. For playback problems, include the VLC version and the clip's container and codec if known. Use synthetic media or a project you can share.
 
-Use the [security policy](SECURITY.md) for sensitive reports and the [release evidence](plans/v1-release-evidence.md) for the checks already run against each candidate.
+Use the [security policy](SECURITY.md) for sensitive reports and the [release evidence](docs/v1-release-evidence.md) for the checks already run against each candidate.
 
 ## Build from source
 
