@@ -14,6 +14,9 @@
   run `dotnet` from another folder with absolute project paths.
 - Building the solution on Linux needs `-p:EnableWindowsTargeting=true`.
 
+- A team-managed Jira Scrum board shows only issues in a started sprint.
+- Jira issues are created as Proposed; set the status with a transition afterwards.
+
 ## Dead ends (don't retry)
 
 - none yet

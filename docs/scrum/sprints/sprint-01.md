@@ -2,13 +2,13 @@
 
 | Field | Value |
 | --- | --- |
-| Status | In progress |
+| Status | Ready to merge |
 | Branch | `sprint/01-standards-migration`, cut from `main` at `8e36afc` |
 | Planned | 2026-12-26 |
 | Approved | 2026-12-26 (D-001) |
-| Review passed | not yet |
+| Review passed | 2026-12-26, accepted with items left to verify |
 | Version | no release (stays 1.0.0-rc.3) |
-| Points | planned 19 (capacity 20); completed: filled in at the review |
+| Points | planned 19 (capacity 20); completed: 19 |
 | Sprint goal | Shotlink follows dev-standards v1.4.1 and its planning lives in Jira |
 | Traceability | dev-standards v1.4.1 |
 | Carried in | none |
@@ -40,41 +40,41 @@ planning moves to Jira, and no AI attribution.
 | B-003 | README layout | docs | 2 | `docs/readme-layout` | All previous sections kept, including the AI disclosure |
 | B-004 | Changelog | docs | 2 | `docs/changelog` | One section per published release candidate |
 | B-007 | Merged branch cleanup | ci | 2 | `ci/merged-branch-cleanup` | Script run against a stub API: deletes only an unchanged, unused branch |
-| B-005 | Jira cutover | chore | 5 | `chore/jira-cutover` | |
+| B-005 | Jira cutover | chore | 5 | `chore/jira-cutover` | Import read back and matched; approved by the user (D-004) |
 
 ## Acceptance criteria
 
 ### B-001 Dev standards setup
 
-- [ ] `AGENTS.md` is built from dev-standards v1.4.1 and keeps the stack, commands, architecture rules and gotchas
-- [ ] `.editorconfig`, `.gitattributes`, commit hook, PR template and `.env` ignores are in place
-- [ ] The hook rejects a bad message and accepts a good one
+- [x] `AGENTS.md` is built from dev-standards v1.4.1 and keeps the stack, commands, architecture rules and gotchas
+- [x] `.editorconfig`, `.gitattributes`, commit hook, PR template and `.env` ignores are in place
+- [x] The hook rejects a bad message and accepts a good one
 
 ### B-002 Project documents
 
-- [ ] `docs/SPEC.md` (Proposed), `DECISIONS.md`, `KNOWN_ISSUES.md`, `LESSONS.md` and `HANDOFF.md` exist
-- [ ] The three `plans/` files live under `docs/` and every link to them works
+- [x] `docs/SPEC.md` (Proposed), `DECISIONS.md`, `KNOWN_ISSUES.md`, `LESSONS.md` and `HANDOFF.md` exist
+- [x] The three `plans/` files live under `docs/` and every link to them works
 
 ### B-003 README layout
 
-- [ ] `README.md` follows the dev-standards layout and keeps its content, including the AI disclosure
+- [x] `README.md` follows the dev-standards layout and keeps its content, including the AI disclosure
 
 ### B-004 Changelog
 
-- [ ] `CHANGELOG.md` has a section for each of 1.0.0-rc.1, rc.2 and rc.3
+- [x] `CHANGELOG.md` has a section for each of 1.0.0-rc.1, rc.2 and rc.3
 
 ### B-005 Jira cutover
 
-- [ ] Every record in the dry run has exactly one Jira issue, verified by re-reading Jira
-- [ ] The user approves the reconciliation before any old planning file is removed
-- [ ] `docs/jira/` is installed, `AGENTS.md` selects Jira Scrum and no active Markdown planning files remain
+- [x] Every record in the dry run has exactly one Jira issue, verified by re-reading Jira
+- [x] The user approves the reconciliation before any old planning file is removed
+- [x] `docs/jira/` is installed, `AGENTS.md` selects Jira Scrum and no active Markdown planning files remain
 
 ### B-007 Merged branch cleanup
 
 Added by the user when approving the plan.
 
-- [ ] A GitHub workflow deletes a pull request's branch after it is merged
-- [ ] `main`, `development`, fork branches and branches with new commits or open pull requests are never deleted
+- [x] A GitHub workflow deletes a pull request's branch after it is merged
+- [x] `main`, `development`, fork branches and branches with new commits or open pull requests are never deleted
 
 ## Jira dry run
 
@@ -286,3 +286,54 @@ dotnet test tests/Shotlink.Tests/Shotlink.Tests.csproj
 | --- | --- | --- | --- | --- |
 | 2026-12-26 | Sprint planned | Waiting for approval | Plan approval, Jira project | Not assessed |
 | 2026-12-26 | B-001 to B-004 and B-007 built; 73 issues imported and verified | Cutover (B-005) | User approval of the import | On track |
+| 2026-12-26 | Import approved; review and retro | Cutover, pull request | None | On track |
+
+## Review
+
+- **Date:** 2026-12-26
+- **Outcome:** Accepted with items left to verify
+
+| Check | Result | Notes |
+| --- | --- | --- |
+| Acceptance criteria, every item | Pass | B-007 runs for the first time when the pull request merges |
+| Test suite | 391 pass, 4 fail | The 4 failures are the known Linux ones (K-001); no code changed |
+| Formatter | Not a gate | Deferred by D-003 |
+| Linter | Build passes, 0 warnings | `dotnet format` check deferred by D-003 |
+| Full diff read (style, debug code, secrets) | Pass | Only comments change under `tests/` |
+| Security audit | Pass | No vulnerable NuGet packages |
+| Branch and commit rules | Pass | |
+| README and docs up to date | Pass | |
+| KANBAN.md matches reality | Pass | Board removed at cutover |
+| Checks that could not run here | Windows | Windows CI runs on the pull request |
+
+### Problems found and fixed
+
+- none
+
+### Left for the user to verify
+
+- The `sprint/01-standards-migration` branch is deleted after you merge the pull request.
+
+### Carried over
+
+- none
+
+## Retrospective
+
+### What worked
+
+- Reading every Jira issue back and comparing it with the frozen files by script.
+
+### What did not work
+
+- The board was empty after the import because no sprint had been started.
+
+### Improvement actions
+
+| Action | Owner | Due | Status |
+| --- | --- | --- | --- |
+| none | | | |
+
+### Added to LESSONS.md
+
+- A team-managed Scrum board shows only the started sprint.
