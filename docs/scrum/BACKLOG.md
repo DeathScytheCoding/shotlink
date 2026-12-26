@@ -11,6 +11,7 @@ imported into Jira.
 | B-002 | Project documents | docs | P1 | 5 | none (standards setup) |
 | B-003 | README layout | docs | P1 | 2 | none (standards setup) |
 | B-004 | Changelog | docs | P1 | 2 | none (standards setup) |
+| B-007 | Merged branch cleanup | ci | P1 | 2 | none (user request) |
 | B-005 | Jira cutover | chore | P1 | 5 | none (standards setup) |
 
 ## Items
@@ -64,3 +65,13 @@ imported into Jira.
   - Every record in the dry run has exactly one Jira issue, verified by re-reading Jira
   - The user approves the reconciliation before any old planning file is removed
   - `docs/jira/` is installed, `AGENTS.md` selects Jira Scrum and no active Markdown planning files remain
+
+### B-007 Merged branch cleanup
+
+- **Type:** ci
+- **Priority:** P1
+- **Estimate:** 2
+- **Requirements:** none (user request)
+- **Acceptance criteria:**
+  - A GitHub workflow deletes a pull request's branch after it is merged
+  - `main`, `development`, fork branches and branches with new commits or open pull requests are never deleted

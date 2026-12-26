@@ -2,13 +2,13 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Planned |
+| Status | In progress |
 | Branch | `sprint/01-standards-migration`, cut from `main` at `8e36afc` |
 | Planned | 2026-12-26 |
-| Approved | not yet |
+| Approved | 2026-12-26 (D-001) |
 | Review passed | not yet |
 | Version | no release (stays 1.0.0-rc.3) |
-| Points | planned 17 (capacity 20); completed: filled in at the review |
+| Points | planned 19 (capacity 20); completed: filled in at the review |
 | Sprint goal | Shotlink follows dev-standards v1.4.1 and its planning lives in Jira |
 | Traceability | dev-standards v1.4.1 |
 | Carried in | none |
@@ -39,6 +39,7 @@ planning moves to Jira, and no AI attribution.
 | B-002 | Project documents | docs | 5 | `docs/project-documents` | |
 | B-003 | README layout | docs | 2 | `docs/readme-layout` | |
 | B-004 | Changelog | docs | 2 | `docs/changelog` | |
+| B-007 | Merged branch cleanup | ci | 2 | `ci/merged-branch-cleanup` | |
 | B-005 | Jira cutover | chore | 5 | `chore/jira-cutover` | |
 
 ## Acceptance criteria
@@ -67,6 +68,13 @@ planning moves to Jira, and no AI attribution.
 - [ ] Every record in the dry run has exactly one Jira issue, verified by re-reading Jira
 - [ ] The user approves the reconciliation before any old planning file is removed
 - [ ] `docs/jira/` is installed, `AGENTS.md` selects Jira Scrum and no active Markdown planning files remain
+
+### B-007 Merged branch cleanup
+
+Added by the user when approving the plan.
+
+- [ ] A GitHub workflow deletes a pull request's branch after it is merged
+- [ ] `main`, `development`, fork branches and branches with new commits or open pull requests are never deleted
 
 ## Jira dry run
 
