@@ -1,19 +1,19 @@
 # Handoff
 
-_Last updated: 2026-12-26T16:30+00:00 · Tool: Claude Code · Branch: sprint/01-standards-migration_
+_Last updated: 2026-12-26T16:35+00:00 · Tool: Claude Code · Branch: sprint/01-standards-migration_
 
 ## Active task
 
-Sprint 01, standards migration. See [the sprint file](scrum/sprints/sprint-01.md).
+Standards migration pull request. The open product sprint is "1.0 acceptance" (Jira sprint 2) on
+[board 3](https://deathscythecoding.atlassian.net/jira/software/projects/SHOT/boards/3).
 
 ## Current state
 
-Standards setup, documents, README, changelog and the branch cleanup workflow are on the sprint branch. All 73
-records are imported into Jira and verified.
+Planning lives in Jira project `SHOT`. See [the migration record](jira/MIGRATION.md).
 
 ## In flight
 
-Jira cutover (B-005).
+The pull request into `main`.
 
 ## Tried and rejected
 
@@ -21,7 +21,7 @@ Jira cutover (B-005).
 
 ## Next steps
 
-1. After the user approves the reconciliation: sprint review and retro, then the cutover commit and pull request.
+1. After the user merges, confirm the merge and that the sprint branch was deleted. Start no planning work before that.
 
 ## Pending container publication (registry profile only)
 
@@ -33,4 +33,4 @@ Jira cutover (B-005).
 
 ## Waiting on the user
 
-- Approval of the import reconciliation.
+- Merge the pull request.

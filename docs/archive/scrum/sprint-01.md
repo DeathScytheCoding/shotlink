@@ -1,5 +1,7 @@
 # Sprint 01: Standards Migration
 
+> Historical record, read-only. Jira project `SHOT` is the planning authority.
+
 | Field | Value |
 | --- | --- |
 | Status | Ready to merge |

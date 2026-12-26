@@ -19,7 +19,7 @@ and must follow it exactly. When a rule here conflicts with your own habits or d
 - **Languages and stack:** .NET 10 (`net10.0`, desktop targets `net10.0-windows`), Avalonia 12.2.1 with Fluent, EF Core 10.0.16 with SQLitePCLRaw and SourceGear SQLite, and CommunityToolkit.Mvvm 8. DI uses `Microsoft.Extensions.DependencyInjection` 10.0.16. `global.json` pins SDK 10.0.405, and NuGet dependency lock files are enforced.
 - **Version is stored in:** `Directory.Build.props` (`<Version>`)
 - **Repository:** https://github.com/DeathScytheCoding/shotlink
-- **Planning backend:** markdown (markdown or jira)
+- **Planning backend:** jira (markdown or jira)
 - **Planning methodology:** scrum (scrum or kanban; Markdown retains the Scrum process)
 - **Container publishing:** none (none or registry)
 
@@ -46,7 +46,7 @@ More commands:
 - `tests/` — Core tests, headless desktop smoke tests and the Windows acceptance runner
 - `tools/` — PowerShell packaging, verification and signing scripts
 - `licenses/` — third-party notices and license texts shipped in the ZIP
-- `docs/` — user guides, release records and planning
+- `docs/` — user guides, release records and Jira evidence
 <!-- END FILL: project -->
 
 <!-- BEGIN FIXED: session-start -->
@@ -572,7 +572,7 @@ Assume other people will download and run this project.
 
 ### Standards rollout
 
-- C# style enforcement and warnings as errors wait until after 1.0 (B-006, D-003). Until then, follow the style in new
+- C# style enforcement and warnings as errors wait until after 1.0 (SHOT-65, D-003). Until then, follow the style in new
   code, do not reformat the whole codebase, and do not treat `dotnet format --verify-no-changes` as a merge gate.
 - The tags `1.0.0-rc.1`, `1.0.0-rc.2` and `1.0.0-rc.3` have no `v` and count as released. Never create `v1.0.0-rc.*`
   duplicates of them. New tags use `vX.Y.Z`.
@@ -583,5 +583,6 @@ Assume other people will download and run this project.
 - Published GitHub releases are immutable. Attach the ZIP, checksum and source archive to a draft, check it, then publish.
 - Never squash a pull request that holds a tagged commit.
 - Use the [release review guide](docs/release-review.md), [release plan](docs/v1-public-release.md),
-  [Windows acceptance checklist](docs/v1-manual-test-checklist.md) and [candidate evidence](docs/v1-release-evidence.md).
+  [release gates](docs/release-gates.md), [Windows acceptance checklist](docs/v1-manual-test-checklist.md) and
+  [candidate evidence](docs/v1-release-evidence.md).
 <!-- END FILL: notes -->

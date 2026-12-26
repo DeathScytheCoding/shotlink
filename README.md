@@ -88,7 +88,7 @@ Set `FFPROBE_PATH` to the full path of `ffprobe.exe`, or add the directory conta
 - **1.0 (in preparation):** no new features are planned. The remaining work is finishing and testing failure handling, Windows acceptance of the packaged app, and release preparation. A Microsoft Store package can follow the GitHub release.
 - **2.0 (planned):** mark a preferred take for each shot, add notes to individual clips, link, unlink or remove several clips at once with undo, and use keyboard shortcuts for common actions.
 
-Version 2.0 will use a new project format. Projects from 1.0 will upgrade to it, but 1.0 will not be able to open them afterward. Neither version creates a native editor timeline or bin. The [roadmap](PROJECT-PLANNING-KEEP/shotlink-roadmap.md) has the full scope and acceptance criteria.
+Version 2.0 will use a new project format. Projects from 1.0 will upgrade to it, but 1.0 will not be able to open them afterward. Neither version creates a native editor timeline or bin. The [release gates](docs/release-gates.md) list what each release must meet.
 
 ## Testing and feedback
 
@@ -111,7 +111,7 @@ dotnet run --project tests/Shotlink.Desktop.SmokeTests -c Release --no-build --n
 dotnet run --project src/Shotlink.Desktop -c Release --no-build --no-restore
 ```
 
-See the [roadmap](PROJECT-PLANNING-KEEP/shotlink-roadmap.md) for scope and the [release review guide](docs/release-review.md) for packaging and verification.
+See the [specification](docs/SPEC.md) for scope and the [release review guide](docs/release-review.md) for packaging and verification.
 
 | Task | Command |
 | --- | --- |

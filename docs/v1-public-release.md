@@ -1,12 +1,14 @@
 # Shotlink 1.0 MVP public release plan
 
+The open work in R5 and R7 is tracked in Jira as SHOT-56 and SHOT-64. The checkboxes below are not updated.
+
 **`1.0.0-rc.3` is the current candidate.** It replaces RC.2, which was published without license notices or the LibVLCSharp source. The initial GitHub release will use the portable Windows x64 ZIP. A Microsoft Store MSIX is follow-up work. See the [release evidence](v1-release-evidence.md) for outstanding acceptance checks.
 
 ## Scope and decisions
 
 Ship a Windows organizer. An editor can create or import shots, browse and add local footage, link several clips per shot, search, filter, reorder, preview, reopen, relink and deliver the intended content through JSON or Copy to Folders. Preserve source footage, links, shot order and prior project versions across failures. Keep FFprobe optional and external. Document separate media backups.
 
-Use the [roadmap](../PROJECT-PLANNING-KEEP/shotlink-roadmap.md) for product scope, [kanban](../PROJECT-PLANNING-KEEP/shotlink-kanban.md) for feature state and [manual checklist](v1-manual-test-checklist.md) for UI coverage. Record implementation and packaged acceptance results in the [release evidence](v1-release-evidence.md).
+Use the [specification](SPEC.md) for product scope, Jira project `SHOT` for work items and their state, and the [manual checklist](v1-manual-test-checklist.md) for UI coverage. Record implementation and packaged acceptance results in the [release evidence](v1-release-evidence.md).
 
 | Decision | Working recommendation | When to settle |
 |---|---|---|
@@ -16,7 +18,7 @@ Use the [roadmap](../PROJECT-PLANNING-KEEP/shotlink-roadmap.md) for product scop
 | Windows delivery V1-23 | Ship the self-contained, multi-file win-x64 ZIP on GitHub. Extract each release into a separate folder and keep projects and media outside it. Defer the installed option to a Microsoft Store MSIX after the initial GitHub release. | Decided 2026-12-24: support Windows 11 25H2 or newer. Windows 10 22H2 is best effort. |
 | Publishing and support | Maintainer supplies signing identity or approved authenticated distribution alternative, private reporting channel, supported versions and response targets. | Decided 2026-12-24: ship 1.0 without trusted signing and publish SHA-256 checksums. The private reporting channel and response targets are still open. |
 
-These are proposals where the roadmap leaves decisions open. Record decisions in the roadmap and release evidence. Defer Linux, timeline editing, EDL/XML/AAF/DRB, proxies, accounts, cloud sync and auto-update. Avoid unrelated UI rewrites.
+These are proposals where scope leaves decisions open. Record decisions in [DECISIONS.md](DECISIONS.md) and the release evidence. Defer Linux, timeline editing, EDL/XML/AAF/DRB, proxies, accounts, cloud sync and auto-update. Avoid unrelated UI rewrites.
 
 ## First GitHub prerelease
 
@@ -32,7 +34,7 @@ These are proposals where the roadmap leaves decisions open. Record decisions in
 2. Local evidence, when present, lives in `security-review/RELEASE-REVIEW.md`, `regression/ReleaseTests.cs`, `observations.txt`, `dependencies.csv` and `native-verified.csv` under that folder. These are untracked. Never depend on them in CI or ship the scratch directory. The cases below are sufficient to recreate tests in a fresh clone.
 3. Keep Core free of Avalonia. Use short-lived contexts per operation, migrations for production and tests, and the active project options. Preserve FileEntry GUIDs. Explicitly remove ShotClip rows before deleting a restricted file row. Avoid a schema change unless needed. For one, add the migration and snapshot, update manifest compatibility and test the previous format, cancellation and restoration.
 4. Make a new test fail for the observed reason before fixing each defect. Run the focused tests and then the full Release suite. Never require a real user profile, private media or network share for CI. Use original, disposable fixtures, a logging stub and a clean Windows profile for manual checks.
-5. Keep a record under `docs/v1-release-evidence.md` starting in R0. For each ID record status, commit, command or manual steps, observed result, artifact or sanitized log, remaining limitation and next action. Use open, in progress, blocked, verified. Update the related roadmap and board rows and local handoff after each completed slice. Leave unrun tests open.
+5. Keep a record under `docs/v1-release-evidence.md` starting in R0. For each ID record status, commit, command or manual steps, observed result, artifact or sanitized log, remaining limitation and next action. Use open, in progress, blocked, verified. Update the related Jira issue and local handoff after each completed slice. Leave unrun tests open.
 
 ## R0 · Establish reliable tests first
 

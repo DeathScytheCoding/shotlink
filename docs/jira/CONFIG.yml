@@ -1,0 +1,55 @@
+# Copy as docs/jira/CONFIG.yml and fill from the actual Jira site, never from a guessed field ID.
+# No tokens, passwords, OAuth secrets or personal data belong here.
+schema_version: 1
+site_url: https://deathscythecoding.atlassian.net
+cloud_id: f90bce8a-cce8-4ed2-a0ea-6d7fd3766403
+project_key: SHOT
+project_id: "10002"
+board_id: 3
+
+# Map logical names to actual Jira IDs (status IDs, not transition IDs).
+# Discover the legal transition for each current issue at runtime.
+statuses:
+    proposed: "10012"
+    ready: "10013"
+    sprint_planned: "10016"  # required for Scrum; not used for Kanban
+    in_progress: "3"
+    blocked: "10017"
+    verify: "10018"
+    ready_to_merge: "10019"
+    done: "10014"
+    deferred: "10020"
+    dropped: "10015"
+
+issue_types:
+    epic: "10013"
+    story: "10014"
+    task: "10016"
+    bug: "10015"
+    spike: null  # use task with a research label if Spike is not available
+    subtask: "10012"
+
+# Jira system fields use their real field names; custom fields use discovered IDs.
+fields:
+    story_points: customfield_10016  # required for Scrum; optional for Kanban
+    sprint: customfield_10020  # required for Scrum
+    fix_versions: fixVersions
+    priority: priority
+    legacy_id: null  # optional custom field; otherwise store in description and a stable migration label
+    spec_references: null  # optional custom field; otherwise store in description
+
+# Map project priorities to actual Jira priority IDs.
+priorities:
+    P1: "2"
+    P2: "3"
+    P3: "4"
+
+# Kanban defaults for a solo developer, configurable with user approval.
+kanban:
+    in_progress_limit: 1
+    verification_limit: 2
+
+# Existing standards default to 20 points until three completed sprints establish capacity.
+scrum:
+    initial_capacity_points: 20
+    sprint_length_days: 14

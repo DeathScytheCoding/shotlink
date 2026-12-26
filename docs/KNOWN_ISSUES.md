@@ -1,7 +1,7 @@
 # Shotlink — Known Issues
 
-> Technical, environment and process problems that are not fully resolved. Product bugs are tracked in the planning
-> backend. Status is `Open`, `Mitigated` or `Resolved`.
+> Technical, environment and process problems that are not fully resolved. Product bugs are tracked in Jira
+> project `SHOT`. Status is `Open`, `Mitigated` or `Resolved`.
 
 ## Issues
 

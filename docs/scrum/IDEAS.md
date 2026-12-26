@@ -1,7 +1,0 @@
-# Ideas
-
-## New
-
-- None
-
-## Processed
