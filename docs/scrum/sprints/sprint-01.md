@@ -36,7 +36,7 @@ planning moves to Jira, and no AI attribution.
 | ID | Title | Type | Points | Branch | Evidence of done |
 | --- | --- | --- | --- | --- | --- |
 | B-001 | Dev standards setup | chore | 3 | `chore/dev-standards-setup` | Hook rejects a bad message and accepts a good one |
-| B-002 | Project documents | docs | 5 | `docs/project-documents` | |
+| B-002 | Project documents | docs | 5 | `docs/project-documents` | Files exist; moved files and their links checked |
 | B-003 | README layout | docs | 2 | `docs/readme-layout` | |
 | B-004 | Changelog | docs | 2 | `docs/changelog` | |
 | B-007 | Merged branch cleanup | ci | 2 | `ci/merged-branch-cleanup` | Script run against a stub API: deletes only an unchanged, unused branch |
