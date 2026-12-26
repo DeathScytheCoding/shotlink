@@ -39,7 +39,7 @@ planning moves to Jira, and no AI attribution.
 | B-002 | Project documents | docs | 5 | `docs/project-documents` | |
 | B-003 | README layout | docs | 2 | `docs/readme-layout` | |
 | B-004 | Changelog | docs | 2 | `docs/changelog` | |
-| B-007 | Merged branch cleanup | ci | 2 | `ci/merged-branch-cleanup` | |
+| B-007 | Merged branch cleanup | ci | 2 | `ci/merged-branch-cleanup` | Script run against a stub API: deletes only an unchanged, unused branch |
 | B-005 | Jira cutover | chore | 5 | `chore/jira-cutover` | |
 
 ## Acceptance criteria

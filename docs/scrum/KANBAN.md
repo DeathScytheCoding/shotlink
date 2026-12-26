@@ -9,7 +9,6 @@ Temporary staging for sprint 01 only.
 | B-002 | Project documents | 01 |
 | B-003 | README layout | 01 |
 | B-004 | Changelog | 01 |
-| B-007 | Merged branch cleanup | 01 |
 | B-005 | Jira cutover | 01 |
 
 ## Verify
@@ -17,3 +16,4 @@ Temporary staging for sprint 01 only.
 | ID | Backlog item | Verification needed |
 | --- | --- | --- |
 | B-001 | Dev standards setup | Sprint review |
+| B-007 | Merged branch cleanup | Confirm the sprint branch is deleted after you merge this pull request |
