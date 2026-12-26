@@ -6,7 +6,6 @@ Temporary staging for sprint 01 only.
 
 | ID | Backlog item | Sprint |
 | --- | --- | --- |
-| B-005 | Jira cutover | 01 |
 
 ## Verify
 
@@ -17,3 +16,9 @@ Temporary staging for sprint 01 only.
 | B-002 | Project documents | Sprint review |
 | B-003 | README layout | Sprint review |
 | B-004 | Changelog | Sprint review |
+
+## Blocked / needs decision
+
+| ID | Backlog item | Blocker or decision |
+| --- | --- | --- |
+| B-005 | Jira cutover | Approval of the import reconciliation before old files are removed |

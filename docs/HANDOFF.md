@@ -8,7 +8,8 @@ Sprint 01, standards migration. See [the sprint file](scrum/sprints/sprint-01.md
 
 ## Current state
 
-Standards setup and documents are on the sprint branch.
+Standards setup, documents, README, changelog and the branch cleanup workflow are on the sprint branch. All 73
+records are imported into Jira and verified.
 
 ## In flight
 
@@ -20,8 +21,7 @@ Jira cutover (B-005).
 
 ## Next steps
 
-1. Import the dry-run records into Jira project `SHOT` and verify them.
-2. Ask the user to approve the reconciliation before removing old planning files.
+1. After the user approves the reconciliation: sprint review and retro, then the cutover commit and pull request.
 
 ## Pending container publication (registry profile only)
 
@@ -33,4 +33,4 @@ Jira cutover (B-005).
 
 ## Waiting on the user
 
-- Nothing.
+- Approval of the import reconciliation.
