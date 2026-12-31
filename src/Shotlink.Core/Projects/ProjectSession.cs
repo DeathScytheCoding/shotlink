@@ -37,7 +37,7 @@ public sealed class ProjectSession : IProjectSession
     public string? ProjectRoot =>
         ProjectPath is null
             ? null
-            : Path.GetDirectoryName(ProjectPath)?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            : Path.GetDirectoryName(ProjectPath);
 
     /// <inheritdoc />
     public string Name { get; }

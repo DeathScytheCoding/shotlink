@@ -256,7 +256,11 @@ public class MainWindowViewModelTests
         await service.CloseAsync();
         using var vm = CreateViewModel(legacy.Options, service);
         var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        vm.ShotList.LinksChanged += (_, _) => loaded.TrySetResult();
+        vm.ShotList.LinksChanged += (_, _) =>
+        {
+            if (vm.ShotList.FilteredShots.Any(shot => shot.ShotId == shotId))
+                loaded.TrySetResult();
+        };
         var prompted = false;
         vm.ProjectBar.ShowLegacyProjectWarning = _ =>
         {

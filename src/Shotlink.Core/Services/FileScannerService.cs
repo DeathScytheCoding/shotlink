@@ -19,6 +19,9 @@ using Shotlink.Core.Projects;
 /// </remarks>
 public sealed class FileScannerService : IFileScannerService
 {
+    private static StringComparer MediaPathComparer => OperatingSystem.IsWindows()
+        ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
     /// <summary>
     /// Extension points that are recognized as video files. Case-insensitive matching is applied
     /// against file names. This collection is intended to be trivially extensible.
@@ -80,7 +83,7 @@ public sealed class FileScannerService : IFileScannerService
         var requestedFiles = filePaths
             .Where(path => !string.IsNullOrWhiteSpace(path))
             .Select(Path.GetFullPath)
-            .Distinct(StringComparer.Ordinal)
+            .Distinct(MediaPathComparer)
             .OrderBy(path => path, StringComparer.Ordinal)
             .ToArray();
 
@@ -93,15 +96,16 @@ public sealed class FileScannerService : IFileScannerService
                 _pathResolver.AccessPolicy.ApproveFile(path, projectRoot);
         }
 
+        if (mode == ScanMode.Refresh)
+            return ScanFilesCoreAsync(requestedFiles, cancellationToken, projectRoot, databaseOptions, mode);
+
         var files = requestedFiles
             .Where(path => SupportedVideoExtensions.Contains(Path.GetExtension(path)))
             .Where(path => _pathResolver.IsApprovedAndSafe(path, projectRoot))
             .Where(_pathResolver.FileSystem.FileExists)
             .ToArray();
 
-        return mode == ScanMode.Refresh
-            ? ScanFilesCoreAsync(files, cancellationToken, projectRoot, databaseOptions, ScanMode.Refresh)
-            : ScanFilesCoreAsync(files, cancellationToken, projectRoot, databaseOptions);
+        return ScanFilesCoreAsync(files, cancellationToken, projectRoot, databaseOptions);
     }
 
     /// <inheritdoc />
@@ -148,25 +152,40 @@ public sealed class FileScannerService : IFileScannerService
         // as a fallback for existing standalone scanner callers and tests; the desktop workflow
         // always passes the currently opened project's options.
         await using var context = new ProductionContext(databaseOptions);
-        var paths = files.Select(NormalizePath).Distinct().ToList();
+        var requested = files.ToHashSet(MediaPathComparer);
         var existingIds = new HashSet<Guid>();
-        var existingByPath = new Dictionary<string, FileEntry>(StringComparer.Ordinal);
-        foreach (var existing in await context.FileEntries
-                     .Where(fe => paths.Contains(fe.FilePath))
-                     .ToListAsync(cancellationToken))
+        var existingByPath = new Dictionary<string, FileEntry>(MediaPathComparer);
+        await foreach (var existing in context.FileEntries.AsNoTracking().OrderBy(entry => entry.Id)
+                           .AsAsyncEnumerable().WithCancellation(cancellationToken))
         {
-            existingIds.Add(existing.Id);
-            existingByPath[existing.FilePath] = existing;
+            if (requested.Contains(existing.FilePath))
+            {
+                existingIds.Add(existing.Id);
+                existingByPath.TryAdd(existing.FilePath, existing);
+            }
         }
 
-        foreach (var file in files)
+        foreach (var storedPath in files)
         {
-            if (cancellationToken.IsCancellationRequested)
+            cancellationToken.ThrowIfCancellationRequested();
+            existingByPath.TryGetValue(storedPath, out var existing);
+            var file = storedPath;
+            if (mode == ScanMode.Refresh)
             {
-                break;
+                if (existing is null)
+                    continue;
+                var resolution = _pathResolver.Resolve(existing, projectRoot);
+                if (!resolution.Exists)
+                    continue;
+                file = resolution.ResolvedPath;
             }
 
-            var (entry, probeOutcome) = await ProcessFileAsync(file, cancellationToken, existingByPath, ffprobePath);
+            if (!SupportedVideoExtensions.Contains(Path.GetExtension(file))
+                || !_pathResolver.IsApprovedAndSafe(file, projectRoot))
+                continue;
+
+            var (entry, probeOutcome) = await ProcessFileAsync(file, cancellationToken, existing, ffprobePath,
+                updatePath: mode == ScanMode.Add);
 
             if (entry is null)
                 continue;
@@ -193,7 +212,8 @@ public sealed class FileScannerService : IFileScannerService
         }
 
         // In refresh mode we never add new rows; every persisted entry is an existing identity.
-        await SaveAsync(toPersist, newEntries, existingIds, context, cancellationToken, projectRoot);
+        await SaveAsync(toPersist, newEntries, existingIds, context, cancellationToken, projectRoot,
+            updatePaths: mode == ScanMode.Add);
 
         foreach (var entry in newEntries)
             UpdateAvailability(entry, projectRoot);
@@ -213,14 +233,9 @@ public sealed class FileScannerService : IFileScannerService
     private async Task<(FileEntry? Entry, ProbeOutcome Outcome)> ProcessFileAsync(
         string filePath,
         CancellationToken cancellationToken,
-        Dictionary<string, FileEntry> existingByPath,
-        string? ffprobePath)
+        FileEntry? existing,
+        string? ffprobePath, bool updatePath)
     {
-        // The existing record (if any) was prefetched once per scan and looked up in memory,
-        // so there is no per-file database access. Normalize to match the original path-comparison
-        // behavior (existing.FilePath is already normalized, so this is idempotent).
-        existingByPath.TryGetValue(NormalizePath(filePath), out var existing);
-
         var info = await GetFileMetadataAsync(filePath, cancellationToken);
         var unchanged = existing?.MatchesFileFingerprint(info.FileSize, info.LastModifiedUtc) == true;
 
@@ -230,8 +245,11 @@ public sealed class FileScannerService : IFileScannerService
             Id = existing?.Id ?? Guid.NewGuid(),
         };
 
-        entry.FileName = Path.GetFileName(filePath);
-        entry.FilePath = info.AbsolutePath;
+        if (updatePath)
+        {
+            entry.FileName = Path.GetFileName(filePath);
+            entry.FilePath = info.AbsolutePath;
+        }
         entry.FileSize = info.FileSize;
         entry.LastModifiedUtc = info.LastModifiedUtc;
 
@@ -320,28 +338,25 @@ public sealed class FileScannerService : IFileScannerService
             using var process = new Process { StartInfo = psi };
             process.Start();
 
-            // Read stdout/stderr asynchronously so the pipes never block.
-            var stdoutTask = ReadBoundedOutputAsync(process.StandardOutput, cancellationToken);
-            var stderrTask = ReadBoundedOutputAsync(process.StandardError, cancellationToken);
-
-            // Enforce a per-file timeout so a stuck ffprobe can't hang the scan.
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(_probeTimeout);
-
+            var stdoutTask = ReadBoundedOutputAsync(process.StandardOutput, timeoutCts.Token);
+            var stderrTask = ReadBoundedOutputAsync(process.StandardError, timeoutCts.Token);
+            var outputTask = Task.WhenAll(stdoutTask, stderrTask);
+            BoundedOutput[] outputs;
             try
             {
                 await process.WaitForExitAsync(timeoutCts.Token);
+                outputs = await outputTask.WaitAsync(timeoutCts.Token);
             }
             catch (OperationCanceledException)
             {
-                await TerminateAndObserveAsync(process, stdoutTask, stderrTask);
-                if (cancellationToken.IsCancellationRequested)
-                    throw;
+                await TerminateAndObserveAsync(process, outputTask);
+                cancellationToken.ThrowIfCancellationRequested();
                 _logger.LogWarning("ffprobe timed out for {FileName}.", Path.GetFileName(filePath));
                 return new ProbeResult(ProbeOutcome.TimedOut, null);
             }
 
-            var outputs = await Task.WhenAll(stdoutTask, stderrTask);
             if (outputs[0].WasTruncated || outputs[1].WasTruncated)
             {
                 _logger.LogWarning("ffprobe output exceeded the supported size for {FileName}.",
@@ -400,20 +415,24 @@ public sealed class FileScannerService : IFileScannerService
         return new BoundedOutput(output.ToString(), wasTruncated);
     }
 
-    private static async Task TerminateAndObserveAsync(Process process,
-        Task<BoundedOutput> stdoutTask, Task<BoundedOutput> stderrTask)
+    private static async Task TerminateAndObserveAsync(Process process, Task outputTask)
     {
         try
         {
             if (!process.HasExited)
                 process.Kill(entireProcessTree: true);
         }
-        catch { /* The process may have exited between the check and kill. */ }
+        catch (InvalidOperationException) { } // The process exited before termination.
+        catch (System.ComponentModel.Win32Exception) { } // Cleanup must stay bounded.
 
-        try { await process.WaitForExitAsync(CancellationToken.None); }
-        catch { /* Observe the exit best-effort after termination. */ }
-        try { await Task.WhenAll(stdoutTask, stderrTask); }
-        catch { /* Output readers are observed even when cancellation interrupted them. */ }
+        using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        try
+        {
+            await Task.WhenAll(process.WaitForExitAsync(cleanup.Token), outputTask)
+                .WaitAsync(cleanup.Token);
+        }
+        catch (OperationCanceledException) { }
+        catch (IOException) { }
     }
 
     // Parse ffprobe JSON output into media metadata, or null if unparseable.
@@ -505,7 +524,7 @@ public sealed class FileScannerService : IFileScannerService
         HashSet<Guid> existingIds,
         ProductionContext context,
         CancellationToken cancellationToken,
-        string? projectRoot = null)
+        string? projectRoot, bool updatePaths)
     {
         foreach (var entry in toPersist)
         {
@@ -517,7 +536,8 @@ public sealed class FileScannerService : IFileScannerService
             // Populate the relative-hint so the clip resolves relative to the project file even
             // if the project (with its media) is moved elsewhere. Only hint when the resolved
             // path stays inside the project root; otherwise keep the absolute fallback.
-            _pathResolver.UpdateRelativeHint(entry, projectRoot);
+            if (updatePaths)
+                _pathResolver.UpdateRelativeHint(entry, projectRoot);
         }
 
         // Only genuinely new rows need the "is this file on disk?" flag; refreshed rows already
@@ -527,9 +547,6 @@ public sealed class FileScannerService : IFileScannerService
 
         await context.SaveChangesAsync(cancellationToken);
     }
-
-    // Normalize a path for consistent matching against the stored FilePath.
-    private static string NormalizePath(string path) => Path.GetFullPath(path);
 
     private void UpdateAvailability(FileEntry entry, string? projectRoot)
     {

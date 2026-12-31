@@ -254,6 +254,25 @@ public sealed class ClipFolderExporterTests : IDisposable
     }
 
     [Fact]
+    public async Task ConcurrentExportsUseSeparateTitleFolders()
+    {
+        var (options, expected, _) = SeedProject(Path.Combine(_tempDir, "concurrent.shotlink"));
+        var destination = Path.Combine(_tempDir, "delivery");
+        using var start = new Barrier(2);
+
+        Task<ClipExportResult> ExportAsync() => Task.Run(async () =>
+        {
+            Assert.True(start.SignalAndWait(TimeSpan.FromSeconds(10)));
+            return await NewExporter().ExportAsync(options, destination, "Same title");
+        });
+
+        var results = await Task.WhenAll(ExportAsync(), ExportAsync());
+
+        Assert.NotEqual(results[0].DestinationFolder, results[1].DestinationFolder);
+        Assert.All(results, result => Assert.Equal(expected.Count, result.CopiedCount));
+    }
+
+    [Fact]
     public async Task ExportAsync_ShotWithEmptyName_UsesGuidSubfolder()
     {
         var projectPath = Path.Combine(_tempDir, "project.shotlink");

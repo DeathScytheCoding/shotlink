@@ -259,7 +259,7 @@ public class TransferPaneViewModelTests
 
         // A relative hint that, combined with the project root, points to an existing file.
         using var tempRoot = new TempFolder();
-        var relativePath = @"media\clip.mp4";
+        var relativePath = Path.Combine("media", "clip.mp4");
         var resolvedPath = Path.GetFullPath(Path.Combine(tempRoot.Path, relativePath));
         Directory.CreateDirectory(Path.GetDirectoryName(resolvedPath)!);
         File.WriteAllText(resolvedPath, "placeholder");

@@ -38,7 +38,7 @@ internal static class Program
 
             var recent = new RecentProjectStore(NullLogger<RecentProjectStore>.Instance, Path.Combine(fixture, "recent.json"));
             var exporter = new ProjectExporter(NullLogger<ProjectExporter>.Instance, resolver);
-            var service = new ProjectService(recent, NullLogger<ProjectService>.Instance, exporter, resolver);
+            using var service = new ProjectService(recent, NullLogger<ProjectService>.Instance, exporter, resolver);
             var created = service.CreateAsync("Smoke", fixture).GetAwaiter().GetResult();
             Require(created.Success && created.Session is not null, created.Message ?? "Fixture creation failed.");
             var session = created.Session!;

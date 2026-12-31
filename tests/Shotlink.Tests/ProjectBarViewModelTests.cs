@@ -223,23 +223,25 @@ public sealed class ProjectBarViewModelTests
     [Fact]
     public async Task NewProjectCommand_CallsHandler_AndOpensProject()
     {
+        var directory = Path.Combine(Path.GetTempPath(), "footage");
+        var path = Path.Combine(directory, "Fresh.shotlink");
         var session = Substitute.For<IProjectSession>();
         session.Name.Returns("Fresh");
-        session.ProjectRoot.Returns(@"C:\footage");
+        session.ProjectRoot.Returns(directory);
         session.IsDirty.Returns(false);
-        session.ProjectPath.Returns(@"C:\footage\Fresh.shotlink");
+        session.ProjectPath.Returns(path);
         var projectService = Substitute.For<IProjectService>();
         projectService.ActiveProject.Returns((IProjectSession?)null);
-        projectService.CreateAsync("Fresh", @"C:\footage").Returns(IProjectResult.Ok(session, "Created."));
-        projectService.OpenAsync(@"C:\footage\Fresh.shotlink").Returns(IProjectResult.Ok(session, "Opened."));
+        projectService.CreateAsync("Fresh", directory).Returns(IProjectResult.Ok(session, "Created."));
+        projectService.OpenAsync(path).Returns(IProjectResult.Ok(session, "Opened."));
 
         var vm = new ProjectBarViewModel(projectService, NullLogger<ProjectBarViewModel>.Instance);
-        vm.NewProjectHandler = () => Task.FromResult<string?>(@"C:\footage\Fresh.shotlink");
+        vm.NewProjectHandler = () => Task.FromResult<string?>(path);
 
         await vm.NewProject();
 
-        await projectService.Received(1).CreateAsync("Fresh", @"C:\footage");
-        await projectService.Received(1).OpenAsync(@"C:\footage\Fresh.shotlink");
+        await projectService.Received(1).CreateAsync("Fresh", directory);
+        await projectService.Received(1).OpenAsync(path);
         Assert.Equal("Opened.", vm.StatusBarMessage);
     }
 

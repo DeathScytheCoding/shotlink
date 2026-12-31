@@ -375,6 +375,9 @@ public sealed class ShotlinkBinManifestExporterTests : IDisposable
     [Fact]
     public async Task ExportAsync_PreservesPreviousManifest_WhenWriteFails()
     {
+        if (!OperatingSystem.IsWindows())
+            return;
+
         // A pre-existing manifest is the last good export. Hold an exclusive handle on it so the
         // destination cannot be replaced, forcing the write to fail. The previous file must be left
         // intact rather than truncated into invalid JSON.

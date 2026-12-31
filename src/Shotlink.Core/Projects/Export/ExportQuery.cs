@@ -47,22 +47,22 @@ public static class ExportQuery
         // Order are stable across runs.
         var shots = await context.Shots
             .AsNoTracking()
+            .Include(shot => shot.Clips).ThenInclude(link => link.FileEntry)
+            .AsSplitQuery()
             .OrderBy(s => s.Order)
             .ThenBy(s => s.CreatedAt)
+            .ThenBy(s => s.Id)
             .ToListAsync(cancellationToken);
 
         var result = new List<ExportableShot>(shots.Count);
         var order = 0;
+        var resolvedPaths = new Dictionary<Guid, Projects.PathResolution>();
 
         foreach (var shot in shots)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var clips = await context.ShotClips
-                .Where(sc => sc.ShotId == shot.Id)
-                .OrderBy(sc => sc.Order)
-                .Include(sc => sc.FileEntry)
-                .ToListAsync(cancellationToken);
+            var clips = shot.Clips.OrderBy(link => link.Order).ThenBy(link => link.ClipId);
 
             var exportableClips = new List<ExportableClip>();
             foreach (var link in clips)
@@ -72,7 +72,11 @@ public static class ExportQuery
                 if (entry is null)
                     continue; // No media row to export; skip rather than fabricate a clip.
 
-                var resolution = pathResolver.Resolve(entry, projectRoot);
+                if (!resolvedPaths.TryGetValue(entry.Id, out var resolution))
+                {
+                    resolution = pathResolver.Resolve(entry, projectRoot);
+                    resolvedPaths.Add(entry.Id, resolution);
+                }
                 exportableClips.Add(new ExportableClip
                 {
                     ClipId = entry.Id,

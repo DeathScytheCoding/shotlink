@@ -48,12 +48,14 @@ public sealed class ClipFolderExporter
         CancellationToken cancellationToken = default)
     {
         await using var context = new ProductionContext(options);
-        var clips = await context.ShotClips.AsNoTracking()
+        var totals = await context.ShotClips.AsNoTracking()
             .Join(context.FileEntries.AsNoTracking(), link => link.ClipId, file => file.Id,
                 (link, file) => file.FileSize)
-            .ToListAsync(cancellationToken);
+            .GroupBy(_ => 1)
+            .Select(group => new { Count = group.Count(), Size = group.Sum(size => size < 0 ? 0 : size) })
+            .SingleOrDefaultAsync(cancellationToken);
 
-        return new ClipExportPlan(clips.Count, clips.Sum(size => Math.Max(0, size)));
+        return new ClipExportPlan(totals?.Count ?? 0, totals?.Size ?? 0);
     }
 
     /// <summary>
@@ -83,8 +85,7 @@ public sealed class ClipFolderExporter
         IProgress<int>? progress = null)
     {
         // Normalize the destination root so trailing separators do not create empty path segments.
-        var destinationRoot = Path.GetFullPath(destinationFolder.TrimEnd(
-            Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        var destinationRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(destinationFolder));
         EnsureNotReparsePoint(destinationRoot);
         Directory.CreateDirectory(destinationRoot);
         EnsureNotReparsePoint(destinationRoot);
@@ -112,6 +113,8 @@ public sealed class ClipFolderExporter
         // copied first. Without a stable order the query returns rows in an unspecified sequence, so
         // exports would not be reproducible run to run.
         var shots = await context.Shots.AsNoTracking()
+            .Include(shot => shot.Clips).ThenInclude(link => link.FileEntry)
+            .AsSplitQuery()
             .OrderBy(s => s.Order)
             .ThenBy(s => s.CreatedAt)
             .ThenBy(s => s.Id)
@@ -119,18 +122,13 @@ public sealed class ClipFolderExporter
 
         // Total work items is the number of clip links across all shots. Missing links still count
         // as work so the progress bar advances even when a clip's media is absent.
-        var totalClips = await context.ShotClips.CountAsync(cancellationToken);
+        var totalClips = shots.Sum(shot => shot.Clips.Count);
 
         // Resolve a free title folder before copying so an existing folder is never overwritten.
         // Created only after the project has been read, so an unreadable project or an early
         // cancellation leaves no empty delivery folder behind.
         cancellationToken.ThrowIfCancellationRequested();
-        var titleFolder = ResolveAvailableTitleFolder(destinationRoot, title);
-        EnsureContained(destinationRoot, titleFolder);
-        EnsureNotReparsePoint(titleFolder);
-        Directory.CreateDirectory(titleFolder);
-        EnsureContained(destinationRoot, titleFolder);
-        EnsureNotReparsePoint(titleFolder);
+        var titleFolder = ReserveTitleFolder(destinationRoot, title, cancellationToken);
 
         // Track processed links so the progress dialog can advance toward completion.
         var processed = 0;
@@ -144,11 +142,7 @@ public sealed class ClipFolderExporter
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                var links = await context.ShotClips
-                    .Where(sc => sc.ShotId == shot.Id)
-                    .OrderBy(sc => sc.Order)
-                    .Include(sc => sc.FileEntry)
-                    .ToListAsync(cancellationToken);
+                var links = shot.Clips.OrderBy(link => link.Order).ThenBy(link => link.ClipId);
 
                 var shotFolder = Path.Combine(titleFolder, SubfolderName(shot));
                 EnsureContained(titleFolder, shotFolder);
@@ -254,78 +248,16 @@ public sealed class ClipFolderExporter
     /// <see cref="ProjectExporter.ManifestTableExists"/>. Returns null when the DataSource cannot be
     /// determined so <see cref="PathResolver"/> falls back to each entry's stored absolute path.
     /// </summary>
-    private string? ProjectRootOf(DbContextOptions<ProductionContext> options)
+    private static string? ProjectRootOf(DbContextOptions<ProductionContext> options)
     {
-        string? dataSource = null;
-        try
-        {
-            using var ctx = new ProductionContext(options);
-            var connection = ctx.Database.GetDbConnection();
-            var wasOpen = connection.State == System.Data.ConnectionState.Open;
-            if (!wasOpen)
-                connection.Open();
-
-            try
-            {
-                dataSource = ExtractDataSource(connection.ConnectionString);
-            }
-            finally
-            {
-                if (!wasOpen)
-                    connection.Close();
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Could not determine project root from the active store; falling back to absolute file paths.");
-        }
-
-        if (string.IsNullOrEmpty(dataSource))
+        using var context = new ProductionContext(options);
+        var connection = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(
+            context.Database.GetDbConnection().ConnectionString);
+        if (connection.Mode == Microsoft.Data.Sqlite.SqliteOpenMode.Memory
+            || string.IsNullOrEmpty(connection.DataSource) || connection.DataSource == ":memory:")
             return null;
 
-        // Belt-and-suspenders: even if extraction ever leaves a stray separator, keep the root clean.
-        dataSource = dataSource.TrimStart('=', ':', ';');
-        return Path.GetDirectoryName(dataSource)
-            ?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-    }
-
-    /// <summary>
-    /// Extracts the <c>Data Source</c> value from a SQLite connection string. Handles both quoted
-    /// and unquoted values and stops at the next clause separator.
-    /// </summary>
-    private static string? ExtractDataSource(string connectionString)
-    {
-        if (string.IsNullOrEmpty(connectionString))
-            return null;
-
-        const string key = "data source";
-        var index = connectionString.IndexOf(key, StringComparison.OrdinalIgnoreCase);
-        if (index < 0)
-            return null;
-
-        var start = index + key.Length;
-        while (start < connectionString.Length &&
-               (char.IsWhiteSpace(connectionString[start]) ||
-                connectionString[start] == '=' ||
-                connectionString[start] == ':' ||
-                connectionString[start] == ';'))
-            start++;
-
-        if (start >= connectionString.Length)
-            return null;
-
-        if (connectionString[start] == '"')
-        {
-            var end = connectionString.IndexOf('"', start + 1);
-            return end < 0
-                ? connectionString.Substring(start + 1)
-                : connectionString.Substring(start + 1, end - start - 1);
-        }
-
-        var endToken = connectionString.IndexOf(';', start);
-        return endToken < 0
-            ? connectionString.Substring(start).Trim()
-            : connectionString.Substring(start, endToken - start).Trim();
+        return Path.GetDirectoryName(Path.GetFullPath(connection.DataSource));
     }
 
     /// <summary>
@@ -343,19 +275,30 @@ public sealed class ClipFolderExporter
     /// Finds a free folder named after <paramref name="title"/> under <paramref name="destinationRoot"/>.
     /// When the folder exists, <c> - 1</c>, <c> - 2</c>, ... are appended until a free name is found.
     /// </summary>
-    private static string ResolveAvailableTitleFolder(string destinationRoot, string title)
+    private static string ReserveTitleFolder(string destinationRoot, string title, CancellationToken cancellationToken)
     {
-        var candidate = Path.Combine(destinationRoot, title);
-        if (!Path.Exists(candidate))
-            return candidate;
-
-        var index = 1;
-        while (true)
+        var reservation = Path.Combine(destinationRoot, $".shotlink-export-{Guid.NewGuid():N}");
+        // Reserve by renaming an empty directory on the destination volume. Directory.CreateDirectory
+        // alone also succeeds when another export already created the same directory.
+        Directory.CreateDirectory(reservation);
+        try
         {
-            var next = Path.Combine(destinationRoot, $"{title} - {index}");
-            if (!Path.Exists(next))
-                return next;
-            index++;
+            for (var index = 0; ; index++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var candidate = Path.Combine(destinationRoot, index == 0 ? title : $"{title} - {index}");
+                try
+                {
+                    Directory.Move(reservation, candidate);
+                    return candidate;
+                }
+                catch (IOException) when (Path.Exists(candidate)) { }
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(reservation))
+                Directory.Delete(reservation);
         }
     }
 

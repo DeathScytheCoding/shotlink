@@ -349,9 +349,9 @@ public partial class ShotListViewModelTests
 
         await using (var context = new ProductionContext(db.Options))
         {
-            var a = new Shot { Name = "A" }; // Missing
-            var b = new Shot { Name = "B" }; // Missing
-            var c = new Shot { Name = "C" }; // Complete (1 clip, min 0)
+            var a = new Shot { Name = "A", Order = 0 }; // Missing
+            var b = new Shot { Name = "B", Order = 1 }; // Missing
+            var c = new Shot { Name = "C", Order = 2 }; // Complete (1 clip, min 0)
             context.Shots.Add(a);
             context.Shots.Add(b);
             context.Shots.Add(c);

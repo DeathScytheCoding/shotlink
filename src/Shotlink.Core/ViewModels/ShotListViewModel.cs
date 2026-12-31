@@ -394,6 +394,11 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
             foreach (var shot in shots)
                 shot.Status = ShotStatusCalculator.Calculate(shot.Clips.Count, shot.MinimumClipsWanted);
 
+            var linkedClipsById = await Task.Run(() => entryLookup.ToDictionary(
+                pair => pair.Key, pair => CreateLinkedClip(pair.Value, projectRoot)));
+            if (generation != Volatile.Read(ref _loadGeneration))
+                return;
+
             // Rebuild the collection on the caller's context (UI thread when called from UI).
             UpdateShots(() =>
             {
@@ -401,8 +406,8 @@ public partial class ShotListViewModel : BaseViewModel, IDisposable
                 foreach (var shot in shots)
                 {
                     var linkedClips = shot.Clips
-                        .Select(sc => entryLookup.TryGetValue(sc.ClipId, out var fe)
-                            ? CreateLinkedClip(fe, projectRoot)
+                        .Select(sc => linkedClipsById.TryGetValue(sc.ClipId, out var linkedClip)
+                            ? linkedClip
                             : new LinkedClip(sc.ClipId, string.Empty))
                         .ToList();
 

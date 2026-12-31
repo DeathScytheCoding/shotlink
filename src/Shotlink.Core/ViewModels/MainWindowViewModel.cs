@@ -464,7 +464,12 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
 
         // Re-point the transfer pane at the active store so its clip list reflects the current
         // project, mirroring how the shot list re-points its store.
+        ShotList.ClearShots();
+        FolderBrowser.ClearProjectFiles();
+        await TransferPane.LoadForSelectedShotAsync(null, null);
         await SetProjectSessionAsync(session);
+        if (!ReferenceEquals(session, _projectService.ActiveProject))
+            return;
 
         // Reflect the clips for the currently selected shot in the transfer pane. ProjectRoot was
         // assigned above, so the reload resolves relative media hints against the new project.
@@ -724,7 +729,6 @@ public partial class MainWindowViewModel : BaseViewModel, IDisposable, IActivePl
 
           try
           {
-              _pathResolver.AccessPolicy.ApproveRoot(searchFolder, project.ProjectRoot);
               var service = new Projects.RelinkService(_pathResolver);
               var proposals = await service.PreviewAsync(project.Options, project.ProjectRoot, searchFolder);
               if (!ReferenceEquals(project, _projectService.ActiveProject)) return;

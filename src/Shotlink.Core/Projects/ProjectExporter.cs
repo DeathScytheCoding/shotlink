@@ -352,6 +352,10 @@ public sealed class ProjectExporter
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to replace destination {Target}; restoring previous file.", absoluteNew);
+            if (ex is IOException && (ex.HResult & 0xFFFF) is 32 or 33)
+            {
+                _failure = "The destination project is in use. Close it in other windows or choose another name.";
+            }
             // Some replacement failures can leave a backup on disk. Preserve it and
             // restore it only when the destination is absent.
             if (!didBackup && _fileOperations.Exists(backupPath))
