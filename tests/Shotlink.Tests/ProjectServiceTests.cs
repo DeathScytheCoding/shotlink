@@ -289,6 +289,44 @@ public sealed class ProjectServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task OpenAsync_UnexpectedSchemaLeavesPreviousProjectActive()
+    {
+        using var service = CreateProjectService();
+        var received = await service.CreateAsync("Received", _tempDir);
+        await using (var context = new ProductionContext(received.Session!.Options))
+        {
+            await context.Database.ExecuteSqlRawAsync("CREATE TABLE ExtraProjectData (Value TEXT)");
+        }
+
+        var previous = await service.CreateAsync("Previous", _tempDir);
+        var opened = await service.OpenAsync(received.Session.ProjectPath!);
+
+        Assert.False(opened.Success);
+        Assert.Same(previous.Session, service.ActiveProject);
+    }
+
+    [Fact]
+    public async Task SaveAsAsync_CannotReplaceProjectOpenInAnotherWindowOnWindows()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        using var firstWindow = CreateProjectService();
+        using var secondWindow = CreateProjectService();
+        var source = await firstWindow.CreateAsync("Source", _tempDir);
+        var target = await secondWindow.CreateAsync("Target", _tempDir);
+        Assert.True(source.Success && target.Success);
+        var targetPath = target.Session!.ProjectPath!;
+        var before = await File.ReadAllBytesAsync(targetPath);
+
+        Assert.False((await firstWindow.SaveAsAsync(targetPath)).Success);
+        Assert.Equal(before, await File.ReadAllBytesAsync(targetPath));
+
+        await secondWindow.CloseAsync();
+        Assert.True((await firstWindow.SaveAsAsync(targetPath)).Success);
+    }
+
+    [Fact]
     public async Task OpenAsync_OversizedProjectIsRejectedBeforeDatabaseInspection()
     {
         var path = Path.Combine(_tempDir, "oversized.shotlink");

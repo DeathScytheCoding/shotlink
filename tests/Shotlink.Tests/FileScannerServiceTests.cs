@@ -138,6 +138,43 @@ public sealed class FileScannerServiceTests
     }
 
     [Fact]
+    public async Task Refresh_ProbesMediaMovedWithProjectWithoutChangingItsIdentity()
+    {
+        using var database = new TestDatabase();
+        using var folder = new TempFolder();
+        var stored = Path.Combine(folder.Path, "old", "clip.mp4");
+        var moved = Path.Combine(folder.Path, "clip.mp4");
+        await File.WriteAllTextAsync(moved, "video placeholder");
+        var id = Guid.NewGuid();
+        await using (var context = new ProductionContext(database.Options))
+        {
+            context.FileEntries.Add(new FileEntry
+            {
+                Id = id,
+                FileName = "clip.mp4",
+                FilePath = stored,
+                RelativePathHint = "clip.mp4",
+            });
+            await context.SaveChangesAsync();
+        }
+        var resolver = new PathResolver(new MediaPathAccessPolicy());
+        resolver.AccessPolicy.ApproveRoot(folder.Path, folder.Path);
+        var scanner = new FileScannerService(database.Options,
+            NullLogger<FileScannerService>.Instance, resolver);
+        using var probe = new FfprobePath(FakeFfprobe.CreateJson(folder.Path,
+            """{"streams":[{"codec_name":"h264","width":640,"height":360}]}"""));
+
+        await scanner.ScanFilesAsync([stored], CancellationToken.None, folder.Path, database.Options, ScanMode.Refresh);
+
+        await using var verify = new ProductionContext(database.Options);
+        var clip = await verify.FileEntries.SingleAsync();
+        Assert.Equal(id, clip.Id);
+        Assert.Equal(stored, clip.FilePath);
+        Assert.Equal("clip.mp4", clip.RelativePathHint);
+        Assert.Equal(640, clip.Width);
+    }
+
+    [Fact]
     public async Task FailedProbeRetainsPriorMetadataForUnchangedFileAndClearsItAfterReplacement()
     {
         using var database = new TestDatabase();

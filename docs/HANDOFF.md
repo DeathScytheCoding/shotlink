@@ -34,3 +34,12 @@ A small pull request with the specification acceptance, which was pushed after P
 ## Waiting on the user
 
 - Merge the follow-up pull request.
+
+## RC.4 review follow-up
+
+The maintainer authorized the code and security review fixes and preparation of
+`v1.0.0-rc.4`. The changes are on `sprint/02-rc4-hardening`. Jira access was
+unavailable in this session. When it returns, match the changes to the existing
+1.0 acceptance issues, record verification evidence, and reconcile the
+candidate Fix Version before recording it as released. Use the Windows
+acceptance workflow and test the exact ZIP from the merged revision.

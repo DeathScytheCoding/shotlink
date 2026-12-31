@@ -59,6 +59,21 @@ public class RelinkServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Preview_DoesNotGrantAccessToSearchFolder()
+    {
+        var (id, _, _, _) = await SeedAsync();
+        var target = Touch("new/a.mp4");
+        var resolver = new PathResolver(new MediaPathAccessPolicy());
+        var searchFolder = Path.GetDirectoryName(target)!;
+        var service = new RelinkService(resolver);
+
+        var proposals = await service.PreviewAsync(_db.Options, _root, searchFolder);
+
+        Assert.Contains(target, proposals.Single(proposal => proposal.FileId == id).Candidates);
+        Assert.False(resolver.AccessPolicy.IsApproved(target, _root));
+    }
+
+    [Fact]
     public async Task Apply_UpdatesPath_PreservesIdentityAndShotLinks()
     {
         var (a, _, _, shotId) = await SeedAsync();

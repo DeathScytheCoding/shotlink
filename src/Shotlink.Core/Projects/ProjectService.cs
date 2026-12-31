@@ -11,7 +11,7 @@ namespace Shotlink.Core.Projects;
 /// management. All database work uses short-lived <see cref="ProductionContext"/> instances created
 /// from each session's <see cref="IProjectSession.Options"/>; no context is shared across operations.
 /// </summary>
-public sealed class ProjectService : IProjectService
+public sealed class ProjectService : IProjectService, IDisposable
 {
     public const long MaxProjectFileBytes = 512L * 1024 * 1024;
     private readonly IRecentProjectStore _recentStore;
@@ -20,6 +20,7 @@ public sealed class ProjectService : IProjectService
     private readonly PathResolver _pathResolver;
 
     private IProjectSession? _activeProject;
+    private FileStream? _activeFile;
     private bool _isSwitching;
     private IProjectSession? _pendingUpgrade;
     private long _transitionVersion;
@@ -34,11 +35,14 @@ public sealed class ProjectService : IProjectService
         }
     }
 
-    private bool TryActivate(long version, IProjectSession session, bool isSaveAs = false)
+    private bool TryActivate(long version, IProjectSession session, bool isSaveAs = false, FileStream? activeFile = null)
     {
         lock (_transitionGate)
         {
             if (_transitionVersion != version) return false;
+            var previousFile = _activeFile;
+            _activeFile = activeFile;
+            previousFile?.Dispose();
             SetActive(session, isSaveAs);
             return true;
         }
@@ -112,8 +116,17 @@ public sealed class ProjectService : IProjectService
 
             var session = new ProjectSession(projectId, path, DisplayName(path), options);
             await _recentStore.AddAsync(projectId, session.Name, path);
-            if (!TryActivate(transition, session))
-                return Superseded();
+            FileStream? openedFile = HoldProjectFile(path);
+            try
+            {
+                if (!TryActivate(transition, session, activeFile: openedFile))
+                    return Superseded();
+                openedFile = null;
+            }
+            finally
+            {
+                openedFile?.Dispose();
+            }
 
             return IProjectResult.Ok(session, $"Created project '{session.Name}'.");
         }
@@ -131,6 +144,7 @@ public sealed class ProjectService : IProjectService
         if (string.IsNullOrWhiteSpace(path))
             return IProjectResult.Fail("No project path was provided.");
 
+        FileStream? activeFile = null;
         try
         {
             path = Path.GetFullPath(path);
@@ -139,22 +153,9 @@ public sealed class ProjectService : IProjectService
             if (new FileInfo(path).Length > MaxProjectFileBytes)
                 return IProjectResult.Fail($"Project files larger than {MaxProjectFileBytes / (1024 * 1024):N0} MiB are not supported.");
 
+            activeFile = HoldProjectFile(path);
             var options = BuildOptions(path);
-            var inspectionOptions = BuildReadOnlyOptions(path);
-            ShotlinkProjectManifest? manifest;
-
-            await using (var open = new ProductionContext(inspectionOptions))
-            {
-                // Open the store WITHOUT applying pending migrations. Legacy stores carry schema
-                // this build can upgrade, but we must not alter the file until the user accepts the
-                // upgrade — a declined upgrade should keep the store compatible with older Shotlink.
-                // Reading a baseline table validates the file is a usable SQLite store (a corrupt
-                // or non-SQLite file throws here, which we surface); pending migrations run on
-                // UpgradeAsync instead.
-                await open.Shots.AsNoTracking().AnyAsync();
-                manifest = ProjectExporter.ReadValidatedManifest(open);
-                await ValidateInspectionSchemaAsync(open, manifest);
-            }
+            var manifest = await Task.Run(() => InspectProjectAsync(path));
 
             var isLegacyStore = manifest is null || manifest.FormatVersion < ShotlinkProjectManifest.CurrentFormatVersion;
             var projectId = manifest?.ProjectId ?? Guid.NewGuid();
@@ -170,8 +171,9 @@ public sealed class ProjectService : IProjectService
             }
 
             await _recentStore.AddAsync(projectId, session.Name, path);
-            if (!TryActivate(transition, session))
+            if (!TryActivate(transition, session, activeFile: activeFile))
                 return Superseded();
+            activeFile = null;
 
             return IProjectResult.Ok(session, $"Opened project '{session.Name}'.");
         }
@@ -180,6 +182,50 @@ public sealed class ProjectService : IProjectService
             _logger.LogError(ex, "Failed to open project {Path}.", path);
             // Do NOT switch away from the current project on failure.
             return IProjectResult.Fail($"Could not open project: {ex.Message}", ex);
+        }
+        finally
+        {
+            activeFile?.Dispose();
+        }
+    }
+
+    // The handle shares SQLite reads and writes, but Windows denies rename and replacement
+    // until every Shotlink window using this project has released its handle.
+    private static FileStream HoldProjectFile(string path) =>
+        File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+
+    private static async Task<ShotlinkProjectManifest?> InspectProjectAsync(string path)
+    {
+        await using var context = new ProductionContext(BuildReadOnlyOptions(path));
+        await ValidateSchemaObjectsAsync(context);
+        var manifest = ProjectExporter.ReadValidatedManifest(context);
+        await ValidateInspectionSchemaAsync(context, manifest);
+        return manifest;
+    }
+
+    private static async Task ValidateSchemaObjectsAsync(ProductionContext context)
+    {
+        var connection = context.Database.GetDbConnection();
+        await connection.OpenAsync();
+        try
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT name FROM sqlite_schema
+                WHERE NOT (
+                    (type = 'table' AND name IN ('Shots', 'FileEntries', 'ShotClips',
+                        'ProjectManifests', '__EFMigrationsHistory', '__EFMigrationsLock')
+                        AND ltrim(sql) NOT LIKE 'CREATE VIRTUAL%')
+                    OR (type = 'index' AND (sql IS NULL OR name = 'IX_ShotClips_ClipId'))
+                )
+                LIMIT 1;
+                """;
+            if (await command.ExecuteScalarAsync() is not null)
+                throw new InvalidDataException("The project contains an unsupported database schema object.");
+        }
+        finally
+        {
+            await connection.CloseAsync();
         }
     }
 
@@ -203,9 +249,19 @@ public sealed class ProjectService : IProjectService
         try
         {
             using var command = connection.CreateCommand();
-            command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('Shots', 'FileEntries', 'ShotClips');";
+            command.CommandText = "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name IN ('Shots', 'FileEntries', 'ShotClips');";
             if (Convert.ToInt32(await command.ExecuteScalarAsync()) != 3)
                 throw new InvalidDataException("The project is missing required shot or media tables.");
+
+            command.CommandText = """
+                SELECT 1 FROM ShotClips
+                LEFT JOIN Shots ON Shots.Id = ShotClips.ShotId
+                LEFT JOIN FileEntries ON FileEntries.Id = ShotClips.ClipId
+                WHERE Shots.Id IS NULL OR FileEntries.Id IS NULL
+                LIMIT 1;
+                """;
+            if (await command.ExecuteScalarAsync() is not null)
+                throw new InvalidDataException("The project contains broken shot-to-media links.");
         }
         finally
         {
@@ -215,11 +271,15 @@ public sealed class ProjectService : IProjectService
 
         if (current)
         {
-            // Materializing at most one row also validates the columns used by the current model.
-            await context.Shots.AsNoTracking().Take(1).ToListAsync();
-            await context.FileEntries.AsNoTracking().Take(1).ToListAsync();
-            await context.ShotClips.AsNoTracking().Take(1).ToListAsync();
+            await ValidateRowsAsync(context.Shots);
+            await ValidateRowsAsync(context.FileEntries);
+            await ValidateRowsAsync(context.ShotClips);
         }
+    }
+
+    private static async Task ValidateRowsAsync<TEntity>(DbSet<TEntity> rows) where TEntity : class
+    {
+        await foreach (var _ in rows.AsNoTracking().AsAsyncEnumerable()) { }
     }
 
     /// <inheritdoc />
@@ -298,6 +358,7 @@ public sealed class ProjectService : IProjectService
         {
             // Upgrade a staged snapshot. The prior file remains untouched until the new schema
             // and manifest validate; the exporter retains a recovery copy after promotion.
+            await Task.Run(() => InspectProjectAsync(path));
             var upgrade = await Task.Run(() => _exporter.Upgrade(path, session.ProjectId, session.Name));
             var recovery = upgrade.RecoveryPath;
             if (!upgrade.Success)
@@ -314,8 +375,17 @@ public sealed class ProjectService : IProjectService
             if (pending is not null)
                 await _recentStore.AddAsync(session.ProjectId, session.Name, path);
             var recoveryNote = recovery is null ? string.Empty : $" The pre-upgrade recovery copy is '{recovery}'.";
-            if (!TryActivate(transition, session))
-                return IProjectResult.Fail($"Upgraded project '{session.Name}', but another project change took place before it could be opened.{recoveryNote}");
+            FileStream? upgradedFile = HoldProjectFile(path);
+            try
+            {
+                if (!TryActivate(transition, session, activeFile: upgradedFile))
+                    return IProjectResult.Fail($"Upgraded project '{session.Name}', but another project change took place before it could be opened.{recoveryNote}");
+                upgradedFile = null;
+            }
+            finally
+            {
+                upgradedFile?.Dispose();
+            }
 
             return IProjectResult.Ok(session,
                 $"Upgraded project '{session.Name}' to the current format.{recoveryNote}");
@@ -336,6 +406,8 @@ public sealed class ProjectService : IProjectService
             if (_activeProject?.ProjectRoot is { } previousRoot)
                 _pathResolver.AccessPolicy.Clear(previousRoot);
             _activeProject = null;
+            _activeFile?.Dispose();
+            _activeFile = null;
             _pendingUpgrade = null;
             _isSwitching = false;
             // Closed projects remain in history until explicitly cleared.
@@ -401,10 +473,19 @@ public sealed class ProjectService : IProjectService
 
             await _recentStore.AddAsync(session.ProjectId, session.Name, newPath);
             var retainedNote = recovery is null ? string.Empty : $" The previous destination was retained at '{recovery}'.";
-            if (!TryActivate(transition, session, isSaveAs: true))
+            FileStream? openedFile = HoldProjectFile(newPath);
+            try
             {
-                _exporter.RevokeApprovals(copy, session.ProjectRoot);
-                return IProjectResult.Fail($"The copy was saved to '{newPath}', but another project change took place before it could be opened.{retainedNote}");
+                if (!TryActivate(transition, session, isSaveAs: true, activeFile: openedFile))
+                {
+                    _exporter.RevokeApprovals(copy, session.ProjectRoot);
+                    return IProjectResult.Fail($"The copy was saved to '{newPath}', but another project change took place before it could be opened.{retainedNote}");
+                }
+                openedFile = null;
+            }
+            finally
+            {
+                openedFile?.Dispose();
             }
 
             return IProjectResult.Ok(session, $"Saved project as '{session.Name}'.{retainedNote}");
@@ -449,10 +530,19 @@ public sealed class ProjectService : IProjectService
 
             var options = BuildOptions(tempPath);
             var session = new ProjectSession(sessionToSave.ProjectId, tempPath, DisplayName(tempPath), options);
-            if (!TryActivate(transition, session))
+            FileStream? openedFile = HoldProjectFile(tempPath);
+            try
             {
-                _exporter.RevokeApprovals(copy, session.ProjectRoot);
-                return Superseded();
+                if (!TryActivate(transition, session, activeFile: openedFile))
+                {
+                    _exporter.RevokeApprovals(copy, session.ProjectRoot);
+                    return Superseded();
+                }
+                openedFile = null;
+            }
+            finally
+            {
+                openedFile?.Dispose();
             }
 
             return IProjectResult.Ok(session, "Saved a temporary copy of the project.");
@@ -525,6 +615,17 @@ public sealed class ProjectService : IProjectService
     public void RevertToPrevious()
     {
         BeginTransition(clearPending: true);
+    }
+
+    /// <summary>Releases the active project's file handle when the service is disposed.</summary>
+    public void Dispose()
+    {
+        lock (_transitionGate)
+        {
+            BeginTransition();
+            _activeFile?.Dispose();
+            _activeFile = null;
+        }
     }
 
     private static DbContextOptions<ProductionContext> BuildOptions(string path)

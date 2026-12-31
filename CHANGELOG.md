@@ -3,6 +3,20 @@
 All notable changes to Shotlink, newest first, written for people who use it.
 This project uses [semantic versioning](https://semver.org).
 
+## [1.0.0-rc.4]
+
+### Fixed
+
+- Reject received project files with unexpected schema objects or broken shot links.
+- On Windows, prevent Save As from replacing a project still open in another Shotlink window.
+- Keep relink searches from granting ongoing media access before confirmation.
+- Preserve existing clip IDs on case-only path changes and refresh metadata for media moved with a project.
+- Bound FFprobe cleanup time and reserve a separate destination folder for each export.
+
+### Changed
+
+- Load export data in batches and resolve linked media once per clip when opening a shot list.
+
 ## [1.0.0-rc.3] - 2026-12-24
 
 ### Added

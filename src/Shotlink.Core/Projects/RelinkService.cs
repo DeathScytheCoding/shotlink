@@ -60,8 +60,9 @@ public sealed class RelinkService
         CancellationToken cancellationToken = default)
     {
         searchFolder = Path.GetFullPath(searchFolder);
-        _resolver.AccessPolicy.ApproveRoot(searchFolder, projectRoot);
-        if (!_resolver.IsApprovedAndSafe(searchFolder, projectRoot))
+        var searchResolver = new PathResolver(new MediaPathAccessPolicy(), _resolver.FileSystem);
+        searchResolver.AccessPolicy.ApproveRoot(searchFolder, projectRoot);
+        if (!searchResolver.IsApprovedAndSafe(searchFolder, projectRoot))
             throw new UnauthorizedAccessException("Relink folders cannot be reparse points or contain reparse-point ancestors.");
         if (!_resolver.FileSystem.DirectoryExists(searchFolder))
             throw new DirectoryNotFoundException($"Folder not found: {searchFolder}");
@@ -91,10 +92,8 @@ public sealed class RelinkService
             foreach (var path in _resolver.FileSystem.EnumerateFiles(searchFolder, "*", enumeration))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!_resolver.IsApprovedAndSafe(path, projectRoot))
-                    continue;
                 var name = Path.GetFileName(path);
-                if (!nameCounts.ContainsKey(name))
+                if (!nameCounts.ContainsKey(name) || !searchResolver.IsApprovedAndSafe(path, projectRoot))
                     continue;
                 var fullPath = Path.GetFullPath(path);
                 if (occupiedPaths.Contains(fullPath))
@@ -136,8 +135,9 @@ public sealed class RelinkService
             return applied;
 
         var targets = choices.ToDictionary(choice => choice.Key, choice => Path.GetFullPath(choice.Value));
+        var targetResolver = new PathResolver(new MediaPathAccessPolicy(), _resolver.FileSystem);
         foreach (var target in targets.Values)
-            _resolver.AccessPolicy.ApproveFile(target, projectRoot);
+            targetResolver.AccessPolicy.ApproveFile(target, projectRoot);
         var targetCounts = targets.Values.CountBy(path => path, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(StringComparer.OrdinalIgnoreCase);
         await using var context = new ProductionContext(options);
@@ -151,7 +151,7 @@ public sealed class RelinkService
         foreach (var entry in selectedEntries)
         {
             var target = targets[entry.Id];
-            if (!_resolver.IsApprovedAndSafe(target, projectRoot))
+            if (!targetResolver.IsApprovedAndSafe(target, projectRoot))
                 continue;
 
             if (targetCounts[target] > 1 || pathOwners[target].Any(id => id != entry.Id) || !_resolver.FileSystem.FileExists(target))
@@ -170,6 +170,8 @@ public sealed class RelinkService
 
         await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        foreach (var id in applied)
+            _resolver.AccessPolicy.ApproveFile(targets[id], projectRoot);
         return applied;
     }
 }
