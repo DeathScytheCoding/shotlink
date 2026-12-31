@@ -69,7 +69,7 @@ public class RelinkServiceTests : IDisposable
 
         var proposals = await service.PreviewAsync(_db.Options, _root, searchFolder);
 
-        Assert.Contains(target, proposals.Single(proposal => proposal.FileId == id).Candidates);
+        Assert.Contains(Path.GetFullPath(target), proposals.Single(proposal => proposal.FileId == id).Candidates);
         Assert.False(resolver.AccessPolicy.IsApproved(target, _root));
     }
 
