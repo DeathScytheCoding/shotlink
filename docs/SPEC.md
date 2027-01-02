@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | **Purpose** | The source of truth for what this project is, what it must do, and how we know it works |
-| **Version** | 1.1 (D-006, D-010, D-012) |
+| **Version** | 1.1 (D-006, D-010, D-012, D-013) |
 | **Date** | 2027-01-01 |
 | **Status** | In development |
 
@@ -73,6 +73,7 @@ UI. Projects are SQLite databases upgraded through EF Core migrations. See `AGEN
 - **[LATER]** 2.0: link time ranges of a clip to shots, and have Copy to Folders cut each range into its shot's
   folder with a user-installed FFmpeg. One shot can hold several ranges of one file.
   Ranges are stream-copied by default, starting on the in point or the last full frame before it, with an optional
-  exact setting that re-encodes
+  exact setting that re-encodes and takes optional FFmpeg parameters. Those MUST NOT overwrite source media or write
+  outside the shot's folder
 - **[LATER]** Linux, AAF, DaVinci Resolve DRB and other interchange formats, proxies, timeline editing, cloud
   collaboration, automatic updates
