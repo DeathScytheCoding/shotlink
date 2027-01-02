@@ -21,3 +21,7 @@
 | D-003 | 2026-12-26 | C# formatting enforcement and warnings as errors wait until after 1.0 | RC.3 still awaits hands-on testing | User | Accepted | B-006 |
 | D-004 | 2026-12-26 | Jira import approved; old planning files may be removed and Jira becomes the planning backend | The import matched the frozen sources | User | Accepted | B-005 |
 | D-005 | 2026-12-26 | Sprint "1.0 acceptance" (Jira sprint 2) holds the open 1.0 work, ending 2027-01-09 | A Scrum board only shows a started sprint | User | Accepted | Jira board 3 |
+| D-006 | 2027-01-01 | 2.0 adds linking time ranges of a clip to shots; Copy to Folders cuts each range with FFmpeg (SHOT-75, SHOT-76) | A portion of a clip can belong to one shot and another portion to another | User | Accepted | docs/SPEC.md, docs/release-gates.md |
+| D-007 | 2027-01-01 | Open for clip ranges: fast or frame-accurate cuts; how FFmpeg is supplied and licensed; whether one shot can hold two ranges of one clip | Must be settled before the affected work is built | Agent | Open | SHOT-75, SHOT-76 |
+| D-008 | 2026-12-26 | PR 23, the branch cleanup workflow fix, approved for merge (SHOT-74) | Recorded here after the merge | User | Accepted | SHOT-74 |
+| D-009 | 2027-01-01 | A refactor and optimization sprint goes after stable 1.0 and before 2.0, contents to be planned later | Requested in the schedule | User | Accepted | Jira sprint 9, SHOT-65 |
