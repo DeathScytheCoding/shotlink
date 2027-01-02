@@ -18,6 +18,6 @@ Version 2.0 makes linking and reviewing footage faster. Work on the new project 
 
 ### Milestones
 
-1. **New project format.** Add V1-08, V1-09 and clip time ranges set with in and out points (SHOT-75), project format version 3, and the manifest update. Copy to Folders cuts each linked range with FFmpeg into its shot's folder (SHOT-76), using an FFmpeg the user has installed; the README and wiki say so. A 1.0 project upgrades with every shot, link and order intact, and its original is kept as a recovery copy. The upgrade prompt and release notes say that 1.0 cannot open the upgraded project.
+1. **New project format.** Add V1-08, V1-09 and clip time ranges set with in and out points (SHOT-75), project format version 3, and the manifest update. Copy to Folders cuts each linked range with FFmpeg into its shot's folder (SHOT-76), using an FFmpeg the user has installed (stream copy by default, optional exact re-encode); the README and wiki say so. A 1.0 project upgrades with every shot, link and order intact, and its original is kept as a recovery copy. The upgrade prompt and release notes say that 1.0 cannot open the upgraded project.
 2. **Faster linking.** Add FUT-05 and FUT-06. This needs no format change, so it can be built alongside milestone 1.
 3. **Release.** Pass the Windows checklist and the upgrade test from 1.0 on the exact release ZIP.
