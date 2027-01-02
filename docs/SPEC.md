@@ -3,8 +3,8 @@
 | | |
 | --- | --- |
 | **Purpose** | The source of truth for what this project is, what it must do, and how we know it works |
-| **Version** | 1.0 |
-| **Date** | 2026-12-26 |
+| **Version** | 1.1 (D-006, D-010, D-012, D-013) |
+| **Date** | 2027-01-01 |
 | **Status** | In development |
 
 ## How to use this document
@@ -29,7 +29,7 @@ Editors and filmmakers working on Windows.
 ### 1.2 Non-goals
 
 - Native editor timelines or bins, and editor handoff in 2.0
-- Editing video
+- Editing video. Cutting copies of linked time ranges for Copy to Folders (2.0) is not editing; source footage stays untouched
 
 ## 2. Functional requirements
 
@@ -70,5 +70,10 @@ UI. Projects are SQLite databases upgraded through EF Core migrations. See `AGEN
 ## 6. Later
 
 - **[LATER]** 2.0: preferred take, per-clip notes, batch clip operations with undo, keyboard shortcuts
+- **[LATER]** 2.0: link time ranges of a clip to shots, and have Copy to Folders cut each range into its shot's
+  folder with a user-installed FFmpeg. One shot can hold several ranges of one file.
+  Ranges are stream-copied by default, starting on the in point or the last full frame before it, with an optional
+  exact setting that re-encodes and takes optional FFmpeg parameters. Those MUST NOT overwrite source media or write
+  outside the shot's folder
 - **[LATER]** Linux, AAF, DaVinci Resolve DRB and other interchange formats, proxies, timeline editing, cloud
   collaboration, automatic updates
