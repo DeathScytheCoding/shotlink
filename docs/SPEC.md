@@ -72,6 +72,7 @@ UI. Projects are SQLite databases upgraded through EF Core migrations. See `AGEN
 - **[LATER]** 2.0: preferred take, per-clip notes, batch clip operations with undo, keyboard shortcuts
 - **[LATER]** 2.0: link time ranges of a clip to shots, and have Copy to Folders cut each range into its shot's
   folder with a user-installed FFmpeg. One shot can hold several ranges of one file.
-  Ranges are stream-copied by default, with an optional exact setting that re-encodes
+  Ranges are stream-copied by default, starting on the in point or the last full frame before it, with an optional
+  exact setting that re-encodes
 - **[LATER]** Linux, AAF, DaVinci Resolve DRB and other interchange formats, proxies, timeline editing, cloud
   collaboration, automatic updates
